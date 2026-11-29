@@ -22,7 +22,7 @@ struct NeoRequestLiveActivity: Widget {
                         .accessibilityHidden(true)
                 }
                 DynamicIslandExpandedRegion(.trailing, priority: 1) {
-                    RequestCountdownView(presentation: presentation)
+                    RequestCountdownView(countdown: presentation.countdown)
                         .font(.title3.monospacedDigit())
                         .fixedSize(horizontal: true, vertical: false)
                 }
@@ -42,7 +42,7 @@ struct NeoRequestLiveActivity: Widget {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(presentation.accessibilityLabel(now: Date()))
             } compactTrailing: {
-                RequestCountdownView(presentation: presentation)
+                RequestCountdownView(countdown: presentation.countdown)
                     .font(.caption.monospacedDigit())
                     .frame(maxWidth: 52)
             } minimal: {
@@ -76,46 +76,21 @@ struct RequestLeadingIcon: View {
     }
 }
 
-/// The seconds that remain, counting down by itself from the gateway's deadline; the word "Waiting" when the
-/// deadline is unknown; nothing for a finished request.
-struct RequestCountdownView: View {
-    let presentation: RequestActivityPresentation
-
-    var body: some View {
-        switch presentation.countdown {
-        case .timer(let range):
-            Text(timerInterval: range, countsDown: true, showsHours: false)
-                .multilineTextAlignment(.trailing)
-        case .waiting:
-            Text(RequestActivityPresentation.waitingWord)
-        case .none:
-            EmptyView()
-        }
-    }
-}
-
 struct RequestLockScreenView: View {
     let presentation: RequestActivityPresentation
     let isStale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestLeadingIcon(presentation: presentation)
-                    .accessibilityHidden(true)
-                Text(presentation.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if !isStale { RequestCountdownView(presentation: presentation).font(.headline.monospacedDigit()) }
-            }
+            RequestActivityHeader(title: presentation.title, countdown: isStale ? .none : presentation.countdown,
+                                  outcomeSymbol: presentation.outcomeSymbol)
             if isStale && presentation.state.outcome == nil {
                 Text("Not updating. Open Hermes Neo to answer.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             RequestButtons(presentation: presentation, isStale: isStale)
-                .frame(maxHeight: 100)
+                .frame(maxHeight: 156)
         }
         .accessibilityElement(children: .contain)
     }
@@ -161,20 +136,16 @@ private struct RequestActionContent: View {
             }
             if actions.contains(where: \.isInlineAnswer) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        inlineButton(at: 0)
-                        inlineButton(at: 1)
-                        inlineButton(at: 2)
+                    VStack(spacing: 8) {
+                        RequestAnswerRow {
+                            inlineButton(at: 0)
+                            inlineButton(at: 1)
+                            inlineButton(at: 2)
+                        }
                         if actions.contains(.typeAnAnswer) {
-                            Link(destination: requestLink(presentation.state).url) {
-                                Text(presentation.title(for: .typeAnAnswer))
-                                    .font(.caption)
-                                    .frame(minHeight: 32)
-                            }
-                            .accessibilityLabel(presentation.accessibilityLabel(for: .typeAnAnswer))
+                            button(for: .typeAnAnswer)
                         }
                     }
-                    .fixedSize(horizontal: true, vertical: false)
                     button(for: actions.contains(.typeAnAnswer) ? .typeAnAnswer : .openToAnswer)
                 }
             } else if let action = actions.first {
@@ -193,11 +164,21 @@ private struct RequestActionContent: View {
         switch action {
         case .approve, .deny, .choice:
             if let reference = RequestReference(presentation.state), let text = presentation.textToVerify(for: action) {
-                Button(intent: NeoAnswerRequestIntent(reference: reference, shown: text, action: action)) {
-                    label(for: action, symbol: action == .approve ? "checkmark" : action == .deny ? "xmark" : nil)
+                let intent = NeoAnswerRequestIntent(reference: reference, shown: text, action: action)
+                switch action {
+                case .approve:
+                    Button(intent: intent) { label(for: action, symbol: "checkmark") }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityLabel(presentation.accessibilityLabel(for: action))
+                case .deny, .choice:
+                    Button(role: action == .deny ? .destructive : nil, intent: intent) {
+                        label(for: action, symbol: action == .deny ? "xmark" : nil)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(presentation.accessibilityLabel(for: action))
+                case .openToAnswer, .typeAnAnswer:
+                    EmptyView()
                 }
-                .buttonStyle(.bordered)
-                .accessibilityLabel(presentation.accessibilityLabel(for: action))
             }
         case .openToAnswer, .typeAnAnswer:
             Link(destination: requestLink(presentation.state).url) {
@@ -219,7 +200,34 @@ private struct RequestActionContent: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
-        .frame(minHeight: 32)
+        .frame(maxWidth: .infinity, minHeight: 44)
+    }
+}
+
+private nonisolated struct RequestAnswerRow: Layout {
+    private let spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let idealButtonWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let gaps = spacing * CGFloat(subviews.count - 1)
+        let width = proposal.width ?? (idealButtonWidth * CGFloat(subviews.count) + gaps)
+        let slot = ProposedViewSize(width: slotWidth(in: width, count: subviews.count), height: nil)
+        return CGSize(width: width, height: subviews.map { $0.sizeThatFits(slot).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let width = slotWidth(in: bounds.width, count: subviews.count)
+        let slot = ProposedViewSize(width: width, height: bounds.height)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX + (width + spacing) * CGFloat(index), y: bounds.midY),
+                          anchor: .leading, proposal: slot)
+        }
+    }
+
+    private func slotWidth(in total: CGFloat, count: Int) -> CGFloat {
+        max(0, total - spacing * CGFloat(count - 1)) / CGFloat(count)
     }
 }
 
