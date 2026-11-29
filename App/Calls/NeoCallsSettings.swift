@@ -24,7 +24,7 @@ struct NeoCallsSettingsSection: View {
             .accessibilityHint(CallOwnerCopy.toggleHint)
             .task { await box.refresh() }
             if voip.isEnabled, box.microphoneDenied {
-                Text("Hermes Neo can't use the microphone, so a call would be silent. Allow it in Settings, Hermes Neo, Microphone.")
+                Text("Neo can't use the microphone, so a call would be silent. Allow it in Settings, Neo, Microphone.")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
@@ -79,7 +79,7 @@ struct NeoRequestsSettingsSection: View {
                     Text("Your box has push turned off.").font(.footnote)
                     Button("Check again") { Task { await box.refreshPush() } }
                 } else if push.diagnostics.notificationsAllowed == false {
-                    Text("Notifications are off for Hermes Neo. Requests still appear in the app.").font(.footnote)
+                    Text("Notifications are off for Neo. Requests still appear in the app.").font(.footnote)
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }

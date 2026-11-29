@@ -207,14 +207,14 @@ struct ComposerView: View {
             if let failure { recordingFailure = failure }
         }
         // `docs/setup.md` §4.15: the way to the setting on every platform.
-        .alert("Microphone is off for Hermes", isPresented: $showsMicrophoneDenied) {
+        .alert("Microphone is off for Neo", isPresented: $showsMicrophoneDenied) {
             Button("Open Settings") { DeviceSetup.openSettings(.microphone) }
             Button("OK", role: .cancel) {}
         } message: {
             Text("\(DeviceSetup.settingsPath(for: .microphone)) Until then you can't dictate or send voice messages; you can keep typing.")
         }
         #if os(iOS)
-        .alert("Camera is off for Hermes", isPresented: $showsCameraDenied) {
+        .alert("Camera is off for Neo", isPresented: $showsCameraDenied) {
             Button("Open Settings") { DeviceSetup.openSettings(.camera) }
             Button("OK", role: .cancel) {}
         } message: {

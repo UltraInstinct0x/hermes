@@ -40,7 +40,7 @@ enum PushResponder {
 
     /// The bodies the plugin sends before the service extension fills in the notice (the relay
     /// allows only these), so seeing one means the person never saw the command.
-    nonisolated static let fallbackBodies: Set<String> = ["Open Hermes to answer.", "Open Hermes to see it."]
+    nonisolated static let fallbackBodies: Set<String> = ["Open Hermes to answer.", "Open Hermes to see it.", "Open Neo to answer."]
 
     @MainActor
     static func handle(_ response: Response, center: PushCenter) async {
@@ -388,11 +388,11 @@ enum PushResponder {
             content.title = String(localized: "Already answered")
             content.body = String(localized: "That request on \(name) was answered elsewhere or timed out.")
         } else if case Failure.answerInApp? = error as? Failure {
-            content.title = String(localized: "Answer in Hermes")
+            content.title = String(localized: "Answer in Neo")
             content.body = String(localized: "This one is answered on its card in the chat.")
         } else {
             content.title = String(localized: "Couldn't reach \(name)")
-            content.body = notice.kind.needsYou ? String(localized: "Open Hermes to answer.") : String(localized: "Open Hermes to send it.")
+            content.body = notice.kind.needsYou ? String(localized: "Open Neo to answer.") : String(localized: "Open Neo to send it.")
         }
         content.threadIdentifier = notice.thread
         content.categoryIdentifier = NotificationCatalog.Category.open.rawValue

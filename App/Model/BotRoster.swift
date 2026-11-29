@@ -12,10 +12,10 @@ import AppKit
 extension GatewaySocket.ClientIdentity {
     static var hermesApp: Self {
         #if os(iOS)
-        let label = UIDevice.current.userInterfaceIdiom == .pad ? "Hermes on iPad" : "Hermes on iPhone"
+        let label = UIDevice.current.userInterfaceIdiom == .pad ? "Neo on iPad" : "Neo on iPhone"
         return Self(id: PushShared.current.deviceID, label: label, kind: "ios")
         #else
-        return Self(id: PushShared.current.deviceID, label: "Hermes on Mac", kind: "macos")
+        return Self(id: PushShared.current.deviceID, label: "Neo on Mac", kind: "macos")
         #endif
     }
 }
@@ -1394,7 +1394,7 @@ final class BotRoster {
         let target = allConversations.first { $0.runtimeSessionID == request.sessionID }
         guard let target else {
             // No chat here shows that session; let a window that does answer it.
-            await socket.decline(request.id, code: 4404, message: "This chat isn't open in the Hermes app.")
+            await socket.decline(request.id, code: 4404, message: "This chat isn't open in Neo.")
             return
         }
         if let approval = GatewayTurnDecoder.approval(from: request) {
@@ -1407,7 +1407,7 @@ final class BotRoster {
             if let answer = await target.inspector.answer(request) {
                 await socket.respond(to: request.id, result: answer)
             } else {
-                await socket.decline(request.id, code: PreviewBridge.notShownCode, message: "This chat's Inspector isn't on screen in the Hermes app.")
+                await socket.decline(request.id, code: PreviewBridge.notShownCode, message: "This chat's Inspector isn't on screen in Neo.")
             }
         } else {
             // tour: a desktop-only surface.

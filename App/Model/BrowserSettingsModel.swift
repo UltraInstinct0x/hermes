@@ -214,7 +214,7 @@ enum BrowserCopy {
         switch place {
         case .inThisApp:
             #if os(macOS)
-            [String(localized: "Live"), String(localized: "Take over"), String(localized: "While Hermes is open")]
+            [String(localized: "Live"), String(localized: "Take over"), String(localized: "While Neo is open")]
             #else
             [String(localized: "Live"), String(localized: "Take over"), String(localized: "While the app is open")]
             #endif

@@ -208,7 +208,7 @@ struct MacWelcomeView: View {
                     .foregroundStyle(Theme.primaryText)
             }
             .padding(.bottom, 18)
-            Text("Welcome to Hermes")
+            Text("Welcome to Neo")
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Theme.primaryText)
                 .accessibilityAddTraits(.isHeader)

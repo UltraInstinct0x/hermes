@@ -117,7 +117,7 @@ final class ScreenController {
         defer { isChangingLease = false }
         var params = profileParams
         params["viewer_id"] = .string(viewerID)
-        params["reason"] = .string(String(localized: "Taken from the Hermes app"))
+        params["reason"] = .string(String(localized: "Taken from Neo"))
         do {
             let result = try await roster.request("display.lease.acquire", params, timeout: .seconds(15))
             leaseChanged(result)

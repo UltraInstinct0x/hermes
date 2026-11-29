@@ -5,7 +5,7 @@ import Foundation
 /// "Hermes Bot", the app's display name. A bot's own name (a running row, a call, a request) is never replaced by it.
 public enum ActivityBrand {
     /// The app's name (Hermes Neo: its display name in project.yml).
-    public static let name = "Hermes Neo"
+    public static let name = "Neo"
     /// The image set in ios/HermesBotActivities/Assets.xcassets.
     public static let markImageName = "HermesMark"
 }

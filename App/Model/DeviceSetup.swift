@@ -148,7 +148,7 @@ final class DeviceSetup {
             // The person turned Face ID off for Hermes: the passcode stands in.
             return SetupStatus(
                 id: ID.deviceOwner, state: .limited, title: title,
-                detail: String(localized: "\(title) is off for Hermes."),
+                detail: String(localized: "\(title) is off for Neo."),
                 fallback: String(localized: "Approvals in widgets ask for your passcode instead."),
                 fix: .openSettings,
                 steps: [SetupStep(Self.settingsPath(for: .app))]
