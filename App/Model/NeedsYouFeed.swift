@@ -548,8 +548,14 @@ final class NeedsYouFeed {
             if let install { installs.insert(install) }
         }
         guard !Task.isCancelled, installs.count == 1, let install = installs.first else { return false }
-        let matches = app.workspaces.values.filter { $0.roster?.installID == install }
-        guard matches.count == 1, let workspace = matches.first else { return false }
+        let owner = await LedgerChatOwner.resolve(installID: install) {
+            app.workspaces.values.compactMap { workspace in
+                workspace.roster.map { (workspace.id, $0.installID) }
+            }
+        } connect: { id in
+            app.workspaces[id]?.roster?.connectIfNeeded(quietly: true)
+        }
+        guard let owner, let workspace = app.workspaces[owner], workspace.roster?.installID == install else { return false }
         return openChat(session, profile: profile, title: nil, in: workspace, app: app, window: window) != nil
     }
     #endif

@@ -506,7 +506,8 @@ If the request is no longer waiting or its ledger cannot be reached, an activity
 iOS to bring Neo forward on that request. If iOS does not allow the transition, the activity
 still opens the exact request on a tap, and Neo posts a tappable alert when permitted.
 If the ledger row is gone, Neo uses the link's stored session ID after verifying the bot's
-gateway and profile. When the owner cannot be identified, it opens Needs You instead.
+gateway and profile. On a cold launch it connects gateways whose rosters have not yet loaded
+and waits briefly for a matching owner. If it cannot find one, it opens Needs You instead.
 
 For a local simulator check, launch a Debug build with
 `-NEO_REQUEST_ACTIVITY_DEMO approval` or `-NEO_REQUEST_ACTIVITY_DEMO clarify`, then

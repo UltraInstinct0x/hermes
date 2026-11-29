@@ -334,6 +334,32 @@ public enum ExactClarifyAnswer {
     }
 }
 
+public enum LedgerChatOwner {
+    @MainActor
+    public static func resolve(
+        installID: String, timeout: Duration = .seconds(3),
+        workspaces: () -> [(id: UUID, installID: String?)], connect: (UUID) -> Void
+    ) async -> UUID? {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        var connecting: Set<UUID> = []
+        while !Task.isCancelled {
+            let candidates = workspaces()
+            let matches = candidates.filter { $0.installID == installID }
+            if !matches.isEmpty { return matches.count == 1 ? matches[0].id : nil }
+            let cold = candidates.filter { $0.installID == nil }
+            guard !cold.isEmpty, clock.now < deadline else { return nil }
+            for candidate in cold where connecting.insert(candidate.id).inserted { connect(candidate.id) }
+            do {
+                try await clock.sleep(until: min(deadline, clock.now + .milliseconds(50)))
+            } catch {
+                return nil
+            }
+        }
+        return nil
+    }
+}
+
 public struct RequestLedgerClient: Sendable {
     public typealias Transport = @Sendable (String, [String: JSONValue]) async throws -> JSONValue
     public typealias FederatedRead = @Sendable () async throws -> LedgerSnapshot?

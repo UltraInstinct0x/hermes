@@ -3,6 +3,40 @@ import Testing
 @testable import HermesKit
 
 @Suite struct RequestLedgerTests {
+    @Test @MainActor func theColdOwnerConnectsWithoutSelectingTheCurrentGateway() async {
+        let owner = UUID()
+        let selected = UUID()
+        var ownerInstall: String?
+        var connections: [UUID] = []
+        let resolved = await LedgerChatOwner.resolve(installID: "owner-install") {
+            [(selected, "other-install"), (owner, ownerInstall)]
+        } connect: { id in
+            connections.append(id)
+            if id == owner { ownerInstall = "owner-install" }
+        }
+        #expect(resolved == owner)
+        #expect(connections == [owner])
+    }
+
+    @Test @MainActor func ledgerChatOwnerNeverGuessesAnUnreachableOrAmbiguousGateway() async {
+        let first = UUID()
+        let second = UUID()
+        var connections: [UUID] = []
+        let unreachable = await LedgerChatOwner.resolve(installID: "owner", timeout: .milliseconds(50)) {
+            [(first, "other"), (second, nil)]
+        } connect: { connections.append($0) }
+        #expect(unreachable == nil)
+        #expect(connections == [second])
+        let ambiguous = await LedgerChatOwner.resolve(installID: "owner") {
+            [(first, "owner"), (second, "owner")]
+        } connect: { _ in Issue.record("Already identified gateways should not need another connection") }
+        #expect(ambiguous == nil)
+        let empty = await LedgerChatOwner.resolve(installID: "owner") { [] } connect: { _ in
+            Issue.record("There is no workspace to connect")
+        }
+        #expect(empty == nil)
+    }
+
     @Test func chatOwnerResolutionRequiresTheExactProfileOnTheRoutedGateway() async throws {
         let client = RequestLedgerClient { method, params in
             #expect(method == "profiles.list")
