@@ -2662,7 +2662,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos to share with Hermes and scan pairing codes to connect.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Confirm it’s you before approving a payment or anything that can’t be undone.";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Caffeinated Code";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 supersaiyan.dev. Built on Hermes by Caffeinated Code (MIT).";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Neo connects to Hermes Agent gateways running on your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages and talk with Hermes in Voice mode. What you say is turned into text on this device.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save pictures Hermes sends you to Photos.";
@@ -2758,7 +2758,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos to share with Hermes and scan pairing codes to connect.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Confirm it’s you before approving a payment or anything that can’t be undone.";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Caffeinated Code";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 supersaiyan.dev. Built on Hermes by Caffeinated Code (MIT).";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Neo connects to Hermes Agent gateways running on your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages and talk with Hermes in Voice mode. What you say is turned into text on this device.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save pictures Hermes sends you to Photos.";
