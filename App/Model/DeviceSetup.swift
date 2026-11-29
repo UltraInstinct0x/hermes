@@ -145,7 +145,7 @@ final class DeviceSetup {
             )
         }
         if biometryError == .biometryNotAvailable, biometry != .none {
-            // The person turned Face ID off for Hermes: the passcode stands in.
+            // The person turned Face ID off for Neo: the passcode stands in.
             return SetupStatus(
                 id: ID.deviceOwner, state: .limited, title: title,
                 detail: String(localized: "\(title) is off for Neo."),
@@ -172,11 +172,11 @@ final class DeviceSetup {
     static func settingsPath(for pane: Pane) -> String {
         #if os(iOS)
         switch pane {
-        case .microphone: String(localized: "In Settings → Apps → Hermes, turn on Microphone.")
-        case .camera: String(localized: "In Settings → Apps → Hermes, turn on Camera.")
-        case .photos: String(localized: "In Settings → Apps → Hermes → Photos, choose Add Photos Only.")
-        case .app: String(localized: "In Settings → Apps → Hermes, turn on Face ID.")
-        case .localNetwork: String(localized: "In Settings → Apps → Hermes, turn on Local Network.")
+        case .microphone: String(localized: "In Settings → Apps → Neo, turn on Microphone.")
+        case .camera: String(localized: "In Settings → Apps → Neo, turn on Camera.")
+        case .photos: String(localized: "In Settings → Apps → Neo → Photos, choose Add Photos Only.")
+        case .app: String(localized: "In Settings → Apps → Neo, turn on Face ID.")
+        case .localNetwork: String(localized: "In Settings → Apps → Neo, turn on Local Network.")
         }
         #else
         switch pane {
