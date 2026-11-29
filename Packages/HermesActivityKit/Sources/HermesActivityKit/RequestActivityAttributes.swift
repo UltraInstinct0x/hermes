@@ -60,6 +60,8 @@ public struct RequestActivityAttributes: Codable, Hashable, Sendable {
         public var outcome: Outcome?
         public var answeredBy: String?
         public var answeredChoice: String?
+        /// Changes when the phone needs a redraw without changing the gateway request.
+        public var presentationRevision: UUID?
 
         public init(
             botKey: String, requestId: String, botName: String, style: Style, detail: String = "", toolName: String? = nil,

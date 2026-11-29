@@ -480,10 +480,13 @@ Rules:
 **Hermes Neo (iPhone).** Settings → Requests → **Requests on this phone** opts in to a
 request-only Live Activity from the paired box. This does not turn on general chat alerts,
 the always-on Bot activity, or a separate call activity. Tap the activity or a box request
-alert to open its chat, or Needs You if the chat cannot be identified. Alert actions appear
-on the expanded notification. Those and the Live Activity actions require
-`NotificationCatalog.lockScreenAnswersEnabled`, off by default pending a physical iPhone
-test. Approval buttons appear only for a Box-certified plain command that fits in full.
+alert to open its chat, or Needs You if the chat cannot be identified. Turn on
+**Answer from the Lock Screen (experimental)** below **Requests on this phone** to add
+actions to the Live Activity and the expanded notification. The switch is off by default,
+only applies while **Requests on this phone** is on, and takes effect without relaunching.
+If a previously shown answer button can no longer answer, it opens the request's chat.
+Approval buttons appear only for a Box-certified plain
+command that fits in full; other approvals always open the chat.
 Clarification offers the single-select choices when they all fit, plus **Type an answer**,
 which opens the same request in its chat. Free-text, multi-select and longer choice lists
 open the app instead.
@@ -512,16 +515,18 @@ opens the chat. If Neo cannot identify the owner, it opens Needs You instead.
 
 For a local simulator check, launch a Debug build with
 `-NEO_REQUEST_ACTIVITY_DEMO approval` or `-NEO_REQUEST_ACTIVITY_DEMO clarify`, then
-lock the phone. This starts a sample request activity without contacting a box. On the
-Debug simulator only it enables the demo's buttons; use `-NEO_REQUEST_ACTIVITY_DEMO 1`
-to return to the default, open-only state. `-HERMES_OPEN settings` opens Settings.
+lock the phone. This starts a sample request activity without contacting a box.
+The approval demo uses a synthetic plain command (`approvalKind: "command"`), not an
+approval payload from official Hermes Agent. Use the Settings switches to show or hide
+the demo's answer buttons.
+`-HERMES_OPEN settings` opens Settings.
 
 With official Hermes Agent, approval and clarification notifications open their chat and
 offer no answer buttons, including on the Lock Screen. The answer actions below require an
 experimental HermesPush build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS` defined and
 gateway support for the exact-ID answer contract. That flag is off by default; legacy alerts
 remain on.
-For a physical iPhone test, build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS=1 xcodebuild` and a fresh `-derivedDataPath`; the app's Run scheme environment does not set this compile-time flag.
+The Neo Settings switch does not enable these upstream plugin notification actions.
 
 - **Allow Once / Deny** (`UNNotificationAction` with `.authenticationRequired`; Deny also
   `.destructive`). The app wakes in the background, uses the gateway's live backend socket or opens

@@ -4,6 +4,7 @@ import Foundation
 import HermesActivityKit
 import HermesBox
 import HermesKit
+import HermesPush
 import Observation
 
 /// Hermes Neo: the owner's box (its BFF, `box/bff`) and the calls its Bots make to this phone.
@@ -42,6 +43,7 @@ final class NeoBox {
     let calls: CallController
     let push: PushRegistrar
     private(set) var lockScreen: LockScreenPreferences
+    private(set) var lockScreenAnswersEnabled = PushShared.current.neoLockScreenAnswersEnabled
     @ObservationIgnored private let lockScreenStore = UserDefaultsLockScreenPreferences(key: "neo.lockScreenPreferences.v1")
     @ObservationIgnored private let activities: NeoActivityHost
     @ObservationIgnored private var pendingRequestLink: ActivityLink?
@@ -71,6 +73,7 @@ final class NeoBox {
         self.push = push
         let preferences = lockScreenStore.load() ?? .allOff
         lockScreen = preferences
+        PushShared.current.neoRequestsEnabled = preferences.approvals
         push.configure(preferences: preferences)
         activities = NeoActivityHost { event in await push.handle(event) }
         let audio = NeoCallAudio()
@@ -250,10 +253,19 @@ final class NeoBox {
         let preferences = LockScreenPreferences(approvals: on)
         lockScreen = preferences
         lockScreenStore.save(preferences)
+        PushShared.current.neoRequestsEnabled = on
+        if lockScreenAnswersEnabled { Task { await activities.refreshRequests() } }
         if on, !(await ensurePaired()) { return }
         guard lockScreen == preferences, isPaired, !isPairing else { return }
         await push.preferencesChanged(preferences)
         if !on { await activities.endRequests() }
+    }
+
+    func setLockScreenAnswersEnabled(_ enabled: Bool) {
+        guard lockScreen.approvals, lockScreenAnswersEnabled != enabled else { return }
+        PushShared.current.neoLockScreenAnswersEnabled = enabled
+        lockScreenAnswersEnabled = enabled
+        Task { await activities.refreshRequests() }
     }
 
     func refreshPush() async {
@@ -320,6 +332,7 @@ final class NeoBox {
         guard lockScreen.approvals, !isPairing, let app else { return nil }
         switch await app.needsYou.lookupRequest(reference, workspaces: Array(app.workspaces.values)) {
         case .pending:
+            guard NotificationCatalog.neoLockScreenAnswersEnabled else { return (nil, true) }
             guard let outcome = await app.needsYou.answerNativeRequest(reference, selection: selection, shown: shown) else { return nil }
             return (outcome, outcome == .noLongerWaiting)
         case .notPending:

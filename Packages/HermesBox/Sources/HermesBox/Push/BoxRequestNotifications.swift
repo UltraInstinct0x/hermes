@@ -50,7 +50,12 @@ public enum BoxRequestNotifications {
         guard let state = contentState(userInfo), let ref = RequestReference(state) else { return .open(botKey: botKey) }
         let actions = RequestActivityPresentation(state).actions(lockScreenAnswersEnabled: answersEnabled, isStale: false, now: now)
         guard let selection = actions.first(where: { identifier(for: $0) == action }) else {
-            return action == defaultAction ? .open(botKey: botKey) : nil
+            if action == defaultAction { return .open(botKey: botKey) }
+            if action == approveAction || action == denyAction || action == typeAction
+                || (0..<3).contains(where: { action == identifier(for: .choice(index: $0, label: "")) }) {
+                return .type(ref)
+            }
+            return nil
         }
         switch selection {
         case .approve, .deny:
