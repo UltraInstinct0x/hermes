@@ -128,7 +128,7 @@ private struct WatchBotList: View {
                     if hasUnavailableGateway {
                         Text("Some gateways aren’t available.").foregroundStyle(.secondary)
                     } else if bots.isEmpty {
-                        Text("Set up Bot Mode in Hermes on your iPhone.").foregroundStyle(.secondary)
+                        Text("Set up Bot Mode in Neo on your iPhone.").foregroundStyle(.secondary)
                     }
                     let labels = WatchCompanion.gatewayLabels(for: bots)
                     ForEach(bots) { bot in
@@ -148,7 +148,7 @@ private struct WatchBotList: View {
                     }
                     Button("Refresh") { retry += 1 }
                 } else {
-                    Text("Open Hermes on your iPhone and try again.").foregroundStyle(.secondary)
+                    Text("Open Neo on your iPhone and try again.").foregroundStyle(.secondary)
                     Button("Retry") { retry += 1 }
                 }
             }
@@ -193,7 +193,7 @@ private struct WatchBotDetail: View {
                 case .botNotFound:
                     Text("This Bot is no longer available.")
                 case .unavailable, .roster, .checkingRequests, .openRequests, .answer:
-                    Text("The reply isn’t available. Check Hermes on your iPhone.")
+                    Text("The reply isn’t available. Check Neo on your iPhone.")
                     Button("Retry") { retry += 1 }
                 case nil:
                     Text("Loading reply…")
@@ -245,7 +245,7 @@ private struct WatchRequestList: View {
                 if phone.reachable {
                     Text("Couldn’t check requests. Try again.").foregroundStyle(.secondary)
                 } else {
-                    Text("Can’t reach Hermes on your iPhone.").foregroundStyle(.secondary)
+                    Text("Can’t reach Neo on your iPhone.").foregroundStyle(.secondary)
                 }
                 Button("Retry") { retry += 1 }
             }

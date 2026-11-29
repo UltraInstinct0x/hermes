@@ -176,7 +176,7 @@ public struct RequestActivityPresentation: Equatable, Sendable {
         }
     }
 
-    public static let secureBody = "Open Hermes Neo to answer. It is typed in the app."
+    public static let secureBody = "Open Neo to answer. It is typed in the app."
     public static let approveTitle = "Approve once"
     public static let denyTitle = "Deny"
     public static let openToAnswerTitle = "Open to answer"
@@ -196,8 +196,8 @@ public struct RequestActivityPresentation: Equatable, Sendable {
         case .approve: "Approve once. Lets \(state.botName) run this command one time."
         case .deny: "Deny. \(state.botName) will not run this command."
         case .choice(_, let label): "Answer \(label)"
-        case .openToAnswer: "Open Hermes Neo to answer"
-        case .typeAnAnswer: "Open Hermes Neo to type an answer"
+        case .openToAnswer: "Open Neo to answer"
+        case .typeAnAnswer: "Open Neo to type an answer"
         }
     }
 

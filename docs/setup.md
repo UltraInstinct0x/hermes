@@ -503,8 +503,8 @@ iPad (`AVCaptureDevice.authorizationStatus`), adding to Photos on iPhone and iPa
 (`PHPhotoLibrary.authorizationStatus(for: .addOnly)`), and Face ID, Touch ID or the passcode
 (`LAContext`), which confirms widget approvals. Not asked yet is Ready ("Hermes asks the first
 time…"): the app asks where the feature starts, never from Setup. Denied: Not set up, what it
-stops and what still works, Open Settings (the app's page on iPhone and iPad, the privacy pane on
-the Mac). Face ID turned off for Hermes: Partly set up, the passcode stands in. No passcode: Not
+stops and what still works, Open Settings (Settings → Apps → Neo on iPhone and iPad, the privacy
+pane on the Mac). Face ID turned off for Neo: Partly set up, the passcode stands in. No passcode: Not
 set up.
 
 Where they're used: the microphone alert has Open Settings on every platform and covers voice

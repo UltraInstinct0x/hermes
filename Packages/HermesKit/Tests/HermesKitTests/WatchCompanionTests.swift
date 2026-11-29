@@ -284,7 +284,7 @@ private func watchRow(kind: String, requestID: String, session: String = "backup
 
         Backup completed
 
-        View this card in Hermes on your iPhone.
+        View this card in Neo on your iPhone.
 
         ```
         ::widget{id="w_example"}

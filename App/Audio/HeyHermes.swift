@@ -180,7 +180,7 @@ final class HeyHermes {
 
     private func openMicrophone(on roster: BotRoster, attempt: Int) async {
         guard await SpeechInput.requestMicrophone() else {
-            state = .failed(String(localized: "The microphone is off for Hermes."))
+            state = .failed(String(localized: "The microphone is off for Neo."))
             return
         }
         do {

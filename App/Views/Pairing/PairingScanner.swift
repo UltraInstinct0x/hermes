@@ -93,7 +93,7 @@ struct PairingScannerSheet: View {
                 VStack(spacing: 16) {
                     unavailable(
                         "Camera access is off",
-                        detail: "Allow Hermes to use the camera in Settings, or scan the code with the Camera app."
+                        detail: "Allow Neo to use the camera in Settings, or scan the code with the Camera app."
                     )
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }

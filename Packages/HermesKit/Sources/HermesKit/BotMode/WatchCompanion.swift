@@ -202,7 +202,7 @@ public enum WatchCompanion {
     }
 
     private static func watchReplyText(_ answer: String) -> String {
-        let fallback = String(localized: "View this card in Hermes on your iPhone.")
+        let fallback = String(localized: "View this card in Neo on your iPhone.")
         return ReplySplitter.split(answer).map { segment in
             switch segment {
             case .markdown(let markdown): markdown

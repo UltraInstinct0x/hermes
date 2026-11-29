@@ -166,7 +166,7 @@ struct ActivityPresentationTests {
         #expect(shown.accessibilityLabel(for: .approve).contains("Approve once"))
         #expect(shown.accessibilityLabel(for: .deny).hasPrefix("Deny"))
         #expect(shown.accessibilityLabel(for: .choice(index: 0, label: "eu")) == "Answer eu")
-        #expect(shown.accessibilityLabel(for: .openToAnswer) == "Open Hermes Neo to answer")
+        #expect(shown.accessibilityLabel(for: .openToAnswer) == "Open Neo to answer")
     }
 
     @Test func noWordInTheActivitiesHasAnEmDash() {

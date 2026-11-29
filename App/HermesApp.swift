@@ -182,7 +182,7 @@ struct HermesApp: App {
             TalkMenuBar()
                 .environment(model)
         } label: {
-            Label("Hermes Call", systemImage: "waveform")
+            Label("Neo Call", systemImage: "waveform")
         }
         #endif
     }

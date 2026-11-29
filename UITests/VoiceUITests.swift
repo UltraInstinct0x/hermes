@@ -13,6 +13,30 @@ final class VoiceUITests: XCTestCase {
         try await mock.reset()
     }
 
+    @MainActor
+    func testDeniedMicrophoneShowsNeoSettingsPath() {
+        XCUIApplication().resetAuthorizationStatus(for: .microphone)
+        let app = launch(["-HERMES_OPEN", "bot:researcher"])
+        defer { app.resetAuthorizationStatus(for: .microphone) }
+        openResearchBuddy(in: app)
+
+        let microphone = app.buttons["Dictate"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 30))
+        microphone.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deny = springboard.alerts.buttons["Don’t Allow"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 10), "no system microphone prompt")
+        deny.tap()
+
+        let alert = app.alerts["Microphone is off for Neo"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        let path = alert.staticTexts.containing(NSPredicate(
+            format: "label BEGINSWITH %@", "In Settings → Apps → Neo, turn on Microphone."
+        )).firstMatch
+        XCTAssertTrue(path.exists)
+        XCTAssertTrue(alert.buttons["Open Settings"].exists)
+    }
+
     /// Hold the microphone, speak, let go: the transcript is the message, the recording goes with
     /// it (file.attach), and the chat draws it as a voice message.
     @MainActor

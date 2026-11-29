@@ -170,7 +170,7 @@ extension NeoBox: NeoActivityButtonHandling {
     func openActivityRequest(_ reference: RequestReference, foregrounded: Bool) async {
         if foregrounded, await UIApplication.shared.open(ActivityLink.request(reference).url) { return }
         let alert = UNMutableNotificationContent()
-        alert.title = "Open Hermes Neo"
+        alert.title = "Open Neo"
         alert.body = "Tap to open this request in chat."
         alert.userInfo = BoxRequestNotifications.openRequestInfo(reference)
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(

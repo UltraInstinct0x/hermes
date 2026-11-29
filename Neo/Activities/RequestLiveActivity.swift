@@ -110,7 +110,7 @@ struct RequestLockScreenView: View {
                 if !isStale { RequestCountdownView(presentation: presentation).font(.headline.monospacedDigit()) }
             }
             if isStale && presentation.state.outcome == nil {
-                Text("Not updating. Open Hermes Neo to answer.")
+                Text("Not updating. Open Neo to answer.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
