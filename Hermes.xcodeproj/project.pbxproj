@@ -34,6 +34,7 @@
 		158E00B866A6D4199CEA9352 /* BrowserController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5E758E376FC18DFFE7BA4B /* BrowserController.swift */; };
 		16A2BC537714783B9752A13E /* HermesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32FEB6EC4505CB736C4449D6 /* HermesApp.swift */; };
 		16F129BD5787DEF2B31B793A /* PreviewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8DEB5FC3888A222BAA3996 /* PreviewController.swift */; };
+		1736ECCC584114DD5A483F04 /* NeoActivityAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 592E20CB8E395924492A60B4 /* NeoActivityAssets.xcassets */; };
 		18655E6E2F858030BD4FBE42 /* RealtimeTalk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0D396632008CFC1877E9DA /* RealtimeTalk.swift */; };
 		199EA52B9B260954C0E952AC /* ReadRecheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB15EAEFAB7E7C3B22F6B3FF /* ReadRecheck.swift */; };
 		1D29FFEFED30AD19557D7263 /* RequestCardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15FE26933154EBF12B5A749D /* RequestCardUITests.swift */; };
@@ -378,6 +379,7 @@
 		FC37534235714F5F3990F05D /* HermesActivityKit in Frameworks */ = {isa = PBXBuildFile; productRef = C68FFA8D6CABA4E6F6CE6621 /* HermesActivityKit */; };
 		FD099C384A3B8575516BFC70 /* LearnedModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2E4901BA523546D7FBC451 /* LearnedModel.swift */; };
 		FD38636903206CBBF4B2623A /* TalkIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9EE4E9AF91FF1C64243F017 /* TalkIntents.swift */; };
+		FDFDA8E01CEA488742665F3B /* NeoActivityMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD0498917B3320AEC90CF65 /* NeoActivityMark.swift */; };
 		FE09DAB3A64EE0597D335112 /* LearningMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4AC7B02CFA9FE0E6B8A90D7 /* LearningMapView.swift */; };
 		FE26A19C9F37BA1B8A977638 /* GroupScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2BB989CC92F6409C559C8DA /* GroupScreens.swift */; };
 		FE629C411A33D489BA69CEAB /* ProjectNewChatHero.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6DE6C2A91C5C57F9D75681C /* ProjectNewChatHero.swift */; };
@@ -1975,6 +1977,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1736ECCC584114DD5A483F04 /* NeoActivityAssets.xcassets in Resources */,
 				8114AC295E6F71E005E77AA1 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1988,6 +1991,7 @@
 			files = (
 				B11574255FABC7E07EAF60BF /* DynamicColor.swift in Sources */,
 				9B34F7460FD71FD286C9DFAA /* HermesMarkPath.swift in Sources */,
+				FDFDA8E01CEA488742665F3B /* NeoActivityMark.swift in Sources */,
 				69003CBCF349B25033273BCC /* NotificationViewController.swift in Sources */,
 				DDFA020CF03FA21E789573F5 /* Palette.swift in Sources */,
 			);

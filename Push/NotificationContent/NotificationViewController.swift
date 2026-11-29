@@ -44,8 +44,8 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         let actions = presentation?.actions(lockScreenAnswersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled,
                                              isStale: false) ?? []
         let fullCommand = actions.contains(.approve) ? state?.command : nil
-        show(AnyView(VStack(alignment: .leading, spacing: 8) {
-            Text(content.title).font(.headline)
+        show(AnyView(VStack(alignment: .leading, spacing: 10) {
+            RequestActivityHeader(title: content.title, countdown: presentation?.countdown ?? .waiting)
             Text(VisibleText.of(fullCommand ?? state.flatMap { $0.detail.isEmpty ? nil : $0.detail } ?? content.body))
                 .font(fullCommand == nil ? .subheadline : .system(.subheadline, design: .monospaced))
                 .fixedSize(horizontal: false, vertical: true)
