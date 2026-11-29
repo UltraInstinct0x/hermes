@@ -439,7 +439,7 @@ final class NeedsYouFeed {
                 return
             }
         }
-        conversation.banner = .invalidResponse(RequestActivityPresentation.finalLine(.noLongerWaiting, answeredBy: nil))
+        conversation.recordRequestOutcome(.noLongerWaiting)
     }
 
     func openApproval(_ row: LedgerRow, reference: RequestReference? = nil, in conversation: ConversationModel) async {

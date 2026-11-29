@@ -217,6 +217,31 @@ final class RequestCardUITests: XCTestCase {
         XCTAssertTrue(element(app, "label CONTAINS 'Answered on another device'").waitForExistence(timeout: 5), "no receipt")
     }
 
+    @MainActor
+    func testOpeningASettledClarificationLinkShowsAReceiptNotAnError() async throws {
+        let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE", "clarify pair", "-HERMES_SEND_HERE_AFTER", "4"])
+        XCTAssertTrue(element(app, "label BEGINSWITH 'Question 1 of 2'").waitForExistence(timeout: 60))
+        let ledger = try await federatedLedger()
+        let row = try XCTUnwrap(ledger["open"]?.first {
+            ($0["profile_id"] as? String) == "researcher" && ($0["kind"] as? String) == "clarify"
+        })
+        let ledgerID = try XCTUnwrap(row["ledger_id"] as? String)
+        let status = try await mock("answer-elsewhere", ["ledger_id": ledgerID])
+        XCTAssertEqual(status, 200)
+        XCTAssertTrue(app.descendants(matching: .any)["requestCard"].waitForNonExistence(timeout: 10))
+
+        var link = URLComponents()
+        link.scheme = "hermesneo"
+        link.host = "request-card"
+        link.queryItems = try [("key", "bot_key"), ("request", "request_id"), ("session", "session_id")].map { name, field in
+            URLQueryItem(name: name, value: try XCTUnwrap(row[field] as? String))
+        }
+        app.open(try XCTUnwrap(link.url))
+
+        XCTAssertTrue(app.staticTexts["No longer waiting"].waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "label CONTAINS \"Hermes sent a response this app doesn't understand\"").exists)
+    }
+
     /// Away while another device answered: coming back, the card is gone.
     @MainActor
     func testACardAnsweredWhileAwayIsGoneOnReturn() async throws {
