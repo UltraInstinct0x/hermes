@@ -1,6 +1,6 @@
 # Hermes Neo on TestFlight
 
-This setup is for `UltraInstinct0x/hermes` → `neo`. One iOS archive contains Hermes Neo
+This setup is for `UltraInstinct0x/hermes` → `neo`, for merges labelled **build**. One iOS archive contains Hermes Neo
 and its Watch companion. It does not publish to the App Store or build the Mac app.
 
 ## One-time setup
@@ -33,21 +33,25 @@ and its Watch companion. It does not publish to the App Store or build the Mac a
 4. Configure the workflow before starting its first build:
    - **Environment:** a released **Xcode 27.x** and compatible macOS from the Cloud picker
      (Xcode 26.6 cannot build this project).
-   - **Start Conditions:** **Branch Changes** for exactly `neo`, with no path filters. Remove
-     the default-branch and pull-request triggers. Turn off **Auto-cancel Builds** so a new
-     merge does not cancel the previous build. Don't use `[ci skip]` on a merge to `neo`.
+   - **Start Conditions:** **Tag Changes** with the custom tag `testflight/*` only. Remove the
+     default **Branch Changes** and pull-request triggers, so an ordinary merge to `neo` builds
+     nothing. Turn off **Auto-cancel Builds** so a new tag does not cancel the previous build.
+     The `TestFlight tag` GitHub workflow pushes `testflight/pr<number>-<sha>` on the merge commit
+     when a pull request labelled **build** is merged into `neo`; run it by hand from the Actions
+     tab (on `neo`) to ship the current `neo` without a pull request.
    - **Action:** **Archive**, **iOS**, shared scheme **Hermes** (Release),
      **TestFlight (Internal Testing Only)**. The archive already embeds **HermesWatch**;
      don't add a separate watchOS action.
    - **Post-Action:** **TestFlight Internal Testing**, group **Hermes Neo Internal**.
-     Save and start the first build from `neo`. Xcode Cloud assigns the build number.
+     Save, then start the first build by hand from `neo` (Start Build) or by running the
+     `TestFlight tag` workflow. Xcode Cloud assigns the build number.
      If a build of this same app version was already uploaded, set the
      [next Cloud build number](https://developer.apple.com/documentation/xcode/setting-the-next-build-number-for-xcode-cloud-builds)
      above the highest uploaded number before starting.
 5. When the build finishes processing, accept the invitation in [TestFlight](https://testflight.apple.com/)
    on your iPhone, install **Hermes Neo** and enable **Automatic Updates** for that beta.
    On the paired iPhone, open **Watch → My Watch → Available Apps** and install **Hermes**
-   if the companion isn't already installed. Subsequent successful builds are distributed
+   if the companion isn't already installed. Later builds (merges labelled **build**) are distributed
    through TestFlight; iOS controls when the automatic update installs.
 
 ## Check the first delivery

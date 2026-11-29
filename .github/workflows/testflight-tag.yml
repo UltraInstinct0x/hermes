@@ -1,0 +1,31 @@
+name: TestFlight tag
+
+# Xcode Cloud starts a TestFlight build only for tags matching testflight/* (Tag Changes start condition,
+# see docs/xcode-cloud.md). This workflow pushes that tag when a pull request labelled "build" is merged
+# into neo, or by hand from the Actions tab. Every other merge leaves TestFlight alone.
+on:
+  pull_request:
+    types: [closed]
+    branches: [neo]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/neo') ||
+      (github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'build'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push the testflight tag on the merge commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          LABEL: ${{ github.event.pull_request.number && format('pr{0}', github.event.pull_request.number) || format('run{0}', github.run_number) }}
+        run: |
+          set -eu
+          tag="testflight/${LABEL}-${SHA:0:7}"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST -f ref="refs/tags/$tag" -f sha="$SHA" --jq .ref
+          echo "Pushed $tag; Xcode Cloud builds it for TestFlight." >> "$GITHUB_STEP_SUMMARY"
