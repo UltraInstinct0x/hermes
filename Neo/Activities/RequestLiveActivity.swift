@@ -143,7 +143,7 @@ private struct RequestActionContent: View {
                         .accessibilityLabel(presentation.accessibilityLabel(for: .typeAnAnswer))
                         prompt(lineLimit: 2, font: .footnote).hidden().accessibilityHidden(true)
                     }
-                    answerRow
+                    answerRow(choiceHeightLimit: maxHeight)
                 }
             } else {
                 linkOnly(.typeAnAnswer)
@@ -153,7 +153,7 @@ private struct RequestActionContent: View {
                 prompt(lineLimit: full && actions.contains(.approve) ? nil : 2)
                 if actions.contains(where: \.isInlineAnswer) {
                     ViewThatFits(in: .horizontal) {
-                        answerRow
+                        answerRow()
                         button(for: .openToAnswer)
                     }
                 } else if let action = actions.first {
@@ -173,8 +173,8 @@ private struct RequestActionContent: View {
         }
     }
 
-    private var answerRow: some View {
-        RequestAnswerRow {
+    private func answerRow(choiceHeightLimit: CGFloat? = nil) -> some View {
+        RequestAnswerRow(choiceHeightLimit: choiceHeightLimit) {
             inlineButton(at: 0)
             inlineButton(at: 1)
             inlineButton(at: 2)
@@ -209,7 +209,11 @@ private struct RequestActionContent: View {
                         .buttonStyle(.bordered)
                         .accessibilityLabel(presentation.accessibilityLabel(for: action))
                 case .choice:
-                    Button(intent: intent) { label(for: action, symbol: nil, minHeight: 30) }
+                    Button(intent: intent) {
+                        Text(presentation.title(for: action))
+                            .fixedSize()
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                    }
                         .buttonStyle(.bordered)
                         .frame(minHeight: 44)
                         .accessibilityLabel(presentation.accessibilityLabel(for: action))
@@ -227,17 +231,11 @@ private struct RequestActionContent: View {
     }
 
     @ViewBuilder
-    private func label(for action: RequestActivityPresentation.Action, symbol: String?, minHeight: CGFloat = 44) -> some View {
-        Group {
-            if let symbol {
-                Label(presentation.title(for: action), systemImage: symbol)
-            } else {
-                Text(presentation.title(for: action))
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .frame(maxWidth: .infinity, minHeight: minHeight)
+    private func label(for action: RequestActivityPresentation.Action, symbol: String) -> some View {
+        Label(presentation.title(for: action), systemImage: symbol)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 44)
     }
 }
 
@@ -268,6 +266,7 @@ private nonisolated struct RequestPromptRow: Layout {
 }
 
 private nonisolated struct RequestAnswerRow: Layout {
+    let choiceHeightLimit: CGFloat?
     private let spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -275,7 +274,11 @@ private nonisolated struct RequestAnswerRow: Layout {
         let idealButtonWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let gaps = spacing * CGFloat(subviews.count - 1)
         let width = proposal.width ?? (idealButtonWidth * CGFloat(subviews.count) + gaps)
-        let slot = ProposedViewSize(width: slotWidth(in: width, count: subviews.count), height: nil)
+        let buttonWidth = slotWidth(in: width, count: subviews.count)
+        if let choiceHeightLimit, buttonWidth < idealButtonWidth {
+            return CGSize(width: width, height: choiceHeightLimit + 1)
+        }
+        let slot = ProposedViewSize(width: buttonWidth, height: nil)
         return CGSize(width: width, height: subviews.map { $0.sizeThatFits(slot).height }.max() ?? 0)
     }
 
