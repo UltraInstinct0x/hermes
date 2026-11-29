@@ -32,8 +32,7 @@ struct NeoRequestLiveActivity: Widget {
                         .lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    RequestButtons(presentation: presentation, isStale: context.isStale)
-                        .frame(maxHeight: 108)
+                    RequestButtons(presentation: presentation, isStale: context.isStale, maxHeight: 108)
                 }
             } compactLeading: {
                 RequestLeadingIcon(presentation: presentation)
@@ -87,8 +86,7 @@ struct RequestLockScreenView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            RequestButtons(presentation: presentation, isStale: isStale)
-                .frame(maxHeight: 156)
+            RequestButtons(presentation: presentation, isStale: isStale, maxHeight: 156)
         }
         .accessibilityElement(children: .contain)
     }
@@ -99,14 +97,16 @@ struct RequestLockScreenView: View {
 struct RequestButtons: View {
     let presentation: RequestActivityPresentation
     let isStale: Bool
+    let maxHeight: CGFloat
 
     var body: some View {
         let actions = presentation.actions(lockScreenAnswersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled, isStale: isStale)
         ViewThatFits(in: .vertical) {
-            RequestActionContent(presentation: presentation, actions: actions, full: true)
+            RequestActionContent(presentation: presentation, actions: actions, full: true, maxHeight: maxHeight)
                 .fixedSize(horizontal: false, vertical: true)
-            RequestActionContent(presentation: presentation, actions: fallback(for: actions), full: false)
+            RequestActionContent(presentation: presentation, actions: fallback(for: actions), full: false, maxHeight: maxHeight)
         }
+        .frame(maxHeight: maxHeight)
     }
 
     private func fallback(for actions: [RequestActivityPresentation.Action]) -> [RequestActivityPresentation.Action] {
@@ -121,6 +121,7 @@ private struct RequestActionContent: View {
     let presentation: RequestActivityPresentation
     let actions: [RequestActivityPresentation.Action]
     let full: Bool
+    let maxHeight: CGFloat
 
     private var shown: String {
         actions.contains(.approve) ? presentation.state.command ?? "" : presentation.body
@@ -129,23 +130,20 @@ private struct RequestActionContent: View {
     var body: some View {
         if actions.contains(.typeAnAnswer), actions.contains(where: \.isInlineAnswer) {
             if dynamicTypeSize < .accessibility3 {
-                ViewThatFits(in: .horizontal) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            prompt(lineLimit: 2)
-                            Spacer(minLength: 0)
-                            Link(destination: requestLink(presentation.state).url) {
-                                Text(presentation.title(for: .typeAnAnswer))
-                                    .font(.caption)
-                                    .fixedSize()
-                                    .frame(minHeight: 32)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel(presentation.accessibilityLabel(for: .typeAnAnswer))
+                VStack(alignment: .leading, spacing: 0) {
+                    RequestPromptRow(maxHeight: maxHeight) {
+                        prompt(lineLimit: nil, font: .footnote)
+                        Link(destination: requestLink(presentation.state).url) {
+                            Text(presentation.title(for: .typeAnAnswer))
+                                .font(.caption)
+                                .fixedSize()
+                                .frame(minHeight: 32)
+                                .contentShape(Rectangle())
                         }
-                        answerRow
+                        .accessibilityLabel(presentation.accessibilityLabel(for: .typeAnAnswer))
+                        prompt(lineLimit: 2, font: .footnote).hidden().accessibilityHidden(true)
                     }
-                    linkOnly(.typeAnAnswer)
+                    answerRow
                 }
             } else {
                 linkOnly(.typeAnAnswer)
@@ -166,10 +164,10 @@ private struct RequestActionContent: View {
     }
 
     @ViewBuilder
-    private func prompt(lineLimit: Int?) -> some View {
+    private func prompt(lineLimit: Int?, font: Font = .subheadline) -> some View {
         if !shown.isEmpty {
             Text(VisibleText.of(shown))
-                .font(.subheadline)
+                .font(font)
                 .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -240,6 +238,32 @@ private struct RequestActionContent: View {
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity, minHeight: minHeight)
+    }
+}
+
+private nonisolated struct RequestPromptRow: Layout {
+    let maxHeight: CGFloat
+    private let spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return .zero }
+        let link = subviews[1].sizeThatFits(.unspecified)
+        let minimumWidth = subviews[0].sizeThatFits(.zero).width + spacing + link.width
+        let idealWidth = subviews[0].sizeThatFits(.unspecified).width + spacing + link.width
+        let width = max(proposal.width ?? idealWidth, minimumWidth)
+        let prompt = ProposedViewSize(width: width - link.width - spacing, height: nil)
+        let fullHeight = subviews[0].sizeThatFits(prompt).height
+        let twoLineHeight = subviews[2].sizeThatFits(prompt).height
+        let height = fullHeight <= twoLineHeight ? max(fullHeight, link.height) : maxHeight + 1
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let link = subviews[1].sizeThatFits(.unspecified)
+        let prompt = ProposedViewSize(width: max(0, bounds.width - link.width - spacing), height: nil)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: prompt)
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
     }
 }
 
