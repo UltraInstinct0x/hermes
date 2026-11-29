@@ -193,6 +193,20 @@ import Testing
         #expect(NotificationCatalog.Action.choiceIndex("question.choice.2") == 2)
     }
 
+    @Test func neoLockScreenAnswersAreOffByDefaultAndSharedWithoutEnablingPluginActions() {
+        let suite = "neo-lock-screen-answers-\(UUID().uuidString)"
+        let app = PushShared(suiteName: suite)
+        let extensionProcess = PushShared(suiteName: suite)
+        defer { app.defaults.removePersistentDomain(forName: suite) }
+
+        #expect(!extensionProcess.neoLockScreenAnswersEnabled)
+        app.neoLockScreenAnswersEnabled = true
+        #expect(extensionProcess.neoLockScreenAnswersEnabled)
+        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
+        app.neoLockScreenAnswersEnabled = false
+        #expect(!extensionProcess.neoLockScreenAnswersEnabled)
+    }
+
     @Test func memorySavesHaveTheirOwnCategory() throws {
         let json = """
         {"v": 1, "kind": "approval", "id": "r1", "title": "Hermes wants to remember something", "body": "Vegetarian.",

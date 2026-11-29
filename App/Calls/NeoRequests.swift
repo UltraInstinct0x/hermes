@@ -82,6 +82,16 @@ final class NeoActivityHost {
         }
     }
 
+    func refreshRequests() async {
+        for activity in Activity<RequestActivityAttributes>.activities {
+            let content = activity.content
+            guard content.state.outcome == nil else { continue }
+            var state = content.state
+            state.presentationRevision = UUID()
+            await activity.update(ActivityContent(state: state, staleDate: content.staleDate, relevanceScore: content.relevanceScore))
+        }
+    }
+
     /// One bubble: its update token (so the box can update and end it) and its end.
     private func follow<Attributes: ActivityAttributes>(_ activity: Activity<Attributes>, kind: ActivityKind) {
         let id = activity.id
@@ -204,9 +214,6 @@ private extension RequestSelection {
 enum NeoRequestActivityDemo {
     static func startIfAsked() async {
         guard let mode = LaunchFlags.take("NEO_REQUEST_ACTIVITY_DEMO") else { return }
-        #if targetEnvironment(simulator)
-        PushShared.current.defaults.set(mode != "1", forKey: "NEO_LOCK_SCREEN_ANSWER_DEMO")
-        #endif
         for activity in Activity<RequestActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }

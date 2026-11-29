@@ -18,11 +18,7 @@ public enum NotificationCatalog {
     }
 
     public static var neoLockScreenAnswersEnabled: Bool {
-        #if DEBUG && targetEnvironment(simulator)
-        lockScreenAnswersEnabled || PushShared.current.defaults.bool(forKey: "NEO_LOCK_SCREEN_ANSWER_DEMO")
-        #else
-        lockScreenAnswersEnabled
-        #endif
+        PushShared.current.neoLockScreenAnswersEnabled
     }
 
     public enum Category: String, CaseIterable, Sendable {

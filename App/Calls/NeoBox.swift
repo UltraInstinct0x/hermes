@@ -4,6 +4,7 @@ import Foundation
 import HermesActivityKit
 import HermesBox
 import HermesKit
+import HermesPush
 import Observation
 
 /// Hermes Neo: the owner's box (its BFF, `box/bff`) and the calls its Bots make to this phone.
@@ -42,6 +43,7 @@ final class NeoBox {
     let calls: CallController
     let push: PushRegistrar
     private(set) var lockScreen: LockScreenPreferences
+    private(set) var lockScreenAnswersEnabled = NotificationCatalog.neoLockScreenAnswersEnabled
     @ObservationIgnored private let lockScreenStore = UserDefaultsLockScreenPreferences(key: "neo.lockScreenPreferences.v1")
     @ObservationIgnored private let activities: NeoActivityHost
     @ObservationIgnored private var pendingRequestLink: ActivityLink?
@@ -254,6 +256,13 @@ final class NeoBox {
         guard lockScreen == preferences, isPaired, !isPairing else { return }
         await push.preferencesChanged(preferences)
         if !on { await activities.endRequests() }
+    }
+
+    func setLockScreenAnswersEnabled(_ enabled: Bool) {
+        guard lockScreen.approvals, lockScreenAnswersEnabled != enabled else { return }
+        PushShared.current.neoLockScreenAnswersEnabled = enabled
+        lockScreenAnswersEnabled = enabled
+        Task { await activities.refreshRequests() }
     }
 
     func refreshPush() async {

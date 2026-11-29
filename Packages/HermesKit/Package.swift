@@ -1,10 +1,5 @@
 // swift-tools-version: 6.2
 import PackageDescription
-import Foundation
-
-let lockScreenAnswerSettings: [SwiftSetting] =
-    ProcessInfo.processInfo.environment["HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS"] == "1"
-    ? [.define("HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS")] : []
 
 let package = Package(
     name: "HermesKit",
@@ -34,7 +29,7 @@ let package = Package(
         .target(
             name: "HermesPush",
             resources: [.process("Resources")],
-            swiftSettings: [.enableUpcomingFeature("ExistentialAny")] + lockScreenAnswerSettings
+            swiftSettings: [.enableUpcomingFeature("ExistentialAny")]
         ),
         .target(
             name: "HermesMarkdown",
@@ -44,8 +39,7 @@ let package = Package(
         .testTarget(
             name: "HermesKitTests",
             dependencies: ["HermesKit", "HermesPush", "HermesMarkdown"],
-            resources: [.copy("Fixtures")],
-            swiftSettings: lockScreenAnswerSettings
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "HermesMarkdownTests",

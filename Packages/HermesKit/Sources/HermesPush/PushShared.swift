@@ -61,6 +61,11 @@ public final class PushShared: @unchecked Sendable {
 
     // MARK: Device
 
+    public var neoLockScreenAnswersEnabled: Bool {
+        get { defaults.bool(forKey: "neo.lockScreenAnswersEnabled") }
+        set { defaults.set(newValue, forKey: "neo.lockScreenAnswersEnabled") }
+    }
+
     /// This installation's id at every gateway; survives app updates, not reinstalls.
     public var deviceID: String {
         if let id = defaults.string(forKey: "push.deviceID") { return id }

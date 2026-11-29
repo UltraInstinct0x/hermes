@@ -41,12 +41,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     private func showBoxRequest(_ content: UNNotificationContent) {
         let state = BoxRequestNotifications.contentState(content.userInfo)
         let presentation = state.map(RequestActivityPresentation.init)
-        #if DEBUG && targetEnvironment(simulator)
-        let demo = state?.botKey == "demo::hermes" && state?.requestId == "demo-answer-request"
-        #else
-        let demo = false
-        #endif
-        let actions = presentation?.actions(lockScreenAnswersEnabled: demo || NotificationCatalog.neoLockScreenAnswersEnabled,
+        let actions = presentation?.actions(lockScreenAnswersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled,
                                              isStale: false) ?? []
         let fullCommand = actions.contains(.approve) ? state?.command : nil
         show(AnyView(VStack(alignment: .leading, spacing: 8) {
