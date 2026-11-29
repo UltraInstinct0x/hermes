@@ -521,6 +521,7 @@ offer no answer buttons, including on the Lock Screen. The answer actions below 
 experimental HermesPush build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS` defined and
 gateway support for the exact-ID answer contract. That flag is off by default; legacy alerts
 remain on.
+For a physical iPhone test, build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS=1 xcodebuild` and a fresh `-derivedDataPath`; the app's Run scheme environment does not set this compile-time flag.
 
 - **Allow Once / Deny** (`UNNotificationAction` with `.authenticationRequired`; Deny also
   `.destructive`). The app wakes in the background, uses the gateway's live backend socket or opens
