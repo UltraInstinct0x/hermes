@@ -42,8 +42,46 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
     }
 
     public func approval(in snapshot: JSONValue) -> ApprovalRequest? {
+        nativeApproval(in: snapshot)?.approval ?? legacyApproval(in: snapshot)
+    }
+
+    public func legacyApproval(in snapshot: JSONValue) -> ApprovalRequest? {
         guard kind == "approval", let request = openRequest(in: snapshot) else { return nil }
         return GatewayTurnDecoder.approval(from: request)
+    }
+
+    public func nativeApproval(in snapshot: JSONValue, generation: Int? = nil) -> NativeApproval? {
+        guard kind == "approval", state == "open", !requestID.hasPrefix("srq-"), let sessionID,
+              let prompt = Self.nativePrompt(in: snapshot, sessionID: sessionID, requestID: requestID,
+                                             generation: generation, kind: kind),
+              let offered = prompt["choices"]?.arrayValue,
+              var approval: ApprovalRequest = try? RequestLedgerClient.decode(prompt),
+              let generation = approval.executionGeneration else { return nil }
+        approval.requestID = requestID
+        approval.choices = approval.choices.filter { offered.contains(.string($0.rawValue)) }
+        guard !approval.choices.isEmpty else { return nil }
+        return NativeApproval(approval: approval, command: prompt["command"]?.stringValue, generation: generation,
+                              isPlainCommand: prompt["tool_name"]?.stringValue == "terminal"
+                                  && prompt["smart_denied"]?.boolValue == false && prompt["edit"] == nil)
+    }
+
+    public struct NativeApproval: Sendable {
+        public let approval: ApprovalRequest
+        public let command: String?
+        public let generation: Int
+        public let isPlainCommand: Bool
+    }
+
+    public static func nativePrompt(in snapshot: JSONValue, sessionID: String, requestID: String,
+                                    generation: Int?, kind: String) -> JSONValue? {
+        guard !sessionID.isEmpty, !requestID.isEmpty, snapshot["session_id"]?.stringValue == sessionID,
+              let liveGeneration = snapshot["execution_generation"]?.doubleValue.flatMap(Int.init(exactly:)),
+              liveGeneration >= 0, generation == nil || generation == liveGeneration else { return nil }
+        let matches = snapshot["prompts"]?.arrayValue?.filter {
+            $0["prompt_id"]?.stringValue == requestID && $0["kind"]?.stringValue == kind
+                && $0["execution_generation"]?.doubleValue == Double(liveGeneration)
+        } ?? []
+        return matches.count == 1 ? matches[0] : nil
     }
 
     public func openRequest(in snapshot: JSONValue) -> GatewayServerRequest? {
@@ -54,6 +92,17 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
             return .init(id: requestID, method: kind, params: params)
         }
         return nil
+    }
+
+    public func frameClarificationChoice(in snapshot: JSONValue, questionID: String, shown: String, answer: String) -> JSONValue? {
+        guard kind == "clarify", let sessionID, !sessionID.isEmpty,
+              ["session_id", "stored_session_id", "resumed"].contains(where: { snapshot[$0]?.stringValue == sessionID }),
+              let frame = openRequest(in: snapshot),
+              let request = HermesRequest.parse(frame), case .clarify(let questions) = request.kind,
+              questions.count == 1, let question = questions.first, question.id == questionID,
+              question.question == shown, !question.multiSelect,
+              frame.params["answers"]?[questionID] == nil, question.choices.contains(answer) else { return nil }
+        return .object(["answers": .object([questionID: .string(answer)])])
     }
 
     enum CodingKeys: String, CodingKey {
@@ -190,6 +239,29 @@ public struct LedgerSnapshot: Decodable, Sendable, Equatable {
         case open, recent, sources, openCount = "open_count"
     }
 
+    public enum Lookup: Equatable, Sendable {
+        case pending(LedgerRow)
+        case notPending
+        case unavailable
+    }
+
+    public func lookup(gatewayID: String, profileID: String, sessionID: String, requestID: String) -> Lookup {
+        let matches = (open + recent).filter {
+            $0.gatewayID == gatewayID && ($0.profileID ?? $0.profile) == profileID
+                && $0.sessionID == sessionID && $0.requestID == requestID
+        }
+        if matches.count == 1, let row = matches.first {
+            if row.state == "open" { return .pending(row) }
+            if row.state == "settled" || LedgerHistory.closedStates.contains(row.state) { return .notPending }
+            return .unavailable
+        }
+        guard matches.isEmpty,
+              sources?.contains(where: {
+                  $0.gatewayID == gatewayID && $0.profileID == profileID && $0.state == .live
+              }) == true else { return .unavailable }
+        return .notPending
+    }
+
     public static func merge(_ snapshots: [Self]) -> Self {
         let recent = unique(snapshots.flatMap(\.recent).sorted {
             ($0.settledAt ?? $0.answeredAt ?? $0.createdAt) > ($1.settledAt ?? $1.answeredAt ?? $1.createdAt)
@@ -262,6 +334,29 @@ public enum ExactClarifyAnswer {
     }
 }
 
+public enum LedgerChatOwner {
+    public static func resolve(
+        installID: String, workspaces: [(id: UUID, installID: String?)],
+        readInstallID: @escaping @Sendable (UUID) async -> String?
+    ) async -> UUID? {
+        guard !Task.isCancelled else { return nil }
+        let known = workspaces.filter { $0.installID == installID }
+        if !known.isEmpty { return known.count == 1 ? known[0].id : nil }
+        return await withTaskGroup(of: UUID?.self) { group in
+            for workspace in workspaces where workspace.installID == nil {
+                group.addTask {
+                    await readInstallID(workspace.id) == installID ? workspace.id : nil
+                }
+            }
+            var matches: [UUID] = []
+            for await match in group {
+                if let match { matches.append(match) }
+            }
+            return !Task.isCancelled && matches.count == 1 ? matches[0] : nil
+        }
+    }
+}
+
 public struct RequestLedgerClient: Sendable {
     public typealias Transport = @Sendable (String, [String: JSONValue]) async throws -> JSONValue
     public typealias FederatedRead = @Sendable () async throws -> LedgerSnapshot?
@@ -282,6 +377,14 @@ public struct RequestLedgerClient: Sendable {
     private let transport: Transport
 
     public init(transport: @escaping Transport) { self.transport = transport }
+
+    public func chatOwnerInstallID(profile: String) async throws -> String? {
+        guard !profile.isEmpty else { return nil }
+        let inventory = try await transport("profiles.list", ["include_sessions": .bool(false)])
+        guard let install = inventory["install_id"]?.stringValue, !install.isEmpty,
+              inventory["profiles"]?.arrayValue?.filter({ $0["name"]?.stringValue == profile }).count == 1 else { return nil }
+        return install
+    }
 
     public func list(profile: String, gatewayID: String) async throws -> LedgerSnapshot {
         let json = try await transport("request.list", ["profile": .string(profile)])
