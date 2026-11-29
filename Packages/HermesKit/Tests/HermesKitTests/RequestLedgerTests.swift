@@ -3,36 +3,37 @@ import Testing
 @testable import HermesKit
 
 @Suite struct RequestLedgerTests {
-    @Test @MainActor func theColdOwnerConnectsWithoutSelectingTheCurrentGateway() async {
+    @Test func theColdOwnerIsIdentifiedWithoutOpeningUnrelatedRosters() async {
         let owner = UUID()
         let selected = UUID()
-        var ownerInstall: String?
-        var connections: [UUID] = []
-        let resolved = await LedgerChatOwner.resolve(installID: "owner-install") {
-            [(selected, "other-install"), (owner, ownerInstall)]
-        } connect: { id in
-            connections.append(id)
-            if id == owner { ownerInstall = "owner-install" }
+        let unrelated = UUID()
+        let resolved = await LedgerChatOwner.resolve(
+            installID: "owner-install", workspaces: [(selected, "selected-install"), (owner, nil), (unrelated, nil)]
+        ) { id in
+            #expect(id != selected)
+            return id == owner ? "owner-install" : "other-install"
         }
         #expect(resolved == owner)
-        #expect(connections == [owner])
     }
 
-    @Test @MainActor func ledgerChatOwnerNeverGuessesAnUnreachableOrAmbiguousGateway() async {
+    @Test func ledgerChatOwnerNeverGuessesAnUnreachableOrAmbiguousGateway() async {
         let first = UUID()
         let second = UUID()
-        var connections: [UUID] = []
-        let unreachable = await LedgerChatOwner.resolve(installID: "owner", timeout: .milliseconds(50)) {
-            [(first, "other"), (second, nil)]
-        } connect: { connections.append($0) }
+        let unreachable = await LedgerChatOwner.resolve(installID: "owner", workspaces: [(first, "other"), (second, nil)]) { id in
+            #expect(id == second)
+            return nil
+        }
         #expect(unreachable == nil)
-        #expect(connections == [second])
-        let ambiguous = await LedgerChatOwner.resolve(installID: "owner") {
-            [(first, "owner"), (second, "owner")]
-        } connect: { _ in Issue.record("Already identified gateways should not need another connection") }
+        let ambiguous = await LedgerChatOwner.resolve(installID: "owner", workspaces: [(first, nil), (second, nil)]) { _ in "owner" }
         #expect(ambiguous == nil)
-        let empty = await LedgerChatOwner.resolve(installID: "owner") { [] } connect: { _ in
+        let known = await LedgerChatOwner.resolve(installID: "owner", workspaces: [(first, "owner"), (second, nil)]) { _ in
+            Issue.record("An already identified owner should not require status reads")
+            return nil
+        }
+        #expect(known == first)
+        let empty = await LedgerChatOwner.resolve(installID: "owner", workspaces: []) { _ in
             Issue.record("There is no workspace to connect")
+            return nil
         }
         #expect(empty == nil)
     }

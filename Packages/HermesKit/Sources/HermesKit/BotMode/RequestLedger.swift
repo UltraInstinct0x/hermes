@@ -335,28 +335,25 @@ public enum ExactClarifyAnswer {
 }
 
 public enum LedgerChatOwner {
-    @MainActor
     public static func resolve(
-        installID: String, timeout: Duration = .seconds(3),
-        workspaces: () -> [(id: UUID, installID: String?)], connect: (UUID) -> Void
+        installID: String, workspaces: [(id: UUID, installID: String?)],
+        readInstallID: @escaping @Sendable (UUID) async -> String?
     ) async -> UUID? {
-        let clock = ContinuousClock()
-        let deadline = clock.now + timeout
-        var connecting: Set<UUID> = []
-        while !Task.isCancelled {
-            let candidates = workspaces()
-            let matches = candidates.filter { $0.installID == installID }
-            if !matches.isEmpty { return matches.count == 1 ? matches[0].id : nil }
-            let cold = candidates.filter { $0.installID == nil }
-            guard !cold.isEmpty, clock.now < deadline else { return nil }
-            for candidate in cold where connecting.insert(candidate.id).inserted { connect(candidate.id) }
-            do {
-                try await clock.sleep(until: min(deadline, clock.now + .milliseconds(50)))
-            } catch {
-                return nil
+        guard !Task.isCancelled else { return nil }
+        let known = workspaces.filter { $0.installID == installID }
+        if !known.isEmpty { return known.count == 1 ? known[0].id : nil }
+        return await withTaskGroup(of: UUID?.self) { group in
+            for workspace in workspaces where workspace.installID == nil {
+                group.addTask {
+                    await readInstallID(workspace.id) == installID ? workspace.id : nil
+                }
             }
+            var matches: [UUID] = []
+            for await match in group {
+                if let match { matches.append(match) }
+            }
+            return !Task.isCancelled && matches.count == 1 ? matches[0] : nil
         }
-        return nil
     }
 }
 

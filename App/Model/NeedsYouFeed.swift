@@ -209,9 +209,15 @@ final class NeedsYouFeed {
         case .box(let backend, let alias):
             socket = try await backend.ledgerSocket(gatewayID: alias, identity: .hermesApp)
         }
-        defer { Task { await socket.close() } }
-        try await socket.connect(receivesServerRequests: receivesServerRequests)
-        return try await perform(socket)
+        do {
+            try await socket.connect(receivesServerRequests: receivesServerRequests)
+            let result = try await perform(socket)
+            await socket.close()
+            return result
+        } catch {
+            await socket.close()
+            throw error
+        }
     }
 
     func inlineChoices(_ row: LedgerRow) -> [ApprovalChoice] {
@@ -548,14 +554,16 @@ final class NeedsYouFeed {
             if let install { installs.insert(install) }
         }
         guard !Task.isCancelled, installs.count == 1, let install = installs.first else { return false }
-        let owner = await LedgerChatOwner.resolve(installID: install) {
-            app.workspaces.values.compactMap { workspace in
-                workspace.roster.map { (workspace.id, $0.installID) }
-            }
-        } connect: { id in
-            app.workspaces[id]?.roster?.connectIfNeeded(quietly: true)
+        let rosters = app.workspaces.compactMapValues(\.roster)
+        let clients = rosters.mapValues(\.backendClient)
+        let identities = rosters.map { (id: $0.key, installID: $0.value.installID) }
+        let owner = await LedgerChatOwner.resolve(installID: install, workspaces: identities) { id in
+            guard let client = clients[id] else { return nil }
+            return try? await AppModel.withDeadline(seconds: 3) { try await client.status().installID }
         }
-        guard let owner, let workspace = app.workspaces[owner], workspace.roster?.installID == install else { return false }
+        guard let owner, let workspace = app.workspaces[owner], let roster = workspace.roster,
+              roster.backendClient === clients[owner],
+              roster.installID == nil || roster.installID == install else { return false }
         return openChat(session, profile: profile, title: nil, in: workspace, app: app, window: window) != nil
     }
     #endif
