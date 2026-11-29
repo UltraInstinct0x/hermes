@@ -533,8 +533,30 @@ final class NeedsYouFeed {
     @discardableResult
     func openLocalChat(_ row: LedgerRow, app: AppModel, window: UUID?) -> ConversationModel? {
         guard let workspace = localWorkspace(for: row, in: app), let session = row.sessionID else { return nil }
+        return openChat(session, profile: row.profileID ?? row.profile, title: requestNames[row.id]?.chat,
+                        in: workspace, app: app, window: window)
+    }
+
+    #if os(iOS)
+    func openStoredChat(_ session: String, gateway: String, profile: String, boxHost: String, app: AppModel, window: UUID?) async -> Bool {
+        let backends = app.workspaces.values.compactMap { $0.roster?.backendClient }.filter { $0.baseURL.host() == boxHost }
+        var installs: Set<String> = []
+        for backend in backends {
+            let install = try? await Self.withRoute(.box(backend, gateway)) { request in
+                try await RequestLedgerClient(transport: request).chatOwnerInstallID(profile: profile)
+            }
+            if let install { installs.insert(install) }
+        }
+        guard !Task.isCancelled, installs.count == 1, let install = installs.first else { return false }
+        let matches = app.workspaces.values.filter { $0.roster?.installID == install }
+        guard matches.count == 1, let workspace = matches.first else { return false }
+        return openChat(session, profile: profile, title: nil, in: workspace, app: app, window: window) != nil
+    }
+    #endif
+
+    private func openChat(_ session: String, profile: String, title: String?, in workspace: BotWorkspace,
+                          app: AppModel, window: UUID?) -> ConversationModel? {
         app.select(workspace.id, in: window)
-        let profile = row.profileID ?? row.profile
         if let bot = workspace.roster?.bot(named: profile),
            bot.canonicalSession.map({ $0.id == session || $0.resolvedID == session }) == true {
             workspace.sidebarMode = .bots
@@ -544,7 +566,7 @@ final class NeedsYouFeed {
             workspace.sidebarMode = .chats
             let key = workspace.unreadKey(forStoredSession: session)
             var chat = workspace.session(forKey: key) ?? HermesSession.opened(id: session)
-            if !chat.hasRealTitle { chat.title = requestNames[row.id]?.chat }
+            if !chat.hasRealTitle { chat.title = title }
             workspace.openLedgerChat(chat, profile: profile)
             return workspace.conversation(forKey: chat.stableID)
         }

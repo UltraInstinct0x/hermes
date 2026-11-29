@@ -280,6 +280,11 @@ final class NeoBox {
             Task {
                 guard let row = await app.needsYou.resolveRequest(botKey: botKey, requestId: requestId, sessionId: reference?.sessionId,
                                                                  workspaces: Array(app.workspaces.values)) else {
+                    if let reference, let host = box?.baseURL.host() {
+                        let bot = BotKey(rawValue: reference.botKey)
+                        if await app.needsYou.openStoredChat(reference.sessionId, gateway: bot.gatewayId, profile: bot.profileId,
+                                                            boxHost: host, app: app, window: window) { return }
+                    }
                     openRequestLink(.waiting, window: window)
                     return
                 }

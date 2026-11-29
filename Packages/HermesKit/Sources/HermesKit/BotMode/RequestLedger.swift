@@ -355,6 +355,14 @@ public struct RequestLedgerClient: Sendable {
 
     public init(transport: @escaping Transport) { self.transport = transport }
 
+    public func chatOwnerInstallID(profile: String) async throws -> String? {
+        guard !profile.isEmpty else { return nil }
+        let inventory = try await transport("profiles.list", ["include_sessions": .bool(false)])
+        guard let install = inventory["install_id"]?.stringValue, !install.isEmpty,
+              inventory["profiles"]?.arrayValue?.filter({ $0["name"]?.stringValue == profile }).count == 1 else { return nil }
+        return install
+    }
+
     public func list(profile: String, gatewayID: String) async throws -> LedgerSnapshot {
         let json = try await transport("request.list", ["profile": .string(profile)])
         let list: LedgerSnapshot = try Self.decode(Self.routed(json, keys: ["open", "recent"], gatewayID: gatewayID, profile: profile))

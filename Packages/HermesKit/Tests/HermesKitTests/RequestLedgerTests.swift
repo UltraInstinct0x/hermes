@@ -3,6 +3,23 @@ import Testing
 @testable import HermesKit
 
 @Suite struct RequestLedgerTests {
+    @Test func chatOwnerResolutionRequiresTheExactProfileOnTheRoutedGateway() async throws {
+        let client = RequestLedgerClient { method, params in
+            #expect(method == "profiles.list")
+            #expect(params == ["include_sessions": .bool(false)])
+            return .object(["install_id": .string("owner-install"),
+                            "profiles": .array([.object(["name": .string("finance")])])])
+        }
+        #expect(try await client.chatOwnerInstallID(profile: "finance") == "owner-install")
+        #expect(try await client.chatOwnerInstallID(profile: "default") == nil)
+        #expect(try await client.chatOwnerInstallID(profile: "") == nil)
+
+        let unavailable = RequestLedgerClient { _, _ in throw URLError(.notConnectedToInternet) }
+        await #expect(throws: URLError.self) {
+            try await unavailable.chatOwnerInstallID(profile: "finance")
+        }
+    }
+
     @Test func aMissingRequestNeedsCoverageFromItsOwnLedger() throws {
         let row: LedgerRow = try RequestLedgerClient.decode(try #require(JSONValue.parse("""
             {"request_id":"target","session_id":"chat","gateway_id":"owner","profile":"bot","kind":"approval","state":"open","created_at":2}
