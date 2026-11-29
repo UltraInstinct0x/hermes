@@ -250,6 +250,8 @@ targets:
       - path: Push/Extensions
       - path: App/Design/Palette.swift
       - path: App/Design/HermesMarkPath.swift
+      - path: Neo/Activities/NeoActivityMark.swift
+      - path: Neo/Activities/NeoActivityAssets.xcassets
     dependencies:
       - package: HermesKit
         product: HermesPush

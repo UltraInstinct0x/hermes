@@ -491,6 +491,14 @@ Clarification offers the single-select choices when they all fit, plus **Type an
 which opens the same request in its chat. Free-text, multi-select and longer choice lists
 open the app instead.
 
+The activity and expanded Box alert share a Neo mark, request title, and **Waiting** or
+the gateway's countdown. In the activity, **Approve once** is filled, **Deny** is destructive,
+and choices share a row of equal-width buttons, with a compact **Type an answer** link beside
+the question. Choices are available only when the entire question fits in two lines and
+each choice label fits in full.
+If the full layout does not fit, the activity shows a full-width link instead of offering
+answers to a cut-off command or question. The expanded alert uses the iOS action menu.
+
 An answerable native Box payload supplies `requestId` (the gateway's `prompt_id`),
 `sessionId`, and `executionGeneration`. Answerable approvals also supply
 `approvalKind: "command"` and the full, untruncated `command`. The current Box
