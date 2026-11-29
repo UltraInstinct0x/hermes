@@ -200,11 +200,19 @@ import Testing
         defer { app.defaults.removePersistentDomain(forName: suite) }
 
         #expect(!extensionProcess.neoLockScreenAnswersEnabled)
+        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
         app.neoLockScreenAnswersEnabled = true
-        #expect(extensionProcess.neoLockScreenAnswersEnabled)
+        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
+        app.neoRequestsEnabled = true
+        #expect(extensionProcess.neoCanAnswerFromLockScreen)
         #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
+        app.neoRequestsEnabled = false
+        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
+        #expect(extensionProcess.neoLockScreenAnswersEnabled)
+        app.neoRequestsEnabled = true
+        #expect(extensionProcess.neoCanAnswerFromLockScreen)
         app.neoLockScreenAnswersEnabled = false
-        #expect(!extensionProcess.neoLockScreenAnswersEnabled)
+        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
     }
 
     @Test func memorySavesHaveTheirOwnCategory() throws {

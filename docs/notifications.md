@@ -482,8 +482,10 @@ request-only Live Activity from the paired box. This does not turn on general ch
 the always-on Bot activity, or a separate call activity. Tap the activity or a box request
 alert to open its chat, or Needs You if the chat cannot be identified. Turn on
 **Answer from the Lock Screen (experimental)** below **Requests on this phone** to add
-actions to the Live Activity and the expanded notification. The switch is off by default
-and takes effect without relaunching. Approval buttons appear only for a Box-certified plain
+actions to the Live Activity and the expanded notification. The switch is off by default,
+only applies while **Requests on this phone** is on, and takes effect without relaunching.
+If a previously shown answer button can no longer answer, it opens the request's chat.
+Approval buttons appear only for a Box-certified plain
 command that fits in full; other approvals always open the chat.
 Clarification offers the single-select choices when they all fit, plus **Type an answer**,
 which opens the same request in its chat. Free-text, multi-select and longer choice lists
@@ -514,7 +516,9 @@ opens the chat. If Neo cannot identify the owner, it opens Needs You instead.
 For a local simulator check, launch a Debug build with
 `-NEO_REQUEST_ACTIVITY_DEMO approval` or `-NEO_REQUEST_ACTIVITY_DEMO clarify`, then
 lock the phone. This starts a sample request activity without contacting a box.
-Use the same Settings switch to show or hide the demo's answer buttons.
+The approval demo uses a synthetic plain command (`approvalKind: "command"`), not an
+approval payload from official Hermes Agent. Use the Settings switches to show or hide
+the demo's answer buttons.
 `-HERMES_OPEN settings` opens Settings.
 
 With official Hermes Agent, approval and clarification notifications open their chat and

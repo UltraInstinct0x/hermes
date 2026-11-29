@@ -18,7 +18,7 @@ public enum NotificationCatalog {
     }
 
     public static var neoLockScreenAnswersEnabled: Bool {
-        PushShared.current.neoLockScreenAnswersEnabled
+        PushShared.current.neoCanAnswerFromLockScreen
     }
 
     public enum Category: String, CaseIterable, Sendable {

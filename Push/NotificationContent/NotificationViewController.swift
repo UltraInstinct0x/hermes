@@ -51,7 +51,12 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
                 .fixedSize(horizontal: false, vertical: true)
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)))
         extensionContext?.notificationActions = actions.compactMap { action in
-            guard let presentation, action != .openToAnswer else { return nil }
+            guard let presentation, let state else { return nil }
+            if action == .openToAnswer {
+                guard RequestReference(state) != nil else { return nil }
+                return UNNotificationAction(identifier: BoxRequestNotifications.typeAction,
+                                            title: presentation.title(for: action), options: [.foreground])
+            }
             let options: UNNotificationActionOptions = action == .typeAnAnswer ? [.foreground]
                 : action == .deny ? [.authenticationRequired, .destructive] : [.authenticationRequired]
             return UNNotificationAction(identifier: BoxRequestNotifications.identifier(for: action),
