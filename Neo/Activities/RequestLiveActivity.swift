@@ -128,13 +128,7 @@ struct RequestButtons: View {
     let isStale: Bool
 
     var body: some View {
-        let state = presentation.state
-        #if DEBUG && targetEnvironment(simulator)
-        let demo = state.botKey == "demo::hermes" && state.requestId == "demo-answer-request"
-        #else
-        let demo = false
-        #endif
-        let actions = presentation.actions(lockScreenAnswersEnabled: demo || NotificationCatalog.neoLockScreenAnswersEnabled, isStale: isStale)
+        let actions = presentation.actions(lockScreenAnswersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled, isStale: isStale)
         ViewThatFits(in: .vertical) {
             RequestActionContent(presentation: presentation, actions: actions, full: true)
                 .fixedSize(horizontal: false, vertical: true)

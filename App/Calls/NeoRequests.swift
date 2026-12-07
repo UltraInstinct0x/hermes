@@ -82,6 +82,16 @@ final class NeoActivityHost {
         }
     }
 
+    func refreshRequests() async {
+        for activity in Activity<RequestActivityAttributes>.activities {
+            let content = activity.content
+            guard content.state.outcome == nil else { continue }
+            var state = content.state
+            state.presentationRevision = UUID()
+            await activity.update(ActivityContent(state: state, staleDate: content.staleDate, relevanceScore: content.relevanceScore))
+        }
+    }
+
     /// One bubble: its update token (so the box can update and end it) and its end.
     private func follow<Attributes: ActivityAttributes>(_ activity: Activity<Attributes>, kind: ActivityKind) {
         let id = activity.id
@@ -114,8 +124,9 @@ enum NeoNotificationRouting {
     }
 
     nonisolated static func handle(_ response: UNNotificationResponse, completion: @escaping @Sendable () -> Void) -> Bool {
+        let action = response.actionIdentifier
         guard let reply = BoxRequestNotifications.reply(userInfo: response.notification.request.content.userInfo,
-                                                        action: response.actionIdentifier,
+                                                        action: action,
                                                         answersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled) else { return false }
         let identifier = response.notification.request.identifier
         Task { @MainActor in
@@ -126,18 +137,24 @@ enum NeoNotificationRouting {
             case .lookup(let botKey, let requestId):
                 NeoBox.shared.openRequestLink(.lookup(botKey: botKey, requestId: requestId))
             case .type(let reference):
-                NeoBox.shared.openRequestLink(.request(reference))
+                if action == UNNotificationDefaultActionIdentifier {
+                    NeoBox.shared.openRequestLink(.request(reference))
+                } else {
+                    await NeoBox.shared.openActivityRequest(reference, foregrounded: true)
+                }
             case .answer(let reference, let selection, let shown):
                 let result = await NeoBox.shared.submitRequest(reference, shown: shown, selection: selection)
-                if let outcome = result?.outcome {
+                if let outcome = result.outcome {
                     let center = UNUserNotificationCenter.current()
                     center.removeDeliveredNotifications(withIdentifiers: [identifier])
                     let receipt = UNMutableNotificationContent()
                     receipt.title = RequestActivityPresentation.finalLine(outcome, answeredBy: nil, answeredChoice: selection.receiptChoice)
-                    if result?.opensRequest == true { receipt.userInfo = BoxRequestNotifications.openRequestInfo(reference) }
+                    if result.opensRequest { receipt.userInfo = BoxRequestNotifications.openRequestInfo(reference) }
                     try? await center.add(UNNotificationRequest(identifier: identifier, content: receipt, trigger: nil))
                 }
-                if result?.opensRequest == true { await UIApplication.shared.open(ActivityLink.request(reference).url) }
+                if result.opensRequest {
+                    await NeoBox.shared.openActivityRequest(reference, foregrounded: true)
+                }
             case .dismissed:
                 break
             }
@@ -150,11 +167,11 @@ enum NeoNotificationRouting {
 extension NeoBox: NeoActivityButtonHandling {
     func answerActivity(reference: RequestReference, shown: String, action: RequestActivityPresentation.Action) async -> Bool {
         let matching = Activity<RequestActivityAttributes>.activities.filter { RequestReference($0.content.state) == reference }
-        guard matching.count == 1, let activity = matching.first else { return false }
+        guard matching.count == 1, let activity = matching.first else { return true }
         let presentation = RequestActivityPresentation(activity.content.state)
         guard presentation.actions(lockScreenAnswersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled,
                                    isStale: activity.activityState == .stale).contains(action),
-              presentation.textToVerify(for: action) == shown else { return false }
+              presentation.textToVerify(for: action) == shown else { return true }
         let selection: RequestSelection
         switch action {
         case .approve, .deny:
@@ -164,7 +181,7 @@ extension NeoBox: NeoActivityButtonHandling {
         case .openToAnswer, .typeAnAnswer:
             return false
         }
-        return await submitRequest(reference, shown: shown, selection: selection)?.opensRequest == true
+        return await submitRequest(reference, shown: shown, selection: selection).opensRequest
     }
 
     func openActivityRequest(_ reference: RequestReference, foregrounded: Bool) async {
@@ -178,9 +195,9 @@ extension NeoBox: NeoActivityButtonHandling {
     }
 
     func submitRequest(_ reference: RequestReference, shown: String, selection: RequestSelection) async
-        -> (outcome: RequestActivityAttributes.ContentState.Outcome?, opensRequest: Bool)? {
+        -> (outcome: RequestActivityAttributes.ContentState.Outcome?, opensRequest: Bool) {
         guard NotificationCatalog.neoLockScreenAnswersEnabled,
-              let result = await answerRequest(reference, shown: shown, selection: selection) else { return nil }
+              let result = await answerRequest(reference, shown: shown, selection: selection) else { return (nil, true) }
         guard let outcome = result.outcome else { return result }
         for activity in Activity<RequestActivityAttributes>.activities {
             var state = activity.content.state
@@ -204,9 +221,6 @@ private extension RequestSelection {
 enum NeoRequestActivityDemo {
     static func startIfAsked() async {
         guard let mode = LaunchFlags.take("NEO_REQUEST_ACTIVITY_DEMO") else { return }
-        #if targetEnvironment(simulator)
-        PushShared.current.defaults.set(mode != "1", forKey: "NEO_LOCK_SCREEN_ANSWER_DEMO")
-        #endif
         for activity in Activity<RequestActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }

@@ -72,6 +72,10 @@ struct NeoRequestsSettingsSection: View {
                 }
             }
             .task { await box.refreshPush() }
+            Toggle("Answer from the Lock Screen (experimental)", isOn: Binding(
+                get: { box.lockScreenAnswersEnabled }, set: { box.setLockScreenAnswersEnabled($0) }
+            ))
+            .disabled(!box.lockScreen.approvals)
             if box.lockScreen.approvals {
                 if let failure = box.pairingFailure {
                     NeoFailureRow(failure: failure) { Task { await box.setRequestsEnabled(true) } }
@@ -90,6 +94,8 @@ struct NeoRequestsSettingsSection: View {
             }
         } header: {
             Text("Requests")
+        } footer: {
+            Text("Approvals that aren’t plain commands always open the chat.")
         }
     }
 }

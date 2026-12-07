@@ -60,13 +60,15 @@ struct BoxRequestNotificationsTests {
         payload["needsApp"] = false
         let ref = try #require(RequestReference(botKey: "oracle::hermesbot", requestId: "req-9",
                                                  sessionId: "session-1", executionGeneration: 7))
-        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.approveAction, answersEnabled: true) == nil)
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.approveAction, answersEnabled: true) == .type(ref))
         payload["approvalKind"] = "command"
-        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.approveAction) == nil)
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.approveAction) == .type(ref))
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.typeAction) == .type(ref))
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: "unknown") == nil)
         #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.approveAction, answersEnabled: true)
             == .answer(ref, .approval(allow: true), shown: "git status"))
         payload["approvalKind"] = "restricted"
-        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.denyAction, answersEnabled: true) == nil)
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.denyAction, answersEnabled: true) == .type(ref))
     }
 
     @Test func nativeQuestionChoicesAndTypingMatchTheDisplayedActions() throws {
@@ -81,10 +83,10 @@ struct BoxRequestNotificationsTests {
                                                  sessionId: "session-1", executionGeneration: 7))
         #expect(BoxRequestNotifications.reply(userInfo: payload, action: "hermes.request.choice.1", answersEnabled: true)
             == .answer(ref, .clarification("Blue"), shown: "Which color?"))
-        #expect(BoxRequestNotifications.reply(userInfo: payload, action: "hermes.request.choice.2", answersEnabled: true) == nil)
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: "hermes.request.choice.2", answersEnabled: true) == .type(ref))
         payload["needsApp"] = true
         #expect(BoxRequestNotifications.reply(userInfo: payload, action: BoxRequestNotifications.typeAction, answersEnabled: true) == .type(ref))
-        #expect(BoxRequestNotifications.reply(userInfo: payload, action: "hermes.request.choice.1", answersEnabled: true) == nil)
+        #expect(BoxRequestNotifications.reply(userInfo: payload, action: "hermes.request.choice.1", answersEnabled: true) == .type(ref))
     }
 
     @Test func restrictedBoxApprovalOpensByLookupWithoutAnswerIdentity() {
