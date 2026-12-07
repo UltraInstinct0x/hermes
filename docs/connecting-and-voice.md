@@ -63,7 +63,8 @@ second.
    only after the backend restarts (a new `replay_epoch`).
 
 After the socket opens, the app waits for the `gateway.ready` event (up to 60 s; a busy Mac can
-take most of a minute), notes its `replay_epoch` and `heartbeat`, then sends
+take most of a minute), notes its `replay_epoch` (the backend process's; a session's own epoch
+rides on its events, and a chat's catch-up sends that one, `docs/chat.md` §2) and `heartbeat`, then sends
 `client.capabilities {server_requests: true}` once. Without that, approvals and questions are never
 delivered. The app doesn't call `gateway.capabilities`.
 
@@ -342,6 +343,11 @@ an iPad scene in the background) stops until one does.
   failing into "Couldn't tell whether Hermes got this message". A chat whose load Hermes was too
   slow for keeps what it shows, turns nothing red ("The Hermes backend answered 502."), and asks
   again after 5, 10, 15… up to 60 s (`ConversationModel.retriesQuietly`).
+- **A new token, not a refusal.** Hermes mints the session token each time its backend starts
+  (`hermes_cli/web_server_session_token.py`), so an Automatic link's token can go stale under an
+  open chat. A signed-in call that gets 401 there reads the start page again, once for all the
+  calls refused meanwhile, and asks once more; only a second 401 stops Bot Mode (`docs/setup.md`
+  §4.1). The chat keeps what it shows and never reads as a refused sign-in for that one 401.
 - Why the dashboard freezes: it runs every Bot's agent turns in its own process, so they share
   its event loop's lock. Hermes can run them in a child process instead
   (`dashboard.turn_isolation: true` in `config.yaml`; group-room turns are refused then). Telegram
@@ -351,6 +357,14 @@ an iPad scene in the background) stops until one does.
   other apps backs off to every 60 s and reconnects at once when it comes to the front. With no
   network at all there are no attempts: the route coming back connects. For the first 20 s after a
   drop the app says "Reconnecting…", not offline.
+- **A name this device can't look up** (`URLError` `.cannotFindHost`, `.dnsLookupFailed`) says
+  so, apart from a gateway that refused the connection (`HermesError.Reason.nameNotFound`): "This
+  device can't find <host>.", for the gateway and the Bots alike (the Bots name the backend's own
+  host). For a tailnet name the fix is Tailscale's resolver, not Tailscale itself: Tailscale can be
+  connected while macOS has no MagicDNS resolver (`scutil --dns` lists no tailnet domain), so the
+  suggestion is to turn Use Tailscale DNS settings off and on in the Tailscale menu, or reconnect
+  Tailscale. Any other name: check its spelling and this device's network. It keeps retrying, as a
+  refused connection does: the resolver can come back by itself.
 - A change of network route (`NWPathMonitor`) reconnects at once, or probes an open socket, which
   often dies silently on the old route. Coming to the front probes the socket unless it was heard
   from in the last 12 s.
@@ -382,8 +396,8 @@ an iPad scene in the background) stops until one does.
   gateway's answer (`RosterLoad`), so nothing it lacks reads as missing (a call to a Bot made
   since, "No Bots yet", a chat's empty layout, a notification's chat), and whether a Bot is
   online, busy or working waits for the gateway's list.
-- Chats re-attach with `session.resume` and replay what they missed with `session.events.since`
-  (`docs/sessions-and-models.md` §1).
+- Chats re-attach with `session.resume` and replay what they missed with `session.events.since`,
+  in the session's replay epoch on Hermes Agent 0.23 (`docs/sessions-and-models.md` §1).
 
 ## 9. Checks
 
@@ -411,6 +425,12 @@ an iPad scene in the background) stops until one does.
 - With the mock backend on `--slow-history 15`, a fresh install opening Ops and sending "marathon"
   at once (`-HERMES_SEND_HERE "marathon please" -HERMES_SEND_HERE_AFTER 6`): about 15 s later
   Ops's history is above the message while the reply still works, and it stays when the reply ends.
+- A gateway at a name that can't be found
+  (`-HERMES_BOOTSTRAP_URL https://hermes-gateway.invalid:18642`,
+  `-HERMES_BOOTSTRAP_BACKEND https://hermes-backend.invalid:19119`; `https`, because plain `http`
+  to a name off the local network stops at "This connection must use HTTPS." first) says "This
+  device can't find hermes-gateway.invalid." and the Bots "This device can't find
+  hermes-backend.invalid.", never "Can't reach Hermes".
 - With the gateway unreachable, Talk says so, offers Try Again, and keeps what was said as
   the chat's draft.
 

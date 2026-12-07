@@ -1,4 +1,5 @@
 import HermesKit
+import HermesPush
 import SwiftUI
 #if os(iOS)
 import HermesActivityKit
@@ -224,8 +225,11 @@ struct RootView: View {
                 return
             }
             #endif
-            if !openBoardLink(url) { router.open(url) }
+            if !openChatLink(url), !openBoardLink(url) { router.open(url) }
         }
+        #if os(iOS)
+        .modifier(WindowNoticeOverlay(notice: $router.windowNotice))
+        #endif
         #if os(macOS)
         // Settings → Apps & Tools opens in the Settings window, with a plugin link's review there
         // (`docs/connections.md` §2).
@@ -244,6 +248,20 @@ struct RootView: View {
         .task { fillDebugPasteboard() }
         .task(id: scenePhase) {
             if scenePhase == .active { await NeoRequestActivityDemo.startIfAsked() }
+        }
+        // `-HERMES_NEW_WINDOW YES|openedHere`: New Window after 3 s, as ⌥⌘N runs it, or the notice
+        // a request with content shows (screenshots). Once per launch (`LaunchFlags`), so a window
+        // it opens doesn't ask again.
+        .task {
+            guard let flag = LaunchFlags.take("HERMES_NEW_WINDOW") else { return }
+            try? await Task.sleep(for: .seconds(3))
+            // Whether the New Window command shows on this device (`HermesCommands`).
+            Self.debugLogger.notice("New Window command shown: \(UIApplication.shared.supportsMultipleScenes)")
+            if flag == "openedHere" {
+                router.windowNotice = WindowNotice(notice: .openedHere)
+            } else {
+                WindowRouter.requestNewWindow(noticeIn: router)
+            }
         }
         #endif
         #if os(macOS)
@@ -328,6 +346,25 @@ struct RootView: View {
                     #endif
             }
         }
+    }
+
+    /// `hermesapp://chat?gateway=<id>&session=<id>` (a Live Activity's tap, `docs/notifications.md`
+    /// §4): opens that chat on that gateway, a Bot's own chat as its Bot Chat. Any app can send it,
+    /// so it only shows a chat the app knows; an unknown gateway or chat lands on the chat list.
+    private func openChatLink(_ url: URL) -> Bool {
+        guard let link = ChatLink(url: url, acceptedSchemes: PairingLink.acceptedSchemes) else { return false }
+        guard app.workspaces[link.gateway] != nil else {
+            windowWorkspace?.showChatList()
+            return true
+        }
+        app.select(link.gateway, in: router.windowID)
+        guard let workspace = windowWorkspace else { return true }
+        #if HERMES_PUSH
+        PushCenter.shared.show(link, in: workspace)
+        #else
+        workspace.showChatList()
+        #endif
+        return true
     }
 
     /// A new gateway that other devices can reach goes straight to its pairing code on the Mac.
@@ -752,9 +789,10 @@ struct MainView: View {
     /// when the Inspector opens.
     @State private var windowWidth: CGFloat = 0
     @State private var boardHidesSidebar = false
-    /// iPad in portrait (or a window under 700 pt): the sidebar rests hidden so the detail runs
-    /// full width; the system's sidebar button brings it back beside the detail
-    /// (`docs/design-to-swiftui.md` §6).
+    /// A window taller than wide or under 700 pt (an iPad, or the iPhone Duo's inner display, in
+    /// portrait): the sidebar rests hidden so the detail runs full width; the system's sidebar
+    /// button brings it back beside the detail (`WindowLayout.restsSidebarHidden`,
+    /// `docs/design-to-swiftui.md` §6).
     @State private var isPortraitLike = false
     /// iPhone (and an iPad window narrow enough to collapse): the list or what was picked. Kept
     /// through rotation, so turning the device keeps the open chat.
@@ -909,6 +947,17 @@ struct MainView: View {
         .onChange(of: workspace.navigation.pops) {
             compactColumn = .sidebar
         }
+        // A link asked for the chat list (`docs/notifications.md` §4): a sidebar put away comes
+        // out, as its button would bring it, and what was open stays beside it.
+        .onChange(of: workspace.chatListRequests) {
+            #if os(macOS)
+            if router?.layout.showsSidebar == false { router?.toggleSidebar() }
+            #else
+            if horizontalSizeClass != .compact, columnVisibility == .detailOnly {
+                withAnimation(Theme.snappy) { columnVisibility = .all }
+            }
+            #endif
+        }
         #if os(iOS)
         // Back on the list (iPhone), the chat under it isn't open: its replies count as unread.
         // A project's home under a split view that says the list is shows the project
@@ -924,7 +973,7 @@ struct MainView: View {
             storedOnList = column != .detail
         }
         .onGeometryChange(for: Bool.self) { proxy in
-            proxy.size.width < proxy.size.height || proxy.size.width < 700
+            WindowLayout.restsSidebarHidden(width: proxy.size.width, height: proxy.size.height)
         } action: { portraitLike in
             isPortraitLike = portraitLike
             // Turning the iPad puts the sidebar where that orientation keeps it, unless the
@@ -1235,3 +1284,60 @@ private struct HeyHermesTrigger: Equatable {
     var workspace: UUID?
     var connected: Bool
 }
+
+#if os(iOS)
+/// The notice a window request that fell back to this window shows (`memoryNotice`, the design's
+/// `duoOuterNewWindow` and `duoOuterOpenedHere`): one layer of Liquid Glass 12 pt above the
+/// composer for 4 s, read out by VoiceOver, dismissed by a tap. It wraps upward at large text
+/// sizes and fades in place under Reduce Motion, as Memory's notices do.
+private struct WindowNoticeOverlay: ViewModifier {
+    @Binding var notice: WindowNotice?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// The composer's height at this text size: the chat measures its own, so this follows it in
+    /// step with Dynamic Type.
+    @ScaledMetric(relativeTo: .body) private var composerHeight: CGFloat = 52
+
+    /// The composer's gap to the bottom (`ChatScreen`: 14 pt in a wide window, 6 in a narrow
+    /// one), the composer, and the design's 12 pt above it.
+    private var bottomPadding: CGFloat {
+        (horizontalSizeClass == .regular ? 14 : 6) + composerHeight + 12
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let notice {
+                Label {
+                    Text(notice.notice.text)
+                        .foregroundStyle(Theme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } icon: {
+                    Image(systemName: notice.notice.symbol)
+                        .foregroundStyle(Theme.primaryText)
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 420)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.horizontal, 20)
+                .padding(.bottom, bottomPadding)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .task(id: notice.id) {
+                    AccessibilityNotification.Announcement(notice.notice.text).post()
+                    guard (try? await Task.sleep(for: SceneActivation.Notice.duration)) != nil else { return }
+                    withAnimation(Theme.snappy) { self.notice = nil }
+                }
+                .onTapGesture { withAnimation(Theme.snappy) { self.notice = nil } }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(Text("Dismisses the notice"))
+            }
+        }
+        .animation(Theme.snappy, value: notice)
+    }
+}
+#endif

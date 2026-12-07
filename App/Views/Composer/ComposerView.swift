@@ -84,7 +84,12 @@ struct ComposerView: View {
         if isWaitingOnBusyMac { return String(localized: "\(workspace.bot.name) is busy") }
         if let target = conversation.helperSteerTarget { return String(localized: "Note for helper \(target.number)") }
         // Sending answers the question on show (`docs/quick-actions.md` §1).
-        if conversation.typedAnswerRequest != nil { return String(localized: "Answer \(conversation.askerName)") }
+        switch conversation.composerRoute {
+        case .answer: return String(localized: "Answer \(conversation.askerName)")
+        // A card of several questions: the step on show (`composerAnswerStep`).
+        case .answerStep(let number, let count, _): return String(localized: "Answer question \(number) of \(count)")
+        default: break
+        }
         if let roster, let name = conversation.botName {
             let title = roster.bot(named: name)?.title ?? name
             return String(localized: "Message \(title)")
@@ -403,6 +408,15 @@ struct ComposerView: View {
                 .padding(.top, 10)
                 .transition(Self.rowAppears)
             }
+            if let strip = conversation.composerNotAnswerStrip {
+                // Send won't answer the question on show: where the words go, read before the field.
+                ComposerStrip(symbol: strip.symbol, text: strip.text)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(strip.spoken)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .transition(Self.rowAppears)
+            }
             if !conversation.attachments.isEmpty {
                 AttachmentStrip(attachments: $conversation.attachments)
                     .padding(.horizontal, 12)
@@ -573,7 +587,7 @@ struct ComposerView: View {
 
     /// Send answers the question on show, not a new message.
     private var answersQuestion: Bool {
-        conversation.typedAnswerRequest != nil && conversation.editingQueued == nil
+        conversation.composerRoute.answers
     }
 
     /// While a turn runs and there's something to send, the send mode takes Think's place: Think
@@ -581,7 +595,7 @@ struct ComposerView: View {
     /// A turn that can't take a note shows Send Next alone: what's typed waits in Up Next.
     private var showsModeChip: Bool {
         (conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil) && !dictation.isActive
-            && !answersQuestion
+            && !answersQuestion && conversation.composerRoute != .command
     }
 
     /// A row coming into the composer or the bar (the queue, a strip, attachments, a card): it
@@ -670,11 +684,13 @@ struct ComposerView: View {
 
     // MARK: Slash menu
 
+    /// The menus' key hints: on the Mac always; on iPhone and iPad only while a hardware keyboard
+    /// is connected, never by the device (`docs/composer.md` §5).
     private var showsKeyHints: Bool {
         #if os(macOS)
         true
         #else
-        UIDevice.current.userInterfaceIdiom == .pad
+        HardwareKeyboard.shared.isConnected
         #endif
     }
 
@@ -998,14 +1014,14 @@ struct ComposerView: View {
                 return true
             }
             guard sendWithReturn else { return false }
-            if conversation.canSteerHelper || conversation.canSend || conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil {
+            if conversation.canSteerHelper || conversation.canSend || conversation.canAnswer || conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil {
                 conversation.send()
             }
             return true
         case .commandSend:
             if let choice = selectedSlashChoice {
                 choose(choice)
-            } else if conversation.canSteerHelper || conversation.canSend || conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil {
+            } else if conversation.canSteerHelper || conversation.canSend || conversation.canAnswer || conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil {
                 conversation.send()
             }
             return true
@@ -1025,7 +1041,7 @@ struct ComposerView: View {
             // ⌘Return: Redirect while a turn runs (where the gateway can); otherwise Send.
             if conversation.canSendFollowUp, sendWithReturn, conversation.availableFollowUpModes.contains(.redirect) {
                 conversation.sendFollowUp(.redirect)
-            } else if conversation.canSteerHelper || conversation.canSend || conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil {
+            } else if conversation.canSteerHelper || conversation.canSend || conversation.canAnswer || conversation.canSendFollowUp || conversation.canQueue || conversation.editingQueued != nil {
                 conversation.send()
             }
             return true
@@ -1280,17 +1296,17 @@ private struct TrailingButton: View {
             if conversation.draftCommand != nil { return conversation.canSendCommand }
             if conversation.editingQueued != nil { return true }
             // Never dead: a turn that can't take it queues it (`ComposerSend`, docs/chat.md §4b).
-            return conversation.canSendFollowUp || conversation.canQueue || conversation.canSend || conversation.canSendQueued
+            return conversation.canAnswer || conversation.canSendFollowUp || conversation.canQueue || conversation.canSend || conversation.canSendQueued
         // Talk needs the gateway there; a message waits for it.
         case .voice: return !isOffline
         }
     }
 
-    /// What Send does while a turn runs: "Send, Steer", or "Send, Send Next" behind a turn that
-    /// can't take it.
+    /// What Send does while a turn runs or a question waits: "Send answer", "Send, Steer", or
+    /// "Send, Send Next" behind a turn that can't take it.
     private var sendLabel: LocalizedStringKey {
         // A question on show takes what's typed as its answer (`docs/quick-actions.md` §1).
-        if conversation.typedAnswerRequest != nil { return "Send Answer" }
+        if conversation.composerRoute.answers { return "Send answer" }
         return "Send, \(conversation.followUpMode.title)"
     }
 
@@ -1319,7 +1335,7 @@ private struct TrailingButton: View {
         .disabled(!isEnabled)
         // While a turn runs ⌘Return redirects; the field handles it.
         .keyboardShortcut(mode == .send && !conversation.isWorking ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        .accessibilityLabel(mode == .stop ? "Stop" : mode == .send ? (conversation.canSteerHelper ? "Send to helper" : conversation.isWorking || conversation.canQueue ? sendLabel : "Send") : "Talk")
+        .accessibilityLabel(mode == .stop ? "Stop" : mode == .send ? (conversation.canSteerHelper ? "Send to helper" : conversation.composerRoute.answers || conversation.isWorking || conversation.canQueue ? sendLabel : "Send") : "Talk")
         .help(mode == .stop ? "Stop (⌘.)" : mode == .send ? "Send (⌘↩)" : "Talk (⌥⌘V)")
     }
 }
@@ -1650,3 +1666,107 @@ private struct CatalogTrigger: Hashable {
     var usesGateway: Bool
     var connected: Bool
 }
+
+// MARK: - The fold
+
+extension EnvironmentValues {
+    /// How far a screen's bottom bar stands in from each side to clear the iPhone Duo's fold
+    /// (`docs/composer.md` §1), for what floats over the bar's content and moves with it (a chat's
+    /// jump pill). Zero everywhere else.
+    @Entry var foldBarInsets = FoldLayout.BarInsets.zero
+}
+
+extension View {
+    /// A screen's bottom bar (the composer, or a page's actions) in a `safeAreaBar`, clear of the
+    /// iPhone Duo's fold (`docs/composer.md` §1, `FoldLayout`): in book it moves into one half,
+    /// and in tabletop it stays below the fold and the composer's menus stop at it. `ceiling` is
+    /// where the top bar ends, passed on as `composerCeiling`. Before iOS 27.1, on a Duo held
+    /// flat, and everywhere else, the bar spans the screen as it always has. The fold moves the
+    /// bar without animation: the hinge drives no layout.
+    func bottomBarClearOfFold<Bar: View>(ceiling: CGFloat? = nil, @ViewBuilder _ bar: () -> Bar) -> some View {
+        modifier(FoldClearBottomBar(ceiling: ceiling, bar: bar()))
+    }
+
+    /// Moves what floats over a screen's content (a chat's jump pill) into the same half as the
+    /// bottom bar beside the iPhone Duo's fold. It reads `foldBarInsets` where it is applied,
+    /// inside the screen's content, because the screen's own `@Environment` sits above
+    /// `bottomBarClearOfFold` and never sees the value it sets.
+    func clearOfFold() -> some View {
+        modifier(FoldClearFloat())
+    }
+}
+
+private struct FoldClearFloat: ViewModifier {
+    @Environment(\.foldBarInsets) private var insets
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
+    }
+}
+
+private struct FoldClearBottomBar<Bar: View>: ViewModifier {
+    let ceiling: CGFloat?
+    let bar: Bar
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 27.1, *) {
+            content.modifier(FoldReadingBottomBar(ceiling: ceiling, bar: bar))
+        } else {
+            content.safeAreaBar(edge: .bottom) { bar.environment(\.composerCeiling, ceiling) }
+        }
+        #else
+        content.safeAreaBar(edge: .bottom) { bar.environment(\.composerCeiling, ceiling) }
+        #endif
+    }
+}
+
+#if os(iOS)
+/// What the fold asks of the screen's bottom bar, as last measured. Only these are kept, so a
+/// screen without a fold (or a keyboard resizing it) never redraws the bar.
+private nonisolated struct FoldReading: Equatable, Sendable {
+    var insets = FoldLayout.BarInsets.zero
+    /// The fold's lower edge in the window's coordinates, where it runs across the screen.
+    var ceiling: CGFloat?
+}
+
+@available(iOS 27.1, *)
+private struct FoldReadingBottomBar<Bar: View>: ViewModifier {
+    let ceiling: CGFloat?
+    let bar: Bar
+    @State private var reading = FoldReading()
+
+    /// The top bar's edge, or the fold's lower edge where it runs across the screen below it.
+    private var menuCeiling: CGFloat? {
+        guard let fold = reading.ceiling else { return ceiling }
+        return max(ceiling ?? fold, fold)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.foldBarInsets, reading.insets)
+            .safeAreaBar(edge: .bottom) {
+                bar
+                    .environment(\.composerCeiling, menuCeiling)
+                    .padding(.leading, reading.insets.leading)
+                    .padding(.trailing, reading.insets.trailing)
+            }
+            // The whole screen is measured, not the bar: only regions that overlap the measured
+            // view come back, and the bar itself moves out of the fold's way.
+            .onGeometryChange(for: FoldReading.self) { proxy in
+                let divisions = proxy.reservedRegions(kind: .division).map(\.frame)
+                let layout = FoldLayout(size: proxy.size, divisions: divisions)
+                return FoldReading(
+                    insets: layout.barInsets,
+                    ceiling: layout.barCeiling.map { (proxy.frame(in: .global).minY + $0).rounded() }
+                )
+            } action: { newReading in
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { reading = newReading }
+            }
+    }
+}
+#endif

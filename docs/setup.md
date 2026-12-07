@@ -133,13 +133,16 @@ it, and so do pictures and videos kept on the gateway, in a card's viewer and th
 | Not set up | `BotRoster.State.signInRequired`: a REST 401, socket close 4401 | Sign In… (Edit Gateway) |
 | Not set up | `BotRoster.stop == .refused`: the backend refused a token or password, or takes none Bot Mode can use | "Sign-in refused, so Bot Mode stopped trying." `botModeRefused`: why, Edit Sign-In… and Check Again |
 | Not set up | `BotRoster.stop == .wrongServer`: the address answered as the gateway's API server | "The address is the gateway, not its backend." `botModeWrongServer`: why, Edit Backend… and Check Again |
+| Not set up | `BotRoster.stop == .tokenWithheld`: an Automatic link to a backend that takes no sign-in, whose start page carries no session token, answers 404, or 503 with Hermes's reason (a gateway's Webapp, Hermes 0.23 and later) | "Sign in to see your Bots" with the steps (copy `webapp/session-token` from its Hermes folder, usually `~/.hermes`, sign in with Session token) and Sign In… (Edit Gateway); Settings → Setup reads "needs you to sign in again" |
 | Can't check | `BotRoster.State.failed(reason)` | The roster's reason, "Chats still work.", Edit Gateway… and `hermes serve` |
 | Ready | roster online | "Linked · 5 Bots" |
 
 Set up: `hermes serve` on the gateway's computer. From another device the backend needs a
 sign-in: a session token (`HERMES_DASHBOARD_SESSION_TOKEN=<token> hermes serve --host 0.0.0.0`)
 or a password (`HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `…_PASSWORD` and `…_SECRET` in
-`~/.hermes/.env`), and the same sign-in in Edit Gateway. Docs: `user-guide/bot-mode`,
+`~/.hermes/.env`), and the same sign-in in Edit Gateway. A gateway's Webapp (Hermes 0.23 and
+later) takes its token from `webapp/session-token` in its Hermes folder (usually `~/.hermes`) on
+its computer, signed in with Session token. Docs: `user-guide/bot-mode`,
 `user-guide/features/web-dashboard`.
 
 **Edit Gateway checks the address.** When Bot Mode turns on, 0.6 s after the address stops
@@ -179,19 +182,45 @@ have been fixed since), or when the person asks again (Check Again in Settings �
 reconnect). Before, a refused sign-in was asked again every few seconds for as long as the app
 ran.
 
+**A gateway's Webapp keeps its token to itself.** From Hermes 0.23 the gateway serves Bot Mode
+from its Webapp listener, whose start page never carries the session token (`html_token=False`,
+`withhold_session_token`): with the Webapp built the page has no token, without it `GET /` answers
+404 "The Webapp is not built. Run: hermes webapp", and when `hermes update` couldn't rebuild it,
+503 with that reason (a proxy's 503 has none, so it stays busy). `/api/status` still says
+`auth_required: false`, so Edit Gateway offers Automatic. Hermes has no way for an app to trade
+the gateway's API key for that token; Hermes Desktop asks for it too. So when Automatic finds no
+token on such a backend, Bot Mode stops (`.tokenWithheld`) and asks for it instead of retrying:
+the sidebar and the Bots page read "Sign in to see your Bots" with the steps, and Sign In… opens
+Edit Gateway, where Session token takes the token from `webapp/session-token` in the gateway's
+Hermes folder (usually `~/.hermes`). Save with that sign-in lifts the stop. Before, the app
+retried Automatic every few seconds and showed "Bots offline" with "The Hermes backend answered
+404." for as long as it ran.
+
+An Automatic link reads its session token from the backend's start page, and Hermes mints a new
+one each time `hermes serve` starts, so one 401 to a signed-in call isn't a refusal yet.
+`BackendClient` (made with `rereadsSessionToken` for Automatic links) reads the page once more,
+lifts its stop even when the page carries the same token, and asks that call once again. Calls
+refused while the page is being read wait for that one read and share it, and a 401 that comes
+after it, before any signed-in call has succeeded with the token it found, reads nothing more.
+Only a second 401, or a page without a token, counts as refused: the backend hears about two
+requests and one page read, and then nothing, as above. Token and password links stop at the
+first 401. Before, one passing 401 on an Automatic link stopped every call, and the chat showed
+"The backend refused Bot Mode's sign-in…" while the backend was fine.
+
 Where the stop shows, as drawn:
 
 - Settings → Setup: Bot Mode's row, Not set up with "Sign-in refused, so Bot Mode stopped
   trying." and Edit Sign-In…, or "The address is the gateway, not its backend." and Edit
   Backend…, the same on every device, and a warm card at the top of Features (`botModeRefused`,
   `botModeWrongServer`, `BotModeWarning.stopped`).
-- Settings' gateway list, after a refused sign-in: "Bot Mode can't sign in" in place of the
-  address on iPhone and iPad, after it on the Mac.
+- Settings' gateway list, after a refused sign-in or a withheld token: "Bot Mode can't sign in"
+  in place of the address on iPhone and iPad, after it on the Mac.
 - Features that need Bot Mode keep the nearest state they already have: a refused sign-in reads
   as "needs you to sign in again", the gateway's address as "isn't answering". Their pages
   (`BotModeSetupMessage`) take the card's headline and its fix button.
 - The sidebar, Search and the connection line add nothing: the design doesn't draw a stop
-  there.
+  there. A withheld token is the one exception: it is the roster's sign-in state, so the sidebar
+  and the Bots page show "Sign in to see your Bots" with the steps and Sign In…, as for a 401.
 
 When signing in by itself (Automatic) fails and `/api/status.auth_required` is true, Bot Mode
 stops (`.refused`), as above: Settings shows "Bot Mode can't sign in to this backend", whose
@@ -462,8 +491,10 @@ Needs Bot Mode, the room service (`groups.capabilities.driver`), at least two Bo
 `dashboard.turn_isolation` off: with it on, Hermes refuses members' turns (4121) and requeues them
 forever, so rooms never answer. Turn isolation on: Not set up, Turn Off Turn Isolation (after a
 confirmation that says what isolation is for) writes `dashboard.turn_isolation: false` with `PUT
-/api/config`; or `hermes config set dashboard.turn_isolation false`. No driver: Not set up,
-restart Hermes's backend. One Bot: Partly set up. Docs: `user-guide/bot-mode`.
+/api/config`; or `hermes config set dashboard.turn_isolation false`. An older Hermes without
+`groups.*` ("unknown method"): Not set up, update Hermes. No driver: Not set up, restart Hermes's
+backend. A check that failed: Can't check, "Hermes didn't answer about group chats.", never Not
+set up. One Bot: Partly set up. Docs: `user-guide/bot-mode`.
 
 ### 4.13 Notifications and the push plugin
 
@@ -477,15 +508,20 @@ Not set up, "You stopped notifications from <gateway>.", with Set Up…, which c
 registers again, the sheet waiting on its check rather than offering an install the gateway already
 has, and closing when the check ends offline, not set up or with an error, so the row says why with
 Check Again; the row keeps the stop across checks and relaunches until then
-([notifications.md](notifications.md) §1.2). A relay problem: Partly set up, the app still reaches
-you while it's open. Every gateway row that isn't on has Check Again. With push on, a plugin
-missing, older or turned off in some Bots, or a restart still to do, is Partly set up in the plugins
-page's words (`AppPluginStatus`, [plugins.md](plugins.md) §2); an update whose pin adds access reads
-"An update asks for more access" until the person allows it. Hermes Agent 0.23.3 and newer run a
-plugin command only in a session, so the checks run in the gateway's Bot Chat there; without one,
-every check read Can't check ([notifications.md](notifications.md) §1.2). The Mac notifies while
-the app runs and needs no plugin. Installing the plugin is [plugins.md](plugins.md) §2;
-[notifications.md](notifications.md) §5 has the page.
+([notifications.md](notifications.md) §1.2). On the Mac a stopped gateway reads the same and
+keeps the stop the same way: its checks ask the gateway nothing, its requests stay off the Dock and
+its chats post no notifications until Set Up…, which checks again. A relay problem: Partly set up,
+the app still reaches you while it's open. Every gateway row that isn't on has Check Again, except
+one whose Bot Mode refused its sign-in: Not set up, "Needs Bot Mode, which needs you to sign in
+again.", with Edit Sign-In…. On an Offline row, Check Again asks Bot Mode to reconnect now and
+checks once it's back or 8 s have passed; a Bot Mode stop stays until its own fix
+([notifications.md](notifications.md) §5). With push on, a plugin missing, older or turned off in
+some Bots, or a restart still to do, is Partly set up in the plugins page's words (`AppPluginStatus`, [plugins.md](plugins.md) §2); an update whose pin
+adds access reads "An update asks for more access" until the person allows it. Hermes Agent 0.23.3
+and newer run a plugin command only in a session, so the checks run in the gateway's Bot Chat there;
+without one, every check read Can't check ([notifications.md](notifications.md) §1.2). The Mac
+notifies while the app runs and needs no plugin. Installing the plugin is [plugins.md](plugins.md)
+§2; [notifications.md](notifications.md) §5 has the page.
 
 ### 4.14 Widgets
 

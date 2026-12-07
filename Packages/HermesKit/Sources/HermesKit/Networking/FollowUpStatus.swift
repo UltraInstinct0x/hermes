@@ -22,7 +22,9 @@ public enum FollowUpStatus: String, Sendable, Equatable {
 }
 
 /// Hermes' own queue: the message it holds for the next turn (images, files, a steer or redirect
-/// while it compacts), as `session.resume` reports it.
+/// while it compacts), as `session.resume` reports it. The session authority lists every unsettled
+/// admission in `pending` (`gateway/session_controls.py` `resume`): the running turn and a steer in
+/// transfer read `started`, a held message `queued`. Older gateways name the head (`queued: {user}`).
 public enum GatewayQueue {
     public static func queuedPrompt(in snapshot: JSONValue) -> String? {
         if case .array(let pending)? = snapshot["pending"] {
