@@ -98,6 +98,8 @@ def command(arg: str) -> str:
     try:
         args = json.loads(raw) if raw.strip() else {}
         handler = COMMANDS.get(name)
+        # Every command, so a check can show which device asked what and when.
+        log(f"/app-push {name} from {str(args.get('device_id') or '-')[:8]}")
         if handler is None:
             raise ValueError(f"unknown command: {name}")
         return json.dumps(handler(args))
@@ -849,14 +851,27 @@ def install(backend_globals, gateway_module=None, relay_mode="simctl", gateway_n
         raise backend_globals["RPCError"](4018, f"not a quick/plugin/bundle/skill command: {params.get('name')}")
 
     def approval_respond(params):
+        # Hermes 0.23.4's session authority answers its own `approval.respond`, which takes exactly
+        # session_id, execution_generation, prompt_id and choice and refuses a `request_id` as
+        # invalid_params (gateway/session_controls.py@v0.23.4:1015, backend.py `authority_respond`).
+        # A chat asking the older way (`--prompt-shape server-request`, or "older" in its message) is
+        # answered the older way, by request id.
         request_id = params.get("request_id") or ""
-        choice = params.get("choice") or "deny"
         with backend_globals["LOCK"]:
             pending = backend_globals["PENDING"]
             rid = next((rid for rid, entry in pending.items() if entry["frame"]["method"] == "approval"
                         and entry["frame"]["params"].get("request_id") == request_id), None)
-        by = backend_globals["CURRENT"].peer.identity
-        row = backend_globals["LEDGER"].settle(rid, result={"choice": choice}, by=by, via="approval.respond")
+        if "prompt_id" in params or (rid is None and backend_globals["prompt_shape"](params.get("session_id") or "") == "events"):
+            return backend_globals["method_approval_respond"](params)
+        stamp = time.strftime("%H:%M:%S", time.gmtime())
+        log(f"approval.respond {stamp}Z keys={sorted(params)} (older shape)")
+        choice = params.get("choice") or "deny"
+        with backend_globals["LOCK"]:
+            pending = backend_globals["PENDING"]
+            if rid is None or rid not in pending:
+                return {"resolved": 0}
+            by = backend_globals["CURRENT"].peer.identity
+            row = backend_globals["LEDGER"].settle(rid, result={"choice": choice}, by=by, via="approval.respond")
         return {"resolved": int(row is not None)}
 
     methods["command.dispatch"] = dispatch
@@ -969,7 +984,7 @@ def install(backend_globals, gateway_module=None, relay_mode="simctl", gateway_n
                          "started_at": (STATE["turns"].get(sid) or {}).get("start"),
                          "expires_at": expires, "title": chat_title(stored), "answer": notice.extra["answer"]}
             elif method == "clarify":
-                request_id = f"hi_{uuid.uuid4().hex[:8]}"
+                request_id = open_params["request_id"]
                 notice = notices.question(request_id=request_id, session_id=stored, chat=chat_title(stored),
                                           gateway_name=GATEWAY["name"], questions=open_params.get("questions") or [],
                                           prompt="", expires_at=expires, bot=bot_of(stored))

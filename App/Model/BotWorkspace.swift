@@ -352,6 +352,15 @@ final class BotWorkspace: Identifiable {
         return model
     }
 
+    @ObservationIgnored private var botCardModels: [String: BotCardsModel] = [:]
+    /// A Bot's Board cards for its Bot Chat (`docs/bots-groups-skills.md` §1.4), one per Bot.
+    func botCards(for profile: String) -> BotCardsModel {
+        if let model = botCardModels[profile] { return model }
+        let model = BotCardsModel(workspace: self, profile: profile)
+        botCardModels[profile] = model
+        return model
+    }
+
     /// The project on screen: its home, its Board, or a chat in it (⇧⌘B opens its Board).
     var currentProjectID: String? {
         switch selection {
@@ -837,6 +846,19 @@ final class BotWorkspace: Identifiable {
         navigation.dismiss()
     }
 
+    /// Bumped when a link asks for the chat list: a window whose sidebar is put away (an iPad in
+    /// portrait, a narrow Mac window, one the person hid) brings it out.
+    private(set) var chatListRequests = 0
+
+    /// The chat list, for a link to a chat the app doesn't know (`docs/notifications.md` §4): on
+    /// iPhone the list comes back over what was open, which stays selected under it; on iPad and
+    /// Mac the sidebar comes out beside it.
+    func showChatList() {
+        sidebarMode = .chats
+        navigation.dismiss()
+        chatListRequests += 1
+    }
+
     /// Opens a chat that may not be in the loaded history page (a project's chats come from the
     /// tree, which reaches further back).
     /// - Parameter projectID: the project home it was opened from, so Back returns to it.
@@ -1172,11 +1194,12 @@ final class BotWorkspace: Identifiable {
 
     /// What this device says about a failure to reach the gateway: Mobile Data or Wi-Fi off for
     /// the app, or no local network access for a gateway on the local network (TN3179). Each
-    /// looks like an unreachable host otherwise.
+    /// looks like an unreachable host otherwise, or like a name that can't be found (a `.local`
+    /// name is looked up on the local network).
     private func explained(_ failure: HermesError, endpoint: URL) async -> HermesError {
         guard case .unreachable(let host, let reason) = failure else { return failure }
         switch reason {
-        case .offline, .cannotConnect, .timedOut, .other:
+        case .offline, .cannotConnect, .nameNotFound, .timedOut, .other:
             if let blocked = route?.blocked { return .unreachable(host: host, reason: blocked.reason) }
             if await LocalNetworkAccess.isDenied(for: endpoint) { return .unreachable(host: host, reason: .localNetworkDenied) }
             return failure
@@ -1789,6 +1812,7 @@ final class BotWorkspace: Identifiable {
         widgets.tearDown()
         setupCenter?.tearDown()
         titleRefreshTasks.values.forEach { $0.cancel() }
+        botCardModels.values.forEach { $0.tearDown() }
         // Last, after the chats' `cancelAll` recounts that may have started it again.
         busyClearing?.cancel()
         busyClearing = nil

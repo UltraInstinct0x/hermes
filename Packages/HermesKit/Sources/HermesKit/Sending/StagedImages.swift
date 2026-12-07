@@ -5,8 +5,11 @@ import Foundation
 /// for a prompt it refused, or one that never went, ride on the next message: the app sends them
 /// again with this one later, so they went twice, or with a message they weren't for. They're
 /// taken back (`image.detach`, by path) unless the prompt may have them (`docs/chat.md` §4c).
+/// The session authority only stages a photo; it goes with the prompt that names it in
+/// `attachments` (`references`), and with no other.
 public struct StagedImages: Sendable, Equatable {
     public private(set) var paths: [String] = []
+    /// Each staged photo as `{path, mime}`, the shape a prompt's `attachments` takes.
     public private(set) var references: [JSONValue] = []
 
     public init() {}

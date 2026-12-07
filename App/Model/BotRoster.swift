@@ -301,7 +301,9 @@ final class BotRoster {
     }
 
     private static func makeClient(botID: UUID, link: BackendLink, credential: BackendCredential?, store: BotStore) -> BackendClient {
-        BackendClient(baseURL: link.url, credential: credential) { credential in
+        // An Automatic link's token changes whenever the backend restarts: a refusal reads it again
+        // and asks once more before Bot Mode shows the sign-in as refused (`docs/setup.md` §4.1).
+        BackendClient(baseURL: link.url, credential: credential, rereadsSessionToken: link.signIn == .automatic) { credential in
             // The gate refreshes cookies on use; keep the newest pair.
             try? store.setBackendCredential(credential, for: botID)
         }
@@ -607,13 +609,15 @@ final class BotRoster {
                 stopTrying(.refused)
                 return
             }
-            // The gateway's API server refuses every Bot Mode request alike: one look at what
-            // answers there, then say so and stop, rather than retry it every 15 seconds. Another
-            // server keeps the usual retry, with its error (`docs/setup.md` §4.1).
+            // The gateway's API server refuses every Bot Mode request alike, and a gateway's
+            // Webapp never hands out its session token: one look at what answers there, then say
+            // so and stop, rather than retry it every 15 seconds. Another server keeps the usual
+            // retry, with its error (`docs/setup.md` §4.1).
             if Self.mayBeWrongServer(error) {
                 let check = try? await client.check()
                 guard isCurrent() else { return }
-                if let check, let stop = BotModeStop.after(check, signInRefused: false) {
+                let tokenNotFound = (error as? BackendClient.Failure) == .tokenNotFound
+                if let check, let stop = BotModeStop.after(check, signInRefused: false, tokenNotFound: tokenNotFound) {
                     endPause()
                     stopTrying(stop)
                     return
@@ -656,6 +660,8 @@ final class BotRoster {
             state = .signInRequired(BackendClient.Failure.signInRequired.errorDescription)
         case .wrongServer:
             state = .failed(BotModeWarning.stopped(.wrongServer(address: address))?.body ?? "")
+        case .tokenWithheld:
+            state = .signInRequired(BotModeStop.tokenWithheldSteps)
         }
         for conversation in allConversations {
             conversation.botChatWaitsForSignIn()
@@ -779,7 +785,7 @@ final class BotRoster {
             // A setting, not the network: say which.
             state = .failed(HermesError.unreachable(host: link.url.host() ?? "", reason: blocked.reason).errorDescription ?? "")
         } else {
-            state = .failed(Self.describe(error))
+            state = .failed(Self.describe(error, host: link.url.host()))
         }
         scheduleReconnect()
     }
@@ -855,11 +861,14 @@ final class BotRoster {
         return false
     }
 
-    nonisolated static func describe(_ error: any Error) -> String {
+    /// `host` is the backend's, named in what reaching it failed with; without one it's "the
+    /// Hermes backend".
+    nonisolated static func describe(_ error: any Error, host: String? = nil) -> String {
         if let error = error as? HermesError { return error.errorDescription ?? "" }
         if let error = error as? any LocalizedError, let description = error.errorDescription { return description }
         if let error = error as? URLError {
-            return HermesError.from(urlError: error, host: "the Hermes backend").errorDescription ?? error.localizedDescription
+            let host = host.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "the Hermes backend")
+            return HermesError.from(urlError: error, host: host).errorDescription ?? error.localizedDescription
         }
         let nsError = error as NSError
         if nsError.domain == NSPOSIXErrorDomain || nsError.domain == "kNWErrorDomainPOSIX" {
@@ -1480,15 +1489,24 @@ final class BotRoster {
         return PromptSubmitContract.allowsPhotoCount(count, sessionAuthority: await socket.sessionAuthority)
     }
 
-    func interruptPrompt(sessionID: String, profile: String?, generation: () async throws -> Int) async throws -> Bool {
-        let socket = try await liveSocket()
-        let target: Int?
-        if await socket.sessionAuthority {
-            target = try await generation()
-        } else {
-            target = nil
+    /// Stops a Bot Chat's running turn and says how Hermes took it (`BotStopOutcome`). `generation`
+    /// names the turn's execution, asked only of the session authority; it throws
+    /// `CancellationError` when the turn ended before it was named, and so does this.
+    func interruptPrompt(sessionID: String, profile: String?, generation: () async throws -> Int?) async throws -> BotStopOutcome {
+        var authority = false
+        do {
+            let socket = try await liveSocket()
+            authority = await socket.sessionAuthority
+            let target = authority ? try await generation() : nil
+            authority = try await socket.interrupt(sessionID: sessionID, profile: profile, generation: target)
+            return BotStopOutcome(authority: authority, error: nil)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let failure = GatewaySocket.failureLogFields(error)
+            ConnectionLog.logger.notice("chat: a stop wasn't taken (\(failure.domain, privacy: .public) \(failure.code, privacy: .public))")
+            return BotStopOutcome(authority: authority, error: error)
         }
-        return try await socket.interrupt(sessionID: sessionID, profile: profile, generation: target)
     }
 
     /// The shared socket, once it can carry a request.
@@ -1729,7 +1747,7 @@ final class BotRoster {
                 updateBusy { $0.timedOut(ticket) }
                 if isBusy, busySince == nil { busySince = .now }
             } else if !hasLoaded {
-                state = .failed(Self.describe(error))
+                state = .failed(Self.describe(error, host: link.url.host()))
             }
         }
     }

@@ -93,6 +93,28 @@ seen starts its own turn ([chat.md](chat.md) §4c).
   sleeps and a note says the chat was resting; the next message resumes it.
 - **The hello screen** (`BotHelloView`) shows before the first message: the face, the role and
   suggestion chips, including the Bot's routines.
+- **The title** (`BotChatTitle`, `botToolbar`) is the face, the name and one line under it. The
+  first state that applies wins (`BotHeaderStatus`):
+
+  | State | The line | Its colour | The face |
+  |---|---|---|---|
+  | Waiting for an approval | "Waiting for your approval" | `warning` | Idle |
+  | A question or another request | "Has a question" | `warning` | Idle |
+  | A secret, sudo or `vault.*` request | "Needs a key" | `warning` | Idle |
+  | Working in this chat | The handle | `text-tertiary` | Thinking or working |
+  | Active in the last 90 s | "Active now" | `success` | Idle |
+  | Working in the background | "Working in the background" | `text-tertiary` | Working |
+  | Idle | The handle | `text-tertiary` | Idle |
+
+  The needs-you words are the Bot row's, the Live Activity's and the notification's
+  (`LiveActivity.waitingLine`), and only they are orange. The title reads only what the turn waits
+  for, never its steps or streamed words. It never says "Thinking…" or a step. A stopped turn and
+  an unreachable gateway have no state of their own: the title shows what it would without them.
+  The words keep a least width (134 to 158 pt on iPad, 128 to 184 pt on the Mac), so the face and
+  the name stay put as the line changes, and both lines truncate in the tail. VoiceOver reads one
+  element, the name and the line ("Research Buddy, Has a question"), with the hint "Edit this Bot",
+  and the Mac's help tag shows both whole. On iPhone and iPad the title keeps its size at the
+  accessibility text sizes, and a long press shows it in the Large Content Viewer.
 
 ### 1.2 The roster, the grid and unread
 
@@ -169,6 +191,71 @@ Every change shows at once and settles when the gateway answers (`PendingChanges
 chat, Routines scrolls to that routine and picks it out (matched by title, `RoutinesView(focus:)`).
 Scheduled tasks outside Bots are in [tasks.md](tasks.md).
 
+### 1.4 The Bot's cards
+
+A Bot Chat shows the Board cards assigned to its Bot, across every board on the gateway, as one
+line of counts by the toolbar that opens the cards by group (`BotTaskStrip` in HermesKit,
+`BotCardsModel`, `App/Views/Bots/BotCardsViews.swift`; design `botCardsPill`, `botCardsPanel`,
+`macBotCardsButton`). Board calls and their refusals are in [board.md](board.md) §1.
+
+**Where it sits.** On iPhone and iPad in portrait, a glass pill under the toolbar that grows in
+place into the list, ending 12 pt above the composer (or a card docked there), with a head ("9
+cards") that closes it. On iPad in landscape, a toolbar item left of Routines with two groups, and
+the list in a popover (380 pt wide, at most 560 tall). On the Mac, a toolbar item with three groups
+when the chat is at least 948 pt wide, two from 824 pt, and under 824 pt the pill under the
+toolbar; each opens a popover (340 pt wide, at most 520 tall). At the accessibility text sizes on
+iPhone and iPad, the pill is a bar as wide as the column that wraps, with the first group and "+N".
+The open list closes on a tap on its head or anywhere in the chat, a scroll, or typing.
+
+**What it shows.** Cards whose `assignee` is the Bot's profile (`default` for Hermes), archived
+cards left out and done cards for 24 hours. The line counts the groups ("2 need you · 1 running ·
++3"), needs you in orange and the rest secondary. The groups, in order, come from each card's
+`BoardCardState`:
+
+| Group | Cards |
+|---|---|
+| Needs you | Waiting for an answer, or stopped after its tries |
+| Running | Running, quiet ones too ("No word for 9 minutes") |
+| In review | Review |
+| Ready | Ready |
+| Waiting | To do, triage, scheduled, blocked for a while, after other cards, split |
+| Done | Done in the last 24 hours |
+
+The list shows group headers when there is more than one group, five cards and every card that
+needs you, then Show All N Cards. With cards from more than one board, each row names its board.
+A row is the card's title and its state badge, as the Board draws it. At the accessibility sizes
+the badge grows with its text and wraps, so "Stopped after 3 tries" reads whole.
+
+| Action | Call | Notes |
+|---|---|---|
+| Read the cards | `GET /boards` and `GET /workflow`, then `GET /board?board=` for each board | Again every 30 s while the chat is on screen (not while a Mac app is behind other apps), and at once when the gateway comes back. Cards after others read `GET /tasks/{id}` for how many are still open, as the Board does |
+| Inspect | No call | Opens the card on its project's Board (`openCard`). A tap on the row on iOS; Return on the Mac |
+| Open Chat | `GET /api/sessions?source=kanban&cwd_prefix=…` for a card run in this gateway's profile, else the card's `session_id` | Only on a card with a chat, looked up when the list opens |
+| Mark Done | `PATCH /tasks/{id}?board= {status: "done"}` | Only where the board's workflow allows a move to Done, never on a done card. The card reads "Done · now" at once and stays in place; a spinner takes the menu's place after 0.5 s. Then the board is read again |
+
+On iOS a row's ellipsis or a long press offers Inspect, Open Chat and Mark Done; a row with only
+Inspect has no ellipsis. On the Mac the buttons show under the pointer or with focus, each with a
+help tag, and a right click offers the same. Up and Down move between cards, Esc closes the popover.
+
+**Refusals.** A refused Mark Done puts the card back as it was and shows "Couldn't mark it done."
+with Hermes's reason under it (`BoardCopy.message(for:)`, for example "It's running. Stop it
+first." or "It waits for cards that aren't done yet."), beside a red glyph, and VoiceOver reads
+it. The app never tries again by itself. The words stay until the list closes or the card moves.
+
+**When it's absent.** No line and no words when Bot Mode is off or not connected, the gateway has
+no Board (`/boards` answers 404), there is no board, or no card is the Bot's. Nothing else moves.
+While no board has answered 0.5 s after the chat opened, a still skeleton in the pill's shape shows
+("Loading cards"), never a spinner; it leaves without a word if the Bot has no cards. When no board
+could be read: "Couldn't load cards · Try Again" in ink, the whole pill a button. When one board
+couldn't be read, the others' cards show, then "Couldn't load cards from <board>" and Try Again;
+boards still answering show skeleton rows ("More cards loading"). A later refresh that fails keeps
+the last cards and says nothing.
+
+**VoiceOver.** The line reads "Cards, 2 need you, 1 running, …" with the hint "Shows this Bot's
+cards". Group headers are headings ("Needs you, 2 cards"). A row reads its title and state
+("Running for 6 minutes", "No word for 9 minutes", "Done 2 hours ago"), its board when there are
+several, and offers Open Chat and Mark Done as actions; saving, it reads "<title>, Done, saving".
+
 ## 2. Group chats (rooms)
 
 A group chat is a room hosted by the gateway (`groups.*`): two to six Bots who take turns on the
@@ -192,8 +279,8 @@ side.
 
 | Action | Call | Notes |
 |---|---|---|
-| Feature check | `groups.capabilities` | Asked once. `driver: true` means rooms run on the gateway; a gateway without it isn't asked for rooms again on each poll. |
-| Rooms in the sidebar | `groups.list {limit: 100}` | `room_id`, `name`, `members`, `revision`, `updated_at`, `latest_seq`, `disbanded_at`. Disbanded rooms are left out. Refreshed with every roster poll. |
+| Feature check | `groups.capabilities` | Asked when Bot Mode connects, and on each roster poll until the gateway answers. `driver: true` means rooms run on the gateway. `driver: false` (or no `driver`) means they don't, and so does -32601 "unknown method" from a Hermes without group chats: no rooms show, and the app asks that gateway nothing more about rooms until Bot Mode reconnects. A check that fails any other way is no answer: the app keeps the last one, reads the rooms anyway, and Setup reads Can't check, "Hermes didn't answer about group chats.", until it does (`GroupRoomsAvailability`). |
+| Rooms in the sidebar | `groups.list {limit: 100}` | `room_id`, `name`, `members`, `revision`, `updated_at`, `latest_seq`, `disbanded_at`. Disbanded rooms are left out. Refreshed with every roster poll; a read that fails keeps the rooms already shown. |
 | New Group Chat → Create | `groups.create {room_id, name, members: [{member_id, profile, handle, display_name, target: {kind: "local", profile}}]}` | The app makes `room_id` (the name as a slug plus six random hex digits). `member_id` is the profile name, `handle` the Bot's mention tag, `display_name` its title. Hermes requires 2–6 members, unique handles, and refuses `all` and `everyone` as handles. The call is idempotent on `room_id`. |
 | Send (with @mentions, @all) | `groups.send {room_id, event_id, payload: {text, thread_id: "main"}}` | `event_id` is a fresh UUID, the idempotency key (Hermes appends a person's message once per id). `thread_id` is required. Members picked from the `@` menu are drawn as pills and sent as `@handle`. The message shows at once, with "Sending…" and after 1.5 s "Waiting for <Mac>…" under it, until the log has it; with the Bots away it waits for them, and a timeout or a dropped socket sends it again under the same `event_id`. Only a refusal puts it back in the field, and its menu has Don't Send meanwhile. |
 | Timeline | `groups.log` events | `message.user`; `message.member`; `turn.started`; `turn.settled` (with `passed: true`, "<Bot> passed"); `turn.failed` ("<Bot> couldn't reply · <error>"); `turn.cancelled`, `turn.deferred` and `turn.reassigned` (end the member's turn); `room.activity {status: "settled" \| "bounded" \| "stopped"}`; `room.renamed`. Events carry `round_index` (0–2), shown as "Round 2 of 3" dividers. |
@@ -302,6 +389,11 @@ Rescan (`skills.reload`).
   only when it was read with the app in front.
 - A group chat runs its rounds, shows passes, failures and the settled divider, takes an approval,
   stops the whole room, renames and deletes after confirmation.
+- Group chats show in the chat list once Bot Mode is connected, by the first roster poll after the
+  gateway answers, even when its first `groups.capabilities` and `groups.list` reads failed, on
+  iPhone, iPad and Mac. Mock: `POST /api/mock/setup {"states": ["groups-check-fails",
+  "groups-list-fails"]}` before launch. With `no-driver` or `groups-missing`, none show and the
+  check isn't repeated.
 - A group chat opens on its newest messages within about a second, with no scroll, for a long
   room and a short one, on iPhone, iPad and Mac. Its column stays centered on iPad as the sidebar
   folds, in both orientations, and on the Mac as the sidebar hides and comes back. Mock:
@@ -313,6 +405,19 @@ Rescan (`skills.reload`).
   /api/mock/room-say` with `{"room": "launch-crew", "text": "Status check", "reply": "…"}`
   (with `X-Hermes-Session-Token`, as in [development.md](development.md)): the last member's words
   in the second round are `reply`, so each post leaves a newest message of its own to look for.
+- A Bot Chat's title says "Waiting for your approval", "Has a question" or "Needs a key" in orange,
+  with the face idle, while the turn waits for the person, and the handle while the Bot works. It
+  goes back to the handle, "Active now" or "Working in the background" once the person answers.
+  The face and the name don't move as the line changes, on iPhone, iPad and Mac. Mock: "approve",
+  "clarify open", "sudo" and "slow" in a Bot Chat.
+- A Bot Chat shows its Bot's cards and no one else's: on the mock, Hermes counts 1 needs you, 1
+  running, 2 ready, 2 waiting and 1 done; the Writer Bot 1 needs you and 1 done. Inspect opens the
+  card on its Board, Open Chat its chat, and Mark Done moves an allowed card to Done. A refused
+  Mark Done (a card whose checks failed: `POST /api/mock/kanban/act {card, "action": "review",
+  "ok": false}`) leaves the
+  card where it was with "Couldn't mark it done." and Hermes's reason. A Bot with no cards, and a
+  gateway without the backend, show no line. On iPhone, iPad in both orientations and the Mac,
+  in light and dark, at the largest text size and with Increase Contrast.
 - Use on a skill puts it in the tray of the last chat, or of a new chat.
 - Opening Skills a second time asks the gateway for nothing and shows the list at once; the first
   time it shows placeholder rows until the list arrives.
@@ -331,6 +436,10 @@ changes (`BotDraft.changesColor`, `BotRoster.updateBot`).
 
 ## 5. Setup
 
-Bots need Bot Mode ([setup.md](setup.md) §4.1). Group chats need the room service, two Bots and
-turn isolation off (§4.12): with it on, the room shows a note with Turn Off… above the composer,
-and New Group Chat a setup section; with one Bot, New Group Chat says to make another.
+Bots need Bot Mode ([setup.md](setup.md) §4.1). On a gateway's Webapp (Hermes 0.23 and later)
+Bot Mode can't sign in by itself: the roster and the sidebar read "Sign in to see your Bots" with
+where to copy the session token, and Sign In… opens Edit Gateway, where Session token takes it.
+A Bot Chat's cards also need the Board ([board.md](board.md) §8); without it they don't show, and
+the chat says nothing about them. Group chats need the room service, two Bots and turn isolation
+off (§4.12): with it on, the room shows a note with Turn Off… above the composer, and New Group
+Chat a setup section; with one Bot, New Group Chat says to make another.

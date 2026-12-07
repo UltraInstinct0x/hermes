@@ -42,13 +42,19 @@ public struct GatewayEvent: Sendable, Equatable {
     public var sessionID: String
     public var seq: Int?
     public var payload: JSONValue
+    /// The replay epoch `seq` counts in (Hermes Agent 0.23 stamps each session event with it);
+    /// nil from older gateways (`ReplayCursor`).
+    public var replayEpoch: String?
+    /// The execution the session authority claimed for the turn this event belongs to; nil from
+    /// the legacy dispatcher (`ExecutionFence`).
     public var executionGeneration: Int?
 
-    public init(type: String, sessionID: String, seq: Int?, payload: JSONValue, executionGeneration: Int? = nil) {
+    public init(type: String, sessionID: String, seq: Int?, payload: JSONValue, replayEpoch: String? = nil, executionGeneration: Int? = nil) {
         self.type = type
         self.sessionID = sessionID
         self.seq = seq
         self.payload = payload
+        self.replayEpoch = replayEpoch
         self.executionGeneration = executionGeneration
     }
 
@@ -57,7 +63,8 @@ public struct GatewayEvent: Sendable, Equatable {
         sessionID = params["session_id"]?.stringValue ?? ""
         seq = params["seq"]?.truncatedIntValue
         payload = params["payload"] ?? .object([:])
-        executionGeneration = (params["execution_generation"] ?? payload["execution_generation"])?.truncatedIntValue
+        replayEpoch = params["replay_epoch"]?.stringValue
+        executionGeneration = params["execution_generation"]?.truncatedIntValue
     }
 }
 
@@ -169,6 +176,8 @@ public actor GatewaySocket {
         }
     }
 
+    /// What a log may say about a failure: its domain and code, never its text, which can carry a
+    /// URL or Hermes's own words. A refusal's code is Hermes's, not the bridged error's.
     public nonisolated static func failureLogFields(_ error: any Error) -> (domain: String, code: Int) {
         let failure = error as NSError
         return (failure.domain, (error as? GatewayRPCError)?.code ?? failure.code)
@@ -194,25 +203,13 @@ public actor GatewaySocket {
     /// The backend answers `gateway.ping` (it said `heartbeat` in `gateway.ready`).
     private var serverHeartbeat = false
     public private(set) var isOpen = false
-    /// Identifies the backend process; a change means event watermarks are void.
+    /// Identifies the backend process; a change means event watermarks are void. A session's own
+    /// replay epoch, which `session.events.since` takes, rides on its events (`ReplayCursor`).
     public private(set) var replayEpoch: String?
     /// The socket is served by the gateway's session authority (`gateway.ready` said
     /// `session_authority`, Hermes Agent 0.23.3 and newer), whose parameter rules differ from the
     /// legacy dispatcher's (`PromptSubmitContract`). Read once per socket: a reconnect is a new one.
     public private(set) var sessionAuthority = false
-
-    /// Returns whether this was an authority Stop (a fenced interrupt, not a queue purge).
-    public func interrupt(sessionID: String, profile: String?, generation: Int?) async throws -> Bool {
-        let authority = sessionAuthority
-        var params: [String: JSONValue] = ["session_id": .string(sessionID)]
-        if authority {
-            guard let generation else { throw Failure.missingExecutionGeneration }
-            params["execution_generation"] = .number(Double(generation))
-            if let profile { params["profile"] = .string(profile) }
-        }
-        _ = try await request("session.interrupt", params)
-        return authority
-    }
     /// The Bot Chat each profile's commands run in on a session authority, by profile name ("" for
     /// the gateway's own). Kept per socket, which is per backend process.
     private var commandSessions: [String: Task<String, any Error>] = [:]
@@ -354,6 +351,31 @@ public actor GatewaySocket {
         } send: { params in
             try await self.send(method, params, timeout: timeout)
         }
+    }
+
+    /// Stops the chat's running turn (`session.interrupt`, `docs/follow-ups.md` §4). Returns
+    /// whether the session authority took it, which keeps its queue; the legacy dispatcher empties it.
+    public func interrupt(sessionID: String, profile: String?, generation: Int?) async throws -> Bool {
+        let authority = sessionAuthority
+        _ = try await request("session.interrupt", try Self.interruptParams(
+            sessionID: sessionID, profile: profile, generation: generation, authority: authority))
+        return authority
+    }
+
+    /// The legacy dispatcher takes the session alone and purges its queue with the turn
+    /// (`tui_gateway/methods_session_interrupt.py`). The session authority's contract
+    /// (`tui_gateway/contracts/canonical_sessions.py` `CanonicalControlParams`: `session_id`,
+    /// `execution_generation`, `profile`) stops only the generation named and refuses any other,
+    /// a missing one included, as `stale_generation` (`gateway/session_authority.py` `interrupt`),
+    /// so a Stop that can't name one never goes.
+    public static func interruptParams(sessionID: String, profile: String?, generation: Int?,
+                                       authority: Bool) throws -> [String: JSONValue] {
+        var params: [String: JSONValue] = ["session_id": .string(sessionID)]
+        guard authority else { return params }
+        guard let generation else { throw Failure.missingExecutionGeneration }
+        params["execution_generation"] = .number(Double(generation))
+        if let profile { params["profile"] = .string(profile) }
+        return params
     }
 
     /// The Bot Chat a command runs in, per profile, looked up once per socket: concurrent

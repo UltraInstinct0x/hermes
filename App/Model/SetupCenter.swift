@@ -53,6 +53,7 @@ final class SetupCenter {
         var memory: MemoryStatus?
         var curator: CuratorStatus?
         var groupDriver: Bool?
+        var groupsMissing = false
         var board: GatewaySetupFacts.Board?
         var taskProblems: [CronJob] = []
         var hostPriority: GatewaySetupFacts.HostPriority?
@@ -90,7 +91,13 @@ final class SetupCenter {
         facts.usableProviders = workspace.modelOptions.map { $0.usableProviders.count }
         facts.memory = reads.memory
         facts.curator = reads.curator
-        facts.groupDriver = reads.groupDriver ?? workspace.roster.map { $0.groupRooms.isLoaded ? $0.groupRooms.isAvailable : nil } ?? nil
+        if reads.groupDriver != nil {
+            facts.groupDriver = reads.groupDriver
+            facts.groupsMissing = reads.groupsMissing
+        } else if let groups = workspace.roster?.groupRooms.availability {
+            facts.groupDriver = groups.driver
+            facts.groupsMissing = groups.hermesMissing
+        }
         facts.botCount = workspace.roster?.profiles.count ?? 0
         facts.board = reads.board
         facts.taskProblems = reads.taskProblems
@@ -110,7 +117,7 @@ final class SetupCenter {
         switch roster.stop {
         case .refused?: return .refused(address: roster.link.displayAddress)
         case .wrongServer?: return .wrongServer(address: roster.link.displayAddress)
-        case nil: break
+        case .tokenWithheld?, nil: break
         }
         switch roster.state {
         case .online: return .online
@@ -222,6 +229,15 @@ final class SetupCenter {
                 detail: String(localized: "Needs Bot Mode, so Hermes can reach the app's plugin."),
                 fallback: String(localized: "Hermes reaches you while the app is open."),
                 fix: .linkBotMode,
+                docs: GatewaySetup.Docs.botMode
+            )
+        case .needsSignIn?:
+            // Bot Mode refused its sign-in: its own fix, never Check Again (`docs/notifications.md` §5).
+            return SetupStatus(
+                id: Self.notificationsID, state: .notSetUp, title: title,
+                detail: String(localized: "Needs Bot Mode, which needs you to sign in again."),
+                fallback: String(localized: "Hermes reaches you while the app is open."),
+                fix: SetupFix(title: String(localized: "Edit Sign-In…"), action: .signIn),
                 docs: GatewaySetup.Docs.botMode
             )
         case .notRegistered(let reason)?:
@@ -438,8 +454,19 @@ final class SetupCenter {
                     self.reads.providerConfigured = setup?["provider_configured"]?.boolValue
                 },
                 Task {
-                    let groups = await self.read(.groups) { try? await roster.request("groups.capabilities", timeout: .seconds(20)) }
-                    self.reads.groupDriver = groups.map { $0["driver"]?.boolValue ?? false }
+                    // Read like the roster's poll does (`docs/bots-groups-skills.md` §2): a failed
+                    // check is no answer, and an older Hermes's "unknown method" is one.
+                    let read: Result<JSONValue, any Error> = await self.read(.groups) {
+                        do {
+                            return .success(try await roster.request("groups.capabilities", timeout: .seconds(20)))
+                        } catch {
+                            return .failure(error)
+                        }
+                    }
+                    var groups = GroupRoomsAvailability()
+                    groups.capabilitiesRead(read)
+                    self.reads.groupDriver = groups.driver
+                    self.reads.groupsMissing = groups.hermesMissing
                 },
                 Task { await self.read(.widgets) { await workspace.widgets.checkSupport(client: workspace.client, roster: roster) } },
                 // The app's plugins in every profile (`docs/plugins.md` §2).

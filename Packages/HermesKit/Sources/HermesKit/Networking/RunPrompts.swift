@@ -259,3 +259,324 @@ public struct RunApprovals: Sendable {
         settled = []
     }
 }
+
+/// What a Bot Chat's socket says about a prompt on a gateway with the session authority (Hermes
+/// Agent 0.23): `approval.request` or `clarify.request` publishes one, and `approval.settled` or
+/// `clarify.settled` says Hermes stopped waiting on it (`gateway/session_pending_controls.py`).
+/// Older gateways ask the same over a server request (`GatewayTurnDecoder.approval(from:)`,
+/// `HermesRequest.parse`) and never send these (`docs/chat.md` §2).
+public enum SessionPromptEvent: Sendable, Hashable {
+    case asked(RunPrompt)
+    case settled(promptID: String, generation: Int?)
+
+    /// Nil for any other event, and for a prompt without the id and generation its answer names.
+    public init?(_ event: GatewayEvent) {
+        switch event.type {
+        case "approval.request", "clarify.request":
+            guard let data = try? JSONEncoder().encode(event.payload),
+                  let prompt = try? JSONDecoder().decode(RunPrompt.self, from: data),
+                  "\(prompt.kind).request" == event.type, !prompt.promptID.isEmpty,
+                  prompt.executionGeneration != nil else { return nil }
+            self = .asked(prompt)
+        case "approval.settled", "clarify.settled":
+            guard let id = event.payload["prompt_id"]?.stringValue, !id.isEmpty else { return nil }
+            self = .settled(promptID: id, generation: event.payload["execution_generation"]?.truncatedIntValue)
+        default:
+            return nil
+        }
+    }
+}
+
+/// A prompt's card, as the chat shows a server request's: an approval card or a question card,
+/// both under the prompt's id.
+public enum SessionPromptCard: Sendable, Hashable {
+    case approval(ApprovalRequest)
+    case question(HermesRequest)
+}
+
+/// The call that answers a session prompt: `approval.respond` or `clarify.respond` with exactly
+/// `{session_id, execution_generation, prompt_id, choice}` (`answer` for a question). Hermes
+/// refuses any other key set with 4001 `invalid_params` (`gateway/session_controls.py`).
+public struct SessionPromptCall: Sendable, Hashable {
+    public var method: String
+    public var params: [String: JSONValue]
+    /// The prompt it answers, to raise its card again when the answer didn't go.
+    public var prompt: RunPrompt
+
+    public var promptID: String { prompt.promptID }
+}
+
+/// How an answer to a session prompt went.
+public enum SessionPromptOutcome: Sendable, Hashable {
+    case resolved
+    /// Hermes no longer waits on it (`already_resolved`): answered on another device or timed out.
+    /// The card goes quietly.
+    case answeredElsewhere
+    /// The turn that asked is over or has moved on (`stale_generation`), so Hermes stopped waiting
+    /// before the answer got there. The card goes quietly.
+    case stoppedWaiting
+    /// Hermes refused the answer for another reason, in words for the banner. The prompt still
+    /// waits, so its card comes back.
+    case refused(String)
+    /// There was no socket to send it on, or no reply came: the card comes back.
+    case notSent
+}
+
+/// The prompts a Bot Chat's turn waits on, on a gateway with the session authority, by prompt id.
+/// They are answered in the shape they arrived in: a prompt this book holds goes back as
+/// `approval.respond` or `clarify.respond`, never as a JSON-RPC response, and `session.events.since`
+/// never lists it in `open_requests` (`docs/chat.md` §2).
+public struct SessionPrompts: Sendable {
+    private var prompts: [String: RunPrompt] = [:]
+    /// Prompts answered here or settled: a replayed `approval.request` (an attach that reads the
+    /// events again) never raises their card a second time.
+    private var closed: Set<String> = []
+    /// When each card went up, by this device's clock: a prompt settled once its wait ran out
+    /// timed out rather than being answered elsewhere.
+    private var raisedAt: [String: Date] = [:]
+
+    /// Why Hermes stopped waiting on a prompt whose card is still up here.
+    public enum Ending: Sendable, Hashable {
+        case answeredElsewhere, timedOut
+    }
+
+    public init() {}
+
+    /// Whether `id` is a session prompt waiting here.
+    public func owns(_ id: String) -> Bool {
+        prompts[id] != nil
+    }
+
+    /// Hermes asked: the card to raise, or nil for one already up or one no card shows.
+    public mutating func ask(_ prompt: RunPrompt, receivedAt: Date = .now) -> SessionPromptCard? {
+        guard prompts[prompt.promptID] == nil, !closed.contains(prompt.promptID),
+              let card = Self.card(for: prompt, receivedAt: receivedAt) else { return nil }
+        prompts[prompt.promptID] = prompt
+        raisedAt[prompt.promptID] = receivedAt
+        return card
+    }
+
+    /// Hermes stopped waiting on `id`: how, when its card is still up here (not answered here).
+    /// Hermes says only that it settled; a wait that ran its whole timeout (less a second for the
+    /// trip) timed out.
+    @discardableResult
+    public mutating func settle(_ id: String, at now: Date = .now) -> Ending? {
+        closed.insert(id)
+        let raised = raisedAt.removeValue(forKey: id) ?? now
+        guard let prompt = prompts.removeValue(forKey: id) else { return nil }
+        guard let timeout = prompt.timeout ?? prompt.approval?.timeout else { return .answeredElsewhere }
+        return now.timeIntervalSince(raised) >= timeout - 1 ? .timedOut : .answeredElsewhere
+    }
+
+    /// `session.resume` listed the prompts still waiting (`prompts`): the cards to raise for ones
+    /// not up yet, and the ids of cards up here that Hermes no longer lists.
+    public mutating func list(_ listed: JSONValue?, receivedAt: Date = .now) -> (cards: [SessionPromptCard], ended: [String]) {
+        guard case .array(let rows)? = listed else { return ([], []) }
+        let open = rows.compactMap { row -> RunPrompt? in
+            guard let prompt = (try? JSONEncoder().encode(row)).flatMap({ try? JSONDecoder().decode(RunPrompt.self, from: $0) }),
+                  !prompt.promptID.isEmpty, prompt.executionGeneration != nil else { return nil }
+            return prompt
+        }
+        let ids = Set(open.map(\.promptID))
+        let ended = prompts.keys.filter { !ids.contains($0) }.sorted()
+        for id in ended { settle(id) }
+        return (open.compactMap { ask($0, receivedAt: receivedAt) }, ended)
+    }
+
+    /// The call answering `id` with a card's result (`{choice}` from an approval card, `{answers:
+    /// {id: …}}` from a question card), taking the prompt out of the book; nil when `id` isn't a
+    /// session prompt, which then goes back as a server request's response.
+    public mutating func answer(_ id: String, result: JSONValue, sessionID: String) -> SessionPromptCall? {
+        guard let prompt = prompts[id], let generation = prompt.executionGeneration else { return nil }
+        let value: String
+        if prompt.kind == RunPromptAnswer.Kind.approval.rawValue {
+            guard let choice = result["choice"]?.stringValue else { return nil }
+            value = choice
+        } else {
+            guard let card = Self.card(for: prompt), case .question(let request) = card else { return nil }
+            value = RunPromptAnswer.clarify(request, result: result, generation: generation).value
+        }
+        settle(id)
+        return SessionPromptCall(method: "\(prompt.kind).respond", params: [
+            "session_id": .string(sessionID),
+            "execution_generation": .number(Double(generation)),
+            "prompt_id": .string(id),
+            prompt.kind == RunPromptAnswer.Kind.approval.rawValue ? "choice" : "answer": .string(value),
+        ], prompt: prompt)
+    }
+
+    /// The answer didn't go: the prompt waits here again, with its card.
+    public mutating func restore(_ call: SessionPromptCall) -> SessionPromptCard? {
+        closed.remove(call.promptID)
+        return ask(call.prompt)
+    }
+
+    /// The answer has gone and Hermes said how it went: the card to raise again when the prompt
+    /// still waits for an answer (refused, or never sent), nil when the card stays down.
+    public mutating func finish(_ call: SessionPromptCall, outcome: SessionPromptOutcome) -> SessionPromptCard? {
+        switch outcome {
+        case .resolved, .answeredElsewhere, .stoppedWaiting: nil
+        case .refused, .notSent: restore(call)
+        }
+    }
+
+    /// How Hermes took the answer: `{status: "resolved"}`, or `already_resolved` for a prompt it
+    /// no longer waits on (`PendingControls.respond`).
+    public static func outcome(result: JSONValue) -> SessionPromptOutcome {
+        result["status"]?.stringValue == "already_resolved" ? .answeredElsewhere : .resolved
+    }
+
+    /// How Hermes refused the answer: 4001 with the reason in `data.reason`. A generation that
+    /// moved (`stale_generation`) means the turn that asked is over or moved on, so the card just
+    /// goes; Hermes checks the generation before the prompt, so this also covers a prompt that
+    /// settled when its turn ended.
+    public static func outcome(error: any Error) -> SessionPromptOutcome {
+        guard let refusal = error as? GatewayRPCError else { return .notSent }
+        switch refusal.refusalReason ?? refusal.message {
+        case "stale_generation": return .stoppedWaiting
+        case "already_resolved": return .answeredElsewhere
+        case "invalid_params": return .refused("Hermes couldn't take that answer. Try again.")
+        case "permission_denied": return .refused("Hermes didn't take that answer from this device. Open the chat again and answer it there.")
+        default: return .refused(refusal.errorDescription ?? refusal.message)
+        }
+    }
+
+    private static func card(for prompt: RunPrompt, receivedAt: Date = .now) -> SessionPromptCard? {
+        if prompt.kind == RunPromptAnswer.Kind.approval.rawValue, var approval = prompt.approval {
+            approval.requestID = prompt.promptID
+            approval.gatewayRequestID = prompt.promptID
+            approval.executionGeneration = prompt.executionGeneration
+            return .approval(approval)
+        }
+        return prompt.questionRequest(receivedAt: receivedAt).map(SessionPromptCard.question)
+    }
+}
+
+/// The call an answer from a notification goes out as (`docs/notifications.md` §3), read from the
+/// session's `session.resume` snapshot. A gateway with the session authority (Hermes Agent 0.23)
+/// lists the prompts it waits on (`prompts`), and a prompt is answered with its own call; it
+/// refuses the older shapes. An older gateway lists its server requests (`open_requests`), which
+/// are answered the way they were asked. Each answer keeps the shape its prompt came in, and only
+/// one call is ever sent.
+public enum NotificationAnswer: Sendable, Hashable {
+    /// `approval.respond` or `clarify.respond` with the prompt's four keys.
+    case prompt(SessionPromptCall)
+    /// The older shapes: `approval.respond {session_id, choice, request_id}`, or `request.answer
+    /// {id, result: {answers}}` for a question.
+    case request(method: String, params: [String: JSONValue])
+    /// Hermes no longer waits on it: answered elsewhere, timed out, or its turn ended.
+    case gone
+
+    /// Whether Allow may go from outside the app (`ActivityAnswering`), as Hermes lists the approval.
+    public enum Check: Sendable, Hashable {
+        case allowed
+        /// A card fill or a flagged command: answered on its card in the app only.
+        case answerInApp
+        case gone
+    }
+
+    /// Allow Once, Deny, Save or Don't Save on the approval `requestID`: an approval's prompt id is
+    /// the request id its notice carries. With no snapshot (an older gateway that couldn't resume
+    /// the session), or one without `prompts`, the older call goes as it always has.
+    public static func approval(requestID: String, choice: ApprovalChoice, sessionID: String, snapshot: JSONValue?) -> NotificationAnswer {
+        let older = NotificationAnswer.request(method: "approval.respond", params: [
+            "session_id": .string(sessionID), "choice": .string(choice.rawValue), "request_id": .string(requestID),
+        ])
+        guard let snapshot, case .array? = snapshot["prompts"] else { return older }
+        if let prompt = listed(snapshot).first(where: { $0.promptID == requestID && $0.kind == RunPromptAnswer.Kind.approval.rawValue }) {
+            return call(prompt, result: .object(["choice": .string(choice.rawValue)]), sessionID: sessionID, snapshot: snapshot)
+        }
+        // A chat on the same gateway that asked the older way is answered that way.
+        return olderApproval(requestID, in: snapshot) != nil ? older : .gone
+    }
+
+    /// A question's pick or typed answer. The notice's request id isn't the prompt's, so the
+    /// question is found by its words (`wanted`), else it's the first one waiting, as a chat has
+    /// one question open at a time.
+    public static func question(wanted: String, answer text: String, sessionID: String, snapshot: JSONValue) -> NotificationAnswer {
+        let prompts = listed(snapshot).filter { $0.kind == RunPromptAnswer.Kind.clarify.rawValue && $0.questionRequest() != nil }
+        let requests: [HermesRequest] = if case .array(let open)? = snapshot["open_requests"] {
+            open.compactMap { row in
+                guard let id = row["id"]?.stringValue, row["method"]?.stringValue == "clarify" else { return nil }
+                return HermesRequest.parse(GatewayServerRequest(id: id, method: "clarify", params: row["params"] ?? .object([:])))
+            }
+        } else { [] }
+        func asks(_ request: HermesRequest) -> Bool {
+            if case .clarify(let items) = request.kind { return items.first?.question == wanted }
+            return false
+        }
+        func answering(_ prompt: RunPrompt) -> NotificationAnswer {
+            call(prompt, result: .object(["answers": .object([prompt.promptID: .string(text)])]), sessionID: sessionID, snapshot: snapshot)
+        }
+        func answering(_ request: HermesRequest) -> NotificationAnswer {
+            guard case .clarify(let items) = request.kind else { return .gone }
+            var answers: [String: JSONValue] = [:]
+            for (index, item) in items.enumerated() {
+                answers[item.id] = index == 0 ? .string(text) : .null
+            }
+            return .request(method: "request.answer", params: ["id": .string(request.id), "result": .object(["answers": .object(answers)])])
+        }
+        if let prompt = prompts.first(where: { $0.question == wanted }) { return answering(prompt) }
+        if let request = requests.first(where: asks) { return answering(request) }
+        if let prompt = prompts.first { return answering(prompt) }
+        if let request = requests.first { return answering(request) }
+        return .gone
+    }
+
+    /// Whether the Live Activity's Allow may answer `requestID`: it names only the id, so the
+    /// command comes from Hermes. A card fill, and a command Hermes's safety check flagged, are
+    /// answered on their card. Hermes 0.23 lists a flagged command with Allow Once and Deny alone
+    /// and no flag (`session_pending_controls.py` `register`), so an approval offering neither
+    /// this session nor always is answered on its card too, as is one that edits a card (`edit`).
+    public static func check(requestID: String, snapshot: JSONValue) -> Check {
+        if case .array(let rows)? = snapshot["prompts"],
+           let row = rows.first(where: { $0["prompt_id"]?.stringValue == requestID && $0["kind"]?.stringValue == RunPromptAnswer.Kind.approval.rawValue }) {
+            let choices = row["choices"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let flagged = !choices.contains(ApprovalChoice.session.rawValue) && !choices.contains(ApprovalChoice.always.rawValue)
+            if flagged || row["edit"] != nil || PaymentFill.isPaymentFill(row["command"]?.stringValue) { return .answerInApp }
+            return .allowed
+        }
+        guard let approval = olderApproval(requestID, in: snapshot) else { return .gone }
+        return approval.smartDenied || approval.isPaymentFill ? .answerInApp : .allowed
+    }
+
+    /// How Hermes took the answer: a prompt's `{status}`, the older `approval.respond`'s count of
+    /// approvals it settled (`{resolved: 0}` for one already answered or timed out), or the older
+    /// `request.answer`'s `{status: "expired"}`.
+    public func outcome(result: JSONValue) -> SessionPromptOutcome {
+        switch self {
+        case .prompt: return SessionPrompts.outcome(result: result)
+        case .request:
+            if let resolved = result["resolved"]?.doubleValue, resolved < 1 { return .answeredElsewhere }
+            return result["status"]?.stringValue == "expired" ? .answeredElsewhere : .resolved
+        case .gone: return .answeredElsewhere
+        }
+    }
+
+    /// The prompts the snapshot lists, each with the id and generation its answer names.
+    private static func listed(_ snapshot: JSONValue) -> [RunPrompt] {
+        guard case .array(let rows)? = snapshot["prompts"] else { return [] }
+        return rows.compactMap { row in
+            guard let prompt = (try? JSONEncoder().encode(row)).flatMap({ try? JSONDecoder().decode(RunPrompt.self, from: $0) }),
+                  !prompt.promptID.isEmpty, prompt.executionGeneration != nil else { return nil }
+            return prompt
+        }
+    }
+
+    /// The prompt's own call, to the session the snapshot names: on 0.23 that is the session's
+    /// live id, which the answer must name, rather than the stored one the notice carries.
+    private static func call(_ prompt: RunPrompt, result: JSONValue, sessionID: String, snapshot: JSONValue) -> NotificationAnswer {
+        var book = SessionPrompts()
+        _ = book.list(snapshot["prompts"])
+        let session = snapshot["session_id"]?.stringValue ?? sessionID
+        return book.answer(prompt.promptID, result: result, sessionID: session).map(NotificationAnswer.prompt) ?? .gone
+    }
+
+    private static func olderApproval(_ requestID: String, in snapshot: JSONValue) -> ApprovalRequest? {
+        guard case .array(let open)? = snapshot["open_requests"] else { return nil }
+        return open.lazy.compactMap { row -> ApprovalRequest? in
+            guard let id = row["id"]?.stringValue, let method = row["method"]?.stringValue else { return nil }
+            return GatewayTurnDecoder.approval(from: GatewayServerRequest(id: id, method: method, params: row["params"] ?? .object([:])))
+        }.first { $0.requestID == requestID || $0.gatewayRequestID == requestID }
+    }
+}
