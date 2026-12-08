@@ -209,10 +209,17 @@ final class NeedsYouFeed {
         return LedgerSnapshot(open: open, recent: snapshot.recent, openCount: open.count, sources: snapshot.sources)
     }
 
-    private func settle(_ row: LedgerRow) {
-        if !settlements.contains(where: { $0.entry.row.representsSameRequest(as: row) }) {
-            settlements.append(Settlement(entry: .init(row: row, date: .now), names: requestNames[row.id],
-                                          route: routes[row.id], receipt: receipts[row.id] ?? String(localized: "No longer pending")))
+    private func settle(_ row: LedgerRow, receipt: String? = nil, names: RequestNames? = nil, route: Route? = nil) {
+        if let index = settlements.firstIndex(where: { $0.entry.row.representsSameRequest(as: row) }) {
+            if let receipt {
+                let previous = settlements[index]
+                settlements[index] = Settlement(entry: previous.entry, names: previous.names ?? names,
+                                                route: previous.route ?? route, receipt: receipt)
+            }
+        } else {
+            settlements.append(Settlement(entry: .init(row: row, date: .now), names: requestNames[row.id] ?? names,
+                                          route: routes[row.id] ?? route,
+                                          receipt: receipt ?? receipts[row.id] ?? String(localized: "No longer pending")))
         }
         if let snapshot { self.snapshot = removingSettled(from: snapshot) }
         requestNames[row.id] = nil
@@ -241,11 +248,33 @@ final class NeedsYouFeed {
         let matches = (snapshot?.open ?? []).filter { row in
             row.requestID == requestID && row.sessionID.map(sessionIDs.contains) == true
                 && (profile == nil || (row.profileID ?? row.profile) == profile)
-                && localWorkspace(for: row, in: app) === workspace
         }
+        var unresolved: [(LedgerRow, Route, UUID)] = []
         for row in matches {
-            if let receipt { receipts[row.id] = receipt }
-            settle(row)
+            if localWorkspace(for: row, in: app) === workspace {
+                settle(row, receipt: receipt)
+            } else if displayNames(for: row)?.installID == nil,
+                      case let route? = routes[row.id], case .box = route,
+                      let gateway = routes.gateway(for: row.id) {
+                unresolved.append((row, route, gateway))
+            }
+        }
+        if !unresolved.isEmpty {
+            Task { [weak self, weak workspace] in
+                guard let self, let workspace, let roster = workspace.roster else { return }
+                defer { app.invalidateLedger() }
+                for (row, route, gateway) in unresolved {
+                    let profile = row.profileID ?? row.profile
+                    guard let installID = try? await Self.withRoute(route, perform: { request in
+                        try await RequestLedgerClient(transport: request).chatOwnerInstallID(profile: profile)
+                    }), let owner = Self.workspace(installID: installID, in: app), owner === workspace,
+                          workspace.roster === roster, app.workspaces[gateway] != nil else { continue }
+                    let chat = row.sessionID.flatMap { workspace.session(forKey: workspace.unreadKey(forStoredSession: $0)) }
+                    settle(row, receipt: receipt, names: RequestNames(installID: installID, bot: roster.bot(named: profile)?.title,
+                                                                     chat: chat?.title, approval: nil), route: route)
+                }
+            }
+            return
         }
         app.invalidateLedger()
     }
@@ -694,13 +723,15 @@ final class NeedsYouFeed {
             return app.workspaces.values.first { $0.roster === roster }
         case .box:
             guard let installID = displayNames(for: row)?.installID else { return nil }
-            let matches = app.workspaces.values.filter { workspace in
-                workspace.roster?.installID == installID
-            }
-            return matches.count == 1 ? matches.first : nil
+            return Self.workspace(installID: installID, in: app)
         case nil:
             return nil
         }
+    }
+
+    private static func workspace(installID: String, in app: AppModel) -> BotWorkspace? {
+        let matches = app.workspaces.values.filter { $0.roster?.installID == installID }
+        return matches.count == 1 ? matches.first : nil
     }
 
     private func displayRoute(for row: LedgerRow) -> Route? {

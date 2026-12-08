@@ -54,6 +54,27 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
+    func testAnsweringInBotChatKeepsAReceiptWithoutOpeningTheHubFirst() async throws {
+        let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE",
+                                    "clarify dose", "-HERMES_SEND_HERE_AFTER", "4"])
+        let request = app.descendants(matching: .any)["requestCard"].firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 60))
+        let ledger = try await federatedLedger()
+        XCTAssertTrue(ledger["open"]?.contains { $0["profile_id"] as? String == "researcher" } == true)
+        try type(app, "With lunch")
+        app.buttons["Send answer"].tap()
+        XCTAssertTrue(request.waitForNonExistence(timeout: 15))
+
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(hub.waitForExistence(timeout: 25))
+        hub.tap()
+        let settled = app.descendants(matching: .any)["needsYou.settled"].firstMatch
+        XCTAssertTrue(settled.staticTexts["Answer sent from this device"].waitForExistence(timeout: 25))
+        XCTAssertFalse(settled.buttons["needsYou.expand"].exists)
+    }
+
+    @MainActor
     func testSettledRequestLinkStillOpensOwningChatAfterRelaunch() async throws {
         _ = try await seedNeedsYouRequests([("writer", "Release draft", "approve")])
         let app = try await showNeedsYou()
