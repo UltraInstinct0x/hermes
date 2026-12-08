@@ -41,6 +41,25 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
         return ID(canonical: false, gateway: gatewayID, profile: profile, key: requestID)
     }
 
+    /// The same request can arrive from the box with a ledger id and from a session without one.
+    public func representsSameRequest(as other: Self) -> Bool {
+        gatewayID == other.gatewayID && (profileID ?? profile) == (other.profileID ?? other.profile)
+            && sessionID == other.sessionID && requestID == other.requestID
+    }
+
+    public func isPending(in snapshot: JSONValue) -> Bool? {
+        guard let sessionID,
+              ["session_id", "stored_session_id", "resumed"].contains(where: { snapshot[$0]?.stringValue == sessionID }) else { return nil }
+        if requestID.hasPrefix("srq-") {
+            guard snapshot["open_requests"]?.arrayValue != nil else { return nil }
+            return openRequest(in: snapshot) != nil
+        }
+        guard snapshot["prompts"]?.arrayValue != nil else { return nil }
+        guard let runtime = snapshot["session_id"]?.stringValue,
+              snapshot["execution_generation"]?.doubleValue.flatMap(Int.init(exactly:)) != nil else { return nil }
+        return Self.nativePrompt(in: snapshot, sessionID: runtime, requestID: requestID, generation: nil, kind: kind) != nil
+    }
+
     public func approval(in snapshot: JSONValue) -> ApprovalRequest? {
         nativeApproval(in: snapshot)?.approval ?? legacyApproval(in: snapshot)
     }
@@ -61,6 +80,7 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
         approval.choices = approval.choices.filter { offered.contains(.string($0.rawValue)) }
         guard !approval.choices.isEmpty else { return nil }
         return NativeApproval(approval: approval, command: prompt["command"]?.stringValue, generation: generation,
+                              canReviewInApp: approval.canReviewCommandInApp && prompt["edit"] == nil,
                               isPlainCommand: prompt["tool_name"]?.stringValue == "terminal"
                                   && prompt["smart_denied"]?.boolValue == false && prompt["edit"] == nil)
     }
@@ -69,6 +89,7 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
         public let approval: ApprovalRequest
         public let command: String?
         public let generation: Int
+        public let canReviewInApp: Bool
         public let isPlainCommand: Bool
     }
 
@@ -111,6 +132,15 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
         case createdAt = "created_at", expiresAt = "expires_at", answeredAt = "answered_at", answeredBy = "answered_by"
         case settledAt = "settled_at"
         case profile, kind, state, prompt, choices, outcome
+    }
+}
+
+extension ApprovalRequest {
+    /// The expanded in-app card shows the whole command, including flagged commands and long scripts.
+    /// Canonical prompts don't carry tool_name or smart_denied; these aren't required by that contract.
+    public var canReviewCommandInApp: Bool {
+        command?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            && (toolName == nil || toolName == "terminal") && !isMemorySave && !isPaymentFill
     }
 }
 
@@ -267,10 +297,24 @@ public struct LedgerSnapshot: Decodable, Sendable, Equatable {
             ($0.settledAt ?? $0.answeredAt ?? $0.createdAt) > ($1.settledAt ?? $1.answeredAt ?? $1.createdAt)
         })
         let settled = Set(recent.map(\.id))
-        let open = unique(snapshots.flatMap(\.open).sorted { $0.createdAt < $1.createdAt }).filter { !settled.contains($0.id) }
+        let open = unique(snapshots.flatMap(\.open).sorted { $0.createdAt < $1.createdAt }).filter { row in
+            !settled.contains(row.id) && !recent.contains { $0.representsSameRequest(as: row) }
+        }
         var seen = Set<LedgerSource.ID>()
         let sources = snapshots.flatMap { $0.sources ?? [] }.filter { seen.insert($0.id).inserted }
         return Self(open: open, recent: recent, openCount: open.count, sources: sources)
+    }
+
+    /// Only successfully resumed sessions can retire a box row. A failed source is not an empty inbox.
+    public func reconciling(source: LedgerSource.ID, sessions: [JSONValue], pending: [LedgerRow]) -> Self {
+        let old = open.filter { row in
+            row.gatewayID == source.gatewayID && (row.profileID ?? row.profile) == source.profileID
+                && sessions.contains { row.isPending(in: $0) != nil }
+        }
+        let remaining = open.filter { row in !old.contains { $0.id == row.id } }
+        let current = pending.map { row in old.first { $0.representsSameRequest(as: row) } ?? row }
+        let reconciled = Self.unique(remaining + current)
+        return Self(open: reconciled, recent: recent, openCount: reconciled.count, sources: sources)
     }
 
     static func unique(_ rows: [LedgerRow]) -> [LedgerRow] {
@@ -472,15 +516,22 @@ public struct RequestLedgerClient: Sendable {
         }
     }
 
+    public struct SessionScan: Sendable {
+        public let rows: [LedgerRow]
+        public let failure: LedgerSource.State?
+        public let sessions: [JSONValue]
+    }
+
     public static func scanLegacyRequests(
         source: LedgerSource.ID, request: Transport
-    ) async throws -> (rows: [LedgerRow], failure: LedgerSource.State?) {
-        guard let profile = source.profileID else { return ([], nil) }
+    ) async throws -> SessionScan {
+        guard let profile = source.profileID else { return SessionScan(rows: [], failure: nil, sessions: []) }
         let listing = try await request("session.list", [
             "profile": .string(profile), "limit": .number(200), "include_hidden": .bool(true),
         ])
         var rows: [LedgerRow] = []
         var failure: LedgerSource.State?
+        var sessions: [JSONValue] = []
         for session in listing["sessions"]?.arrayValue ?? [] {
             try Task.checkCancellation()
             guard let key = session["resolved_id"]?.stringValue ?? session["id"]?.stringValue else { continue }
@@ -489,21 +540,22 @@ public struct RequestLedgerClient: Sendable {
                     "session_id": .string(key), "profile": .string(profile), "omit_messages": .bool(true),
                 ])
                 rows += legacyRows(snapshot: snapshot, sessionID: key, source: source)
+                sessions.append(snapshot)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 if failure == nil { failure = state(of: error) }
             }
         }
-        return (rows, failure)
+        return SessionScan(rows: rows, failure: failure, sessions: sessions)
     }
 
     public static func legacyRows(snapshot: JSONValue, sessionID: String, source: LedgerSource.ID) -> [LedgerRow] {
-        guard let profile = source.profileID, case .array(let open)? = snapshot["open_requests"] else { return [] }
-        return open.compactMap { frame in
+        guard let profile = source.profileID else { return [] }
+        let frames = (snapshot["open_requests"]?.arrayValue ?? []).compactMap { frame -> LedgerRow? in
             guard let id = frame["id"]?.stringValue, let method = frame["method"]?.stringValue else { return nil }
             let params = frame["params"]
-            let prompt = method == "approval" ? params?["command"] : nil
+            let prompt = method == "approval" ? params?["command"] : params?["questions"]?.arrayValue?.first?["question"]
             return try? decode(.object([
                 "request_id": .string(id), "kind": .string(method), "state": .string("open"),
                 "session_id": .string(sessionID), "profile": .string(profile),
@@ -511,6 +563,19 @@ public struct RequestLedgerClient: Sendable {
                 "created_at": .number(0), "expires_at": params?["expires_at"] ?? .null, "prompt": prompt ?? .null,
             ]))
         }
+        let native = (snapshot["prompts"]?.arrayValue ?? []).compactMap { prompt -> LedgerRow? in
+            guard let id = prompt["prompt_id"]?.stringValue, let kind = prompt["kind"]?.stringValue,
+                  let runtime = snapshot["session_id"]?.stringValue,
+                  LedgerRow.nativePrompt(in: snapshot, sessionID: runtime, requestID: id, generation: nil, kind: kind) != nil else { return nil }
+            return try? decode(.object([
+                "request_id": .string(id), "kind": .string(kind), "state": .string("open"),
+                "session_id": .string(runtime), "profile": .string(profile), "profile_id": .string(profile),
+                "gateway_id": .string(source.gatewayID), "created_at": .number(0),
+                "prompt": prompt[kind == "approval" ? "command" : "question"] ?? .null,
+                "choices": prompt["choices"] ?? .null,
+            ]))
+        }
+        return frames + native
     }
 
     static func decode<T: Decodable>(_ json: JSONValue) throws -> T {

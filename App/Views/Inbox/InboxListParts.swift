@@ -17,8 +17,14 @@ struct NeedsYouRows: View {
             if !history {
                 ForEach(pendingRows ?? snapshot.open) { row in
                     let choices = feed.inlineChoices(row)
-                    entry(row, detail: feed.receipts[row.id], expandable: true, showWholeCommand: choices.contains(.once)) {
+                    entry(row, detail: feed.receipts[row.id], expandable: true) {
                         if !choices.isEmpty {
+                            let flagged = feed.requestNames[row.id]?.approval?.smartDenied == true
+                            if flagged {
+                                Label("Hermes's safety check flagged this command", systemImage: "exclamationmark.shield")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Theme.danger)
+                            }
                             HStack(spacing: 8) {
                                 if choices.contains(.deny) {
                                     ActionTile(symbol: "xmark", title: String(localized: "Reject"),
@@ -28,8 +34,9 @@ struct NeedsYouRows: View {
                                     .accessibilityIdentifier("needsYou.deny")
                                 }
                                 if choices.contains(.once) {
-                                    ActionTile(symbol: "checkmark", title: String(localized: "Approve"),
-                                               detail: String(localized: "Only this command"), style: .primary) {
+                                    ActionTile(symbol: flagged ? "exclamationmark.triangle.fill" : "checkmark",
+                                               title: flagged ? String(localized: "Run Once Anyway") : String(localized: "Approve"),
+                                               detail: String(localized: "Only this command"), style: flagged ? .danger : .primary) {
                                         answer(row, with: .once)
                                     }
                                     .accessibilityIdentifier("needsYou.allow")
@@ -82,12 +89,6 @@ struct NeedsYouRows: View {
                     .disabled(feed.loadingHistory)
                 }
             }
-            ForEach((snapshot.sources ?? []).filter { !history && $0.state != .live }) { source in
-                SetupNote(status: source.setupStatus, actionTitle: String(localized: "Check Again")) {
-                    Task { await app.refreshLedger() }
-                }
-                .modifier(SidebarRowInsets())
-            }
         } else if !history {
             SkeletonRows(count: 2)
                 .modifier(SidebarRowInsets())
@@ -99,7 +100,7 @@ struct NeedsYouRows: View {
     }
 
     private func entry<Actions: View>(
-        _ row: LedgerRow, detail: String?, expandable: Bool = false, showWholeCommand: Bool = false,
+        _ row: LedgerRow, detail: String?, expandable: Bool = false,
         @ViewBuilder actions: () -> Actions
     ) -> some View {
         let workspace = app.needsYou.localWorkspace(for: row, in: app)
@@ -129,14 +130,25 @@ struct NeedsYouRows: View {
             Text(title(row))
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("needsYou.request")
-            if isExpanded, showWholeCommand, let command = names?.approval?.command {
+            if isExpanded, let command = names?.approval?.command {
                 Text(VisibleText.of(command))
                     .font(.footnote.monospaced())
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("needsYou.command")
+                if let risk = names?.approval?.description, !risk.isEmpty {
+                    Text(VisibleText.of(risk))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                }
             } else if let prompt = names?.clarification?.question.question ?? row.prompt, !prompt.isEmpty {
                 Text(VisibleText.of(prompt))
                     .font(.footnote)
-                    .lineLimit(isExpanded ? nil : 3)
+                    .lineLimit(isExpanded && row.kind != "approval" ? nil : 3)
+                if isExpanded, row.kind == "approval" {
+                    Text("Open the chat to review the full request.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                }
             }
             if let detail {
                 Text(detail)

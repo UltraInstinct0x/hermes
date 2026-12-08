@@ -395,10 +395,20 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   Increase Contrast strengthens the edge. Clearing the filter restores the plain list.
 - **Needs You** shows open requests across connected profiles and gateways, including chats not
   open on this device. It refreshes on connect, when the app returns or the network comes back,
-  on request frames and every 30 seconds while visible. The box ledger is read-only. To answer
+  on request frames, native approval/question events and session changes, and every 30 seconds
+  while visible. Settled notification links still open the owning chat without showing answer controls.
+  Live and unsupported ledger sources are scanned through session snapshots, including
+  native `prompts`, without opening a chat. Successfully checked sessions replace stale box
+  requests; an unreachable session never counts as an empty one. Chat answers immediately
+  remove the same request from the feed, and stale box copies cannot bring it back.
+  The box ledger is read-only. To answer
   an approval, Hermes attaches to its owning session and verifies the raw request ID in its
-  live snapshot. Allow Once appears only when the whole command is shown. Open the chat for
-  flagged approvals or when Hermes can't verify the live card. Requests show the Bot and chat
+  live snapshot. Allow Once appears only when the whole command is shown, including long scripts.
+  Canonical native prompts don't require legacy `tool_name` or `smart_denied` fields to be
+  reviewed in the app. Flagged commands show the safety warning and **Run Once Anyway**, never
+  a plain Approve action; notifications and the Lock Screen retain their stricter restrictions.
+  Edits, memory saves, payments and requests Hermes can't verify open their chat instead.
+  Requests show the Bot and chat
   when known; a chat already represented by its request doesn't repeat below the ledger.
   Pending cards start collapsed. Tap their summary to reveal **Approve** (once), **Reject**,
   or single-choice question rows matching the chat card, plus **Type an answer** to open the
@@ -411,7 +421,8 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   Open requests and waiting chats precede **Earlier**, which pages older settlements; the box
   doesn't report outcomes or answerers. "Answer
   sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
-  A source that can't be checked is shown separately. Without the box, available chat snapshots
+  Per-profile connection diagnostics stay out of this feed; setup details live in Settings.
+  Without the box, available chat snapshots
   show open requests without history.
   With no requests or matching chats, the empty message is a self-sizing list row above
   **Earlier**, not an overlay; its full text and history scroll together at every text size.

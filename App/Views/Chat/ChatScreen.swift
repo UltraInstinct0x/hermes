@@ -402,8 +402,7 @@ struct ChatScreen: View {
                                                                          shown: card.prompt.command ?? "", choiceOnCard: choice)
                     guard conversation.ledgerApproval?.reference == card.reference else { return }
                     if let outcome {
-                        conversation.ledgerApproval = nil
-                        conversation.recordRequestOutcome(outcome)
+                        conversation.finishLedgerRequest(card.reference, outcome: outcome)
                     } else {
                         conversation.banner = .invalidResponse(String(localized: "Couldn't answer. Check again."))
                     }
@@ -419,8 +418,7 @@ struct ChatScreen: View {
                                                                         shown: card.question.question, acceptsTypedAnswer: true)
                     guard conversation.ledgerClarification?.reference == card.reference else { return }
                     if let outcome {
-                        conversation.ledgerClarification = nil
-                        conversation.recordRequestOutcome(outcome)
+                        conversation.finishLedgerRequest(card.reference, outcome: outcome)
                     } else {
                         conversation.banner = .invalidResponse(String(localized: "Couldn't answer. Check again."))
                     }

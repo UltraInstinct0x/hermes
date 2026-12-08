@@ -3,6 +3,95 @@ import Testing
 @testable import HermesKit
 
 @Suite struct RequestLedgerTests {
+    @Test func discoversNativeQuestionsAndLongCommandsWithoutOpeningTheirChats() async throws {
+        let source = LedgerSource.ID(gatewayID: "box", profileID: "writer")
+        let live = try #require(JSONValue.parse("""
+            {"session_id":"runtime","stored_session_id":"stored","execution_generation":8,"prompts":[
+              {"kind":"clarify","prompt_id":"question","execution_generation":8,"question":"Which region?","choices":["US","EU"]},
+              {"kind":"approval","prompt_id":"command","execution_generation":8,"command":"echo ready","choices":["once","deny"]},
+              {"kind":"approval","prompt_id":"stale","execution_generation":7,"command":"echo stale","choices":["once","deny"]}
+            ]}
+            """))
+        let scan = try await RequestLedgerClient.scanLegacyRequests(source: source) { method, params in
+            #expect(params["profile"] == .string("writer"))
+            if method == "session.list" {
+                return .object(["sessions": .array([.object(["id": .string("stored")])])])
+            }
+            #expect(method == "session.resume")
+            #expect(params["omit_messages"] == .bool(true))
+            return live
+        }
+        #expect(scan.failure == nil)
+        #expect(scan.rows.map(\.requestID) == ["question", "command"])
+        #expect(scan.rows.allSatisfy { $0.sessionID == "runtime" && $0.profileID == "writer" && $0.gatewayID == "box" })
+        let command = try #require(scan.rows.last?.nativeApproval(in: live))
+        #expect(command.canReviewInApp)
+        #expect(!command.isPlainCommand, "Missing notification safety metadata must not block in-app review")
+    }
+
+    @Test func liveReconciliationClearsAnsweredRequestsButPreservesUnavailableSessionsAndOwners() throws {
+        func row(_ request: String, session: String = "answered", gateway: String = "box") throws -> LedgerRow {
+            try RequestLedgerClient.decode(try #require(JSONValue.parse("""
+                {"ledger_id":"\(gateway)-\(request)","request_id":"\(request)","session_id":"\(session)",
+                 "gateway_id":"\(gateway)","profile":"writer","kind":"clarify","state":"open","created_at":1}
+                """)))
+        }
+        let answered = try row("old")
+        let offline = try row("offline", session: "unreachable")
+        let other = try row("other", gateway: "another-box")
+        let snapshot = LedgerSnapshot(open: [answered, offline, other], recent: [], openCount: 3, sources: nil)
+        let empty = try #require(JSONValue.parse("""
+            {"session_id":"answered","execution_generation":2,"prompts":[]}
+            """))
+        let reconciled = snapshot.reconciling(source: .init(gatewayID: "box", profileID: "writer"),
+                                             sessions: [empty], pending: [])
+        #expect(reconciled.open == [offline, other])
+        #expect(reconciled.openCount == 2)
+        let unknown = snapshot.reconciling(source: .init(gatewayID: "box", profileID: "writer"),
+                                          sessions: [.object(["session_id": .string("answered")])], pending: [])
+        #expect(unknown.open == snapshot.open, "A successful resume without prompt state is not proof of resolution")
+    }
+
+    @Test func settledBoxRowsDoNotReappearAsSessionRowsWithDifferentLedgerIDs() throws {
+        let settled: LedgerRow = try RequestLedgerClient.decode(try #require(JSONValue.parse("""
+            {"ledger_id":"box-id","request_id":"question","session_id":"chat","gateway_id":"box","profile":"writer",
+             "kind":"clarify","state":"settled","created_at":1}
+            """)))
+        let live = try #require(JSONValue.parse("""
+            {"session_id":"chat","execution_generation":3,"prompts":[
+              {"kind":"clarify","prompt_id":"question","execution_generation":3,"question":"Which?","choices":["US"]}]}
+            """))
+        let source = LedgerSource.ID(gatewayID: "box", profileID: "writer")
+        let pending = RequestLedgerClient.legacyRows(snapshot: live, sessionID: "chat", source: source)
+        #expect(pending.count == 1)
+        #expect(pending.first?.id != settled.id)
+        let merged = LedgerSnapshot.merge([
+            .init(open: pending, recent: [], openCount: 1, sources: nil),
+            .init(open: [], recent: [settled], openCount: 0, sources: nil),
+        ])
+        #expect(merged.open.isEmpty)
+        #expect(merged.openCount == 0)
+    }
+
+    @Test func longCanonicalCommandsAreReviewableButEditsAndSensitiveToolsAreNot() throws {
+        let command = "cat <<'EOF'\n" + String(repeating: "echo entire_command\n", count: 25) + "EOF"
+        let row: LedgerRow = try RequestLedgerClient.decode(try #require(JSONValue.parse("""
+            {"request_id":"approval","session_id":"chat","profile":"writer","kind":"approval","state":"open","created_at":1}
+            """)))
+        func prompt(_ extra: [String: JSONValue]) -> JSONValue {
+            .object(["session_id": .string("chat"), "execution_generation": .number(2), "prompts": .array([
+                .object(["kind": .string("approval"), "prompt_id": .string("approval"), "execution_generation": .number(2),
+                         "command": .string(command), "choices": .array([.string("once"), .string("deny")])].merging(extra) { _, rhs in rhs }),
+            ])])
+        }
+        let approval = try #require(row.nativeApproval(in: prompt([:])))
+        #expect(approval.canReviewInApp)
+        #expect(approval.command == command)
+        #expect(row.nativeApproval(in: prompt(["edit": .object([:])]))?.canReviewInApp == false)
+        #expect(row.nativeApproval(in: prompt(["tool_name": .string("memory")]))?.canReviewInApp == false)
+        #expect(row.nativeApproval(in: prompt(["tool_name": .string("web_fill")]))?.canReviewInApp == false)
+    }
+
     @Test(arguments: [200, 403, 404])
     func federatedLedgerKeepsTheBackendThatServedIt(pairedStatus: Int) async throws {
         let paired = BackendClient(baseURL: URL(string: "https://box.test:8443")!, credential: nil)

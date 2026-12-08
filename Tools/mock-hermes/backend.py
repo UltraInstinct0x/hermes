@@ -728,7 +728,7 @@ def native_prompt_snapshot(sid):
         return {"prompts": [e["native"] for e in PENDING.values() if e["sid"] == sid and "native" in e]}
 
 
-def native_request(sid, kind, fields, timeout=300):
+def native_request(sid, kind, fields, timeout=300, *, publish_ledger=True):
     prompt_id = uuid.uuid4().hex
     with LOCK:
         generation = RUNTIME[sid]["generation"]
@@ -736,6 +736,8 @@ def native_request(sid, kind, fields, timeout=300):
         prompt = {"prompt_id": prompt_id, "kind": kind, "execution_generation": generation, **fields}
         entry = {"sid": sid, "event": threading.Event(), "result": None, "native": prompt}
         entry["row"] = LEDGER.opened(prompt_id, sid, kind, fields, timeout)
+        if not publish_ledger and (ledger_id := entry["row"].pop("ledger_id", None)):
+            LEDGER.rows.pop(ledger_id)
         PENDING[prompt_id] = entry
     emit(sid, kind + ".request", prompt)
     if not entry["event"].wait(timeout):
@@ -743,10 +745,33 @@ def native_request(sid, kind, fields, timeout=300):
     return entry["result"]
 
 
+APPROVAL_SCRIPT = (
+    "python3 - <<'PY'\nimport json,shutil,os\nfrom pathlib import Path\n"
+    "h=Path.home()/'.hermes';p=h/'profiles/fitness';d=json.loads((h/'honcho.json').read_text())\n"
+    "src=next(iter(d['hosts'].values()));x=dict(src);x['workspace']='hermes_fitness'\n"
+    "print('Honcho host: hermes_fitness / aiPeer fitness')\n"
+    "s=h/'skills';dest=h/'profiles/fitness/skills';restored=[];missing=[]\n"
+    "for name in ['argus-cli-usage','reading-readiness','logging-meals','tracking-metrics']:\n"
+    " hits=[q for q in dest.rglob(name) if q.is_dir()]\n if not hits:\n"
+    "  cand=[q for q in s.rglob(name) if q.is_dir()]\n  q=dest/name\n"
+    "  if q.is_symlink() and not q.exists():q.unlink()\n"
+    "  if cand and not q.exists():shutil.copytree(cand[0],q);restored.append(name)\n"
+    "  else:missing.append(name)\n"
+    "print('restored',restored,'missing',missing)\n"
+    "w=[q for q in dest.rglob('SKILL.md') if 'workspace' in q.read_text()]\nPY\n"
+    "hermes -p fitness config set command_allowlist '[]'"
+)
+
+
 def run_native_request(sid, text):
     if not CONFIG.get("session_authority"):
         return None
-    if "native approve" in text:
+    if "native approve script" in text:
+        # This prompt exists only in the canonical session authority, not the older box ledger.
+        result = native_request(sid, "approval", {"command": APPROVAL_SCRIPT, "choices": ["once", "deny"],
+                                                  "description": "script execution via heredoc"},
+                                publish_ledger=False)
+    elif "native approve" in text:
         result = native_request(sid, "approval", {"command": "git status", "choices": ["once", "deny"]})
     elif "native clarify" in text:
         result = native_request(sid, "clarify", {"question": "Which report should I open?",
@@ -1772,20 +1797,7 @@ def run_turn(sid, text):
                  1.2, "docker system df")
         elif "script" in visible.lower():
             # A long heredoc, like Hermes' real "script execution via heredoc" approvals.
-            command = ("python3 - <<'PY'\nimport json,shutil,os\nfrom pathlib import Path\n"
-                       "h=Path.home()/'.hermes';p=h/'profiles/fitness';d=json.loads((h/'honcho.json').read_text())\n"
-                       "src=next(iter(d['hosts'].values()));x=dict(src);x['workspace']='hermes_fitness'\n"
-                       "print('Honcho host: hermes_fitness / aiPeer fitness')\n"
-                       "s=h/'skills';dest=h/'profiles/fitness/skills';restored=[];missing=[]\n"
-                       "for name in ['argus-cli-usage','reading-readiness','logging-meals','tracking-metrics']:\n"
-                       " hits=[q for q in dest.rglob(name) if q.is_dir()]\n if not hits:\n"
-                       "  cand=[q for q in s.rglob(name) if q.is_dir()]\n  q=dest/name\n"
-                       "  if q.is_symlink() and not q.exists():q.unlink()\n"
-                       "  if cand and not q.exists():shutil.copytree(cand[0],q);restored.append(name)\n"
-                       "  else:missing.append(name)\n"
-                       "print('restored',restored,'missing',missing)\n"
-                       "w=[q for q in dest.rglob('SKILL.md') if 'workspace' in q.read_text()]\nPY\n"
-                       "hermes -p fitness config set command_allowlist '[]'")
+            command = APPROVAL_SCRIPT
             description, size = "script execution via heredoc", "the script"
         else:
             command, description, size = "rm -rf ~/Library/Caches/com.example.build", "Delete the build cache (1.2 GB)", "1.2 GB"
