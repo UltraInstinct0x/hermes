@@ -176,16 +176,6 @@ import Testing
         let categories = NotificationCatalog.categories(slots: [0: "Home Server", 15: "VPS"])
         let ids = Set(categories.map(\.identifier))
         #expect(ids.isSuperset(of: ["APPROVAL", "QUESTION", "REPLY", "MESSAGE", "TASK", "OPEN", "APPROVAL.0", "QUESTION.15"]))
-        let approval = categories.first { $0.identifier == "APPROVAL" }!
-        #if HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS
-        #expect(approval.actions.map(\.identifier) == ["approval.once", "approval.deny", "approval.more"])
-        #expect(approval.actions[0].options.contains(.authenticationRequired))
-        #expect(approval.actions[1].options.contains(.destructive))
-        #expect(!approval.actions.contains { $0.title.contains("Always") })
-        #else
-        #expect(approval.actions.isEmpty)
-        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
-        #endif
         #if os(iOS)
         #expect(categories.first { $0.identifier == "APPROVAL.0" }?.hiddenPreviewsBodyPlaceholder == "Needs your OK on Home Server")
         #endif
@@ -193,7 +183,19 @@ import Testing
         #expect(NotificationCatalog.Action.choiceIndex("question.choice.2") == 2)
     }
 
-    @Test func neoLockScreenAnswersAreOffByDefaultAndSharedWithoutEnablingPluginActions() {
+    @Test(arguments: ["APPROVAL", "APPROVAL.0", "APPROVAL.15"])
+    func nativeApprovalRegistersOnlyTheThreeExpectedActions(identifier: String) throws {
+        let categories = NotificationCatalog.categories(slots: [0: "Home Server", 15: "VPS"])
+        let approval = try #require(categories.first { $0.identifier == identifier })
+        try #require(approval.actions.count == 3)
+        #expect(approval.actions.map(\.identifier) == ["approval.once", "approval.deny", "approval.more"])
+        #expect(approval.actions[0].options == [.authenticationRequired])
+        #expect(approval.actions[1].options == [.authenticationRequired, .destructive])
+        #expect(approval.actions[2].options == [.foreground])
+        #expect(!approval.actions.contains { $0.title.contains("Always") })
+    }
+
+    @Test func neoLockScreenAnswersAreOffByDefaultAndIndependentOfPluginActions() {
         let suite = "neo-lock-screen-answers-\(UUID().uuidString)"
         let app = PushShared(suiteName: suite)
         let extensionProcess = PushShared(suiteName: suite)
@@ -201,11 +203,13 @@ import Testing
 
         #expect(!extensionProcess.neoLockScreenAnswersEnabled)
         #expect(!extensionProcess.neoCanAnswerFromLockScreen)
+        let pluginActions = NotificationCatalog.actions(for: .approval).map(\.identifier)
+        #expect(pluginActions == ["approval.once", "approval.deny", "approval.more"])
         app.neoLockScreenAnswersEnabled = true
         #expect(!extensionProcess.neoCanAnswerFromLockScreen)
         app.neoRequestsEnabled = true
         #expect(extensionProcess.neoCanAnswerFromLockScreen)
-        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
+        #expect(NotificationCatalog.actions(for: .approval).map(\.identifier) == pluginActions)
         app.neoRequestsEnabled = false
         #expect(!extensionProcess.neoCanAnswerFromLockScreen)
         #expect(extensionProcess.neoLockScreenAnswersEnabled)
@@ -228,12 +232,8 @@ import Testing
         #expect(shown.body == "Vegetarian; avoids flights after 21:00.")
         #expect(shown.categoryIdentifier == "MEMORY.1" && shown.interruptionLevel == .active)
         let memory = NotificationCatalog.categories().first { $0.identifier == "MEMORY" }!
-        #if HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS
         #expect(memory.actions.map(\.identifier) == ["memory.save", "memory.dontsave"])
         #expect(memory.actions.map(\.title) == ["Save", "Don't Save"])
-        #else
-        #expect(memory.actions.isEmpty)
-        #endif
         let hidden = NoticePresentation(notice, gatewayName: "Studio Mac", slot: nil, showDetails: .never)
         #expect(hidden.body == "Wants to remember something on Studio Mac")
 
@@ -263,6 +263,11 @@ import Testing
         notice.command = "ls"
         notice.smartDenied = true
         #expect(!notice.answersInBanner)
+        let flagged = NoticePresentation(notice, gatewayName: "Home Server", slot: 0, showDetails: .always)
+        #expect(flagged.categoryIdentifier == "OPEN.0")
+        let open = try #require(NotificationCatalog.categories(slots: [0: "Home Server"])
+            .first { $0.identifier == flagged.categoryIdentifier })
+        #expect(open.actions.isEmpty)
     }
 
     /// A notice opens with the key of the gateway it's from, which it can't then claim to be

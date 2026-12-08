@@ -540,12 +540,11 @@ approval payload from official Hermes Agent. Use the Settings switches to show o
 the demo's answer buttons.
 `-HERMES_OPEN settings` opens Settings.
 
-With official Hermes Agent, approval and clarification notifications open their chat and
-offer no answer buttons, including on the Lock Screen. The answer actions below require an
-experimental HermesPush build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS` defined and
-gateway support for the exact-ID answer contract. That flag is off by default; legacy alerts
-remain on.
-The Neo Settings switch does not enable these upstream plugin notification actions.
+Neo builds HermesPush with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS` so eligible
+`hermes-app-push` notifications offer their native actions. Answers still require gateway
+support for the exact-ID answer contract. The Neo Settings switch applies only to Box
+requests; it does not control these plugin actions or change which Box approvals can be
+answered from the Lock Screen.
 
 - **Allow Once / Deny** (`UNNotificationAction` with `.authenticationRequired`; Deny also
   `.destructive`). The app wakes in the background, uses the gateway's live backend socket or opens

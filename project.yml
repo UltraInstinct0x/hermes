@@ -16,6 +16,7 @@ settings:
     # Hermes Neo (UltraInstinct0x fork): one identity for Debug and Release, so a build from Xcode and
     # one from the command line are the same app on the phone. Only the push environment differs.
     Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS"
       HERMES_APS_ENVIRONMENT: development
       HERMES_APP_BUNDLE_ID: dev.supersaiyan.hermesneo
       HERMES_APP_GROUP: group.dev.supersaiyan.hermesneo
@@ -37,6 +38,7 @@ settings:
     DEVELOPMENT_TEAM: GM3SRSD642
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor

@@ -29,7 +29,10 @@ let package = Package(
         .target(
             name: "HermesPush",
             resources: [.process("Resources")],
-            swiftSettings: [.enableUpcomingFeature("ExistentialAny")]
+            swiftSettings: [
+                .enableUpcomingFeature("ExistentialAny"),
+                .define("HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS"),
+            ]
         ),
         .target(
             name: "HermesMarkdown",
