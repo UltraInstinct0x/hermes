@@ -82,12 +82,17 @@ public enum CodexLiveEvents {
         }
     }
 
+    /// The most of a result the voice gets, as the plugin's own client sends it.
+    public static let resultLimit = 3500
+
     /// What Talk sends, as the Codex lane takes it; nil for what it has no event for (progress, mute, close).
-    /// A result goes back on the delegation it answers, as the voice's context.
+    /// A result goes back on the delegation it answers, as the voice's context, whole (`RealtimeLane.wantsWholeResult`)
+    /// and at most `resultLimit` characters.
     public static func outgoing(_ event: JSONValue) -> JSONValue? {
         guard event["type"]?.stringValue == "session.commentary.append",
               let id = event["delegation_id"]?.stringValue,
-              let text = event["content"]?.stringValue, !text.isEmpty else { return nil }
+              let whole = event["content"]?.stringValue, !whole.isEmpty else { return nil }
+        let text = String(whole.prefix(resultLimit))
         return .object([
             "type": .string("delegation.context.append"), "delegation_item_id": .string(id),
             "content": .array([.object(["type": .string("input_text"), "text": .string(text)])]),

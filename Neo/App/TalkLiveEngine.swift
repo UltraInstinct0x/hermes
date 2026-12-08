@@ -16,6 +16,10 @@ protocol TalkLiveEngine: AnyObject {
     var inputLevel: Float { get }
     var outputLevel: Float { get }
     var isLoudRoom: Bool { get }
+    /// The voice reads a request's result once, whole, when Hermes is done (`DelegatedSpeech`).
+    var wantsWholeResult: Bool { get }
+    /// The voice's caption stays up between its sentences; off at its deadline by itself (`docs/neo-codex-live.md` §5).
+    var holdsLastWords: Bool { get }
     /// The person asked for something: the request's id, what they said last, the recent spoken exchange and, when
     /// the voice words it itself, the task.
     var onDelegation: ((String, String, String, String?) -> Void)? { get set }
@@ -29,8 +33,8 @@ protocol TalkLiveEngine: AnyObject {
     func close()
     /// Quiet progress for a request.
     func think(_ delegation: String?, _ text: String)
-    /// A request's result for the voice to tell.
-    func speak(_ delegation: String, _ text: String)
+    /// A request's result for the voice to tell; `final` marks its last piece.
+    func speak(_ delegation: String, _ text: String, final: Bool)
     func setMuted(_ muted: Bool)
     func engineRestarted()
 }
@@ -38,6 +42,7 @@ protocol TalkLiveEngine: AnyObject {
 extension RealtimeTalk: TalkLiveEngine {
     var title: String { String(localized: "Realtime") }
     var isConnecting: Bool { state == .connecting }
+    var wantsWholeResult: Bool { lane?.wantsWholeResult == true }
     var firstUseNote: (key: String, text: String) {
         (TalkPreferences.Key.realtimeExplained, String(localized: "Realtime: your voice goes to OpenAI through your gateway's key."))
     }

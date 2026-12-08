@@ -48,11 +48,22 @@ public struct PairingService: Sendable {
     /// kept where a redeemed one is (the Keychain, then the Bearer of every request). An answer without one is a
     /// failure: the box must hand this phone its own credential.
     public func pairWithGateway(baseURL: URL, credentialHeaders: [String: String]) async throws -> PairedBox {
+        try keep(try await requestGatewayPairing(baseURL: baseURL, credentialHeaders: credentialHeaders), baseURL: baseURL)
+    }
+
+    /// A device token for this phone on a gateway login, not kept yet: a pairing being replaced keeps working until
+    /// `keep` stores the new one.
+    public func requestGatewayPairing(baseURL: URL, credentialHeaders: [String: String]) async throws -> String {
         let client = BFFClient(baseURL: baseURL, transport: transport)
         let result = try await client.pairWithGateway(credentialHeaders: credentialHeaders, deviceLabel: deviceLabel)
         guard let token = result.deviceToken else {
             throw BFFError.undecodable(detail: "/bff/pair/gateway answered without a deviceToken")
         }
+        return token
+    }
+
+    /// Stores a device token from `requestGatewayPairing` as this phone's pairing with the box.
+    public func keep(_ token: String, baseURL: URL) throws -> PairedBox {
         try secrets.write(baseURL.absoluteString, account: SecretAccount.boxBaseURL)
         try secrets.write(token, account: SecretAccount.deviceToken)
         return PairedBox(baseURL: baseURL, hasDeviceToken: true)

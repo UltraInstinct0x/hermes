@@ -39,12 +39,51 @@ stale requests settle without sending. Earlier entries are receipts, not expanda
 Earlier groups settlements into Today, Yesterday, and Earlier and can load older box entries.
 The hub keeps Earlier visible next to an "All caught up" message when all sources were checked
 and nothing is pending. A gateway without Bot Mode offers a setup link instead. If a source
-couldn't be checked, the hub offers to check again.
+couldn't be checked, the hub's note names it and why, using the names Setup uses: a source
+that is offline, needs a sign-in or failed, or a source whose chats couldn't all be opened to
+look for requests ("box · writer: 2 chats couldn't be checked"). One unreadable chat keeps its
+source unchecked, so the note stays until that chat opens again or leaves the list. Check Again
+reads every source again and reads "Checking…" until that read is published.
 The box doesn't report outcomes or answerers. "Answer
 sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
 Per-profile connection diagnostics stay out of this feed; setup details live in Settings.
 Without the box, available chat snapshots show open requests and the hub keeps settlements
 seen by this app run, but older gateway history isn't available.
+
+## Board questions
+
+A Bot that needs a decision and can wait for it blocks its Board card instead of holding a chat
+open (S35 Phase 1). Those cards are Needs You's durable requests: they stay until someone
+answers, survive gateway restarts and have no timeout. Needs You reads them from the cards
+themselves on every connected gateway, on every board, each time it reads the request ledger;
+there is no second inbox and nothing about them is kept on the device.
+
+- **Which cards.** A card in Blocked whose block waits on a person (`needs_input`, `capability`
+  or an untyped block). A `transient` block clears on its own and a run that gave up shows on the
+  Board only. A card blocked twice for the same reason moves to Triage
+  (`block_loop_detected`) and leaves Needs You; answer it on the Board.
+- **What it shows.** The card's title, its question (the latest `blocked` event's reason, else
+  its latest summary, as the Board shows it), the Bot it's assigned to, the board and gateway,
+  and when it was asked. Cards count in "Waiting for you" next to approvals and questions, newest
+  first, and keep "All caught up" away while any waits.
+- **Answering.** Expand the card, type an answer and choose **Reply and Continue**, the Board's
+  words for the same action. Neo reads the card again first and sends only while it still waits
+  on the same block; otherwise the card leaves with "No longer waiting". The answer is added as
+  a comment (`POST /tasks/{id}/comments`, author `dashboard`), then the card moves to Ready
+  (`PATCH {status: "ready"}`), which unblocks it: the gateway puts it back in Ready, Review or
+  To Do, wherever it left off, and the dispatcher picks it up. If the move fails after the
+  comment went through, trying again doesn't post the comment twice. A refusal shows the
+  gateway's reason in the Board's words.
+- **After answering.** The card moves to Earlier with your answer and where the card went.
+  Those receipts last for this app run; the answer itself stays on the card as its comment.
+- **Each block is its own question.** A card that blocks again, or is moved to Blocked on the
+  Board, asks a new question: it comes back with an empty answer field, and the earlier answer
+  keeps its own receipt.
+- **Fixed choices.** Cards carry no machine-readable options yet (the S35 card contract has
+  `type` and `subject_ref` only), so every answer is typed.
+- **Can't read a Board.** A gateway without the Board (no kanban plugin, or it's turned off) has
+  nothing to check. A Board that answers with an error is named in a note with Check Again,
+  separately from request sources.
 
 ## Request Sources in Setup
 
@@ -54,7 +93,8 @@ Request source. Source Details shows the gateway and profile IDs, status, fallba
 steps, and Check Again. Source statuses count in the Setup summary.
 
 A working box ledger is Ready. Without the box read view, available chat snapshots still show
-open requests, but not their history. Not authorized means the profile needs a sign-in with
+open requests, but not their history. A source whose chats couldn't all be checked is Can't
+check, with how many, even when the box read its ledger, so Setup and the hub's note agree. Not authorized means the profile needs a sign-in with
 access; an offline or failed source is Can't check. Check Again refreshes these states without
 opening or answering a request.
 
@@ -158,3 +198,6 @@ future notification-answer contract. Use
 `POST /api/mock/ledger-source {profile_id, state}` to set a source to `live`, `unsupported`,
 `not_authorized`, `offline` or `error`, or send `{federation: false}` to simulate an older box.
 `POST /api/mock/answer-elsewhere` can take a `ledger_id` to settle one specific request.
+`POST /api/mock/ledger-source {profile_id, unreadable_chats: N}` makes the first N of that
+profile's chats (by stored ID) fail `session.resume` the way unreadable session storage does
+(code 5000), so the hub's coverage note names them; send `0` to clear it.

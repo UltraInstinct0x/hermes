@@ -49,6 +49,12 @@ final class GrokLiveTalk: TalkLiveEngine {
     var outputLevel: Float { audio?.outputLevel ?? 0 }
     var isLoudRoom: Bool { false }
     var title: String { String(localized: "Grok Live") }
+    /// A result is said once, whole: Hermes clears narration it streamed before a tool, so pieces taken early can be
+    /// words the answer no longer has (`DelegatedSpeech`).
+    let wantsWholeResult = true
+    /// The voice's words came under `captionHold` ago: its caption stays up between sentences, then clears by itself.
+    private(set) var holdsLastWords = false
+    @ObservationIgnored private var holdExpiry: Task<Void, Never>?
     var isConnecting: Bool { state == .connecting }
     var firstUseNote: (key: String, text: String) {
         ("talk.grokLiveExplained", String(localized: "Grok Live: your voice goes to xAI through your box's sign-in."))
@@ -146,8 +152,8 @@ final class GrokLiveTalk: TalkLiveEngine {
         send(GrokLiveProtocol.userText("Hermes progress, nothing to say yet: \(text)"))
     }
 
-    /// A result to tell. Pieces that come together (a reply as it streams) are asked about once.
-    func speak(_ delegation: String, _ text: String) {
+    /// A result to tell, whole (`wantsWholeResult`), asked about once.
+    func speak(_ delegation: String, _ text: String, final: Bool = true) {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { return }
         send(GrokLiveProtocol.userText("Hermes: \(content)"))
@@ -269,10 +275,12 @@ final class GrokLiveTalk: TalkLiveEngine {
             hadTranscript = true
             saying += text
             heard = ""
+            holdLastWords()
             fragments.append((false, text, .now))
         case .outputTranscriptDone(let text):
             guard !hadTranscript else { return }
             saying = text
+            holdLastWords()
             fragments.append((false, text, .now))
         case .functionCall(let id, let name, let arguments):
             called(id, name: name, arguments: arguments)
@@ -371,7 +379,20 @@ final class GrokLiveTalk: TalkLiveEngine {
         }
     }
 
+    /// Keeps the caption up for `RealtimeTalk.captionHold` from now, rearmed by each of the voice's words.
+    private func holdLastWords() {
+        holdsLastWords = true
+        holdExpiry?.cancel()
+        holdExpiry = Task { [weak self] in
+            try? await Task.sleep(for: RealtimeTalk.captionHold)
+            guard !Task.isCancelled else { return }
+            self?.holdsLastWords = false
+        }
+    }
+
     private func finish(_ reason: String, notify: Bool) {
+        holdExpiry?.cancel()
+        holdsLastWords = false
         guard socket != nil || audio != nil || state == .connecting else { return }
         let wasLive = state == .live
         tasks.forEach { $0.cancel() }

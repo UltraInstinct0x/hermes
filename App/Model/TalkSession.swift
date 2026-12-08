@@ -208,7 +208,14 @@ final class TalkSession: Identifiable, TalkDisplay {
             if isMuted, let at = voice.mutedSpeechAt, Date.now.timeIntervalSince(at) < 3 {
                 return (String(localized: "You're muted"), "")
             }
-            if let realtime { return realtime.heard.isEmpty ? nil : (realtime.heard, "") }
+            if let realtime {
+                // Hermes Neo: between two of the voice's sentences its caption stays up (`RealtimeCaption`).
+                if realtime.heard.isEmpty, realtime.holdsLastWords {
+                    let said = RealtimeCaption.current(realtime.saying)
+                    return said.isEmpty ? nil : (said, "")
+                }
+                return realtime.heard.isEmpty ? nil : (realtime.heard, "")
+            }
             let settled = voice.heardFinal.trimmingCharacters(in: .whitespaces)
             let changing = voice.heardVolatile.trimmingCharacters(in: .whitespaces)
             guard SpokenAnswers.hasWords(settled + changing) else { return nil }
@@ -217,7 +224,11 @@ final class TalkSession: Identifiable, TalkDisplay {
             if SpokenAnswers.hasWords(voice.heard) { return (voice.heard, "") }
             return workingLine.map { ("", $0) }
         case .speaking:
-            if let realtime { return realtime.saying.isEmpty ? nil : (String(realtime.saying.suffix(160)), "") }
+            if let realtime {
+                // Hermes Neo: the sentence being said, as Hermes Voice shows it, not the reply so far.
+                let said = RealtimeCaption.current(realtime.saying)
+                return said.isEmpty ? nil : (said, "")
+            }
             guard let player = voice.player, let index = player.current, index < player.queued.count else { return nil }
             let next = index + 1 < player.queued.count ? " " + player.queued[index + 1].text : ""
             return (player.queued[index].text, next)
@@ -618,7 +629,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         if conversation.sendSpoken(task ?? prompt, voice: VoiceTurn(isVoiceTurn: false, context: context)) {
             spokenTurns += 1
         } else {
-            realtime?.speak(id, String(localized: "Sorry, I could not reach Hermes for that request."))
+            realtime?.speak(id, String(localized: "Sorry, I could not reach Hermes for that request."), final: true)
             delegation = nil
         }
         updatePhase()
@@ -651,21 +662,17 @@ final class TalkSession: Identifiable, TalkDisplay {
         }
         let spoken = MarkdownDocument(parsing: turn.answer).spokenScript(detail: TalkPreferences.codeAndTables, descriptions: .app).text
         let finished = turn.state != .streaming && turn.state != .waitingForApproval
-        if !finished {
-            // Whole sentences while it streams; the rest when it settles.
-            if let boundary = spoken.range(of: ". ", options: .backwards)?.upperBound {
-                let cut = spoken.distance(from: spoken.startIndex, to: boundary)
-                if cut > current.sent {
-                    realtime.speak(current.id, String(spoken.dropFirst(current.sent).prefix(cut - current.sent)))
-                    current.sent = cut
-                }
-            }
+        // Whole sentences while it streams and the rest when it settles; a lane that reads results whole gets only
+        // the finished answer (`DelegatedSpeech`).
+        let next = DelegatedSpeech.next(
+            spoken: spoken, sent: current.sent, finished: finished, wholeResult: realtime.wantsWholeResult)
+        if let piece = next.piece { realtime.speak(current.id, piece.text, final: piece.final) }
+        current.sent = next.sent
+        guard finished else {
             delegation = current
             return
         }
-        if spoken.count > current.sent {
-            realtime.speak(current.id, String(spoken.dropFirst(current.sent)))
-        } else if current.sent == 0 {
+        if next.piece == nil, current.sent == 0 {
             realtime.think(current.id, "Hermes finished that request without a spoken result.")
         }
         knownTurns.insert(turn.id)
