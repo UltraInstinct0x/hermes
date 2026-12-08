@@ -219,6 +219,9 @@ struct SidebarView: View {
                 ProjectSidebarSection(workspace: workspace)
             }
         }
+        if botRoster != nil || !isSearching {
+            InboxFilterSummary(workspace: workspace, bots: botRoster != nil)
+        }
         if let botRoster {
             BotRosterSections(roster: botRoster, workspace: workspace)
         } else if isSearching {
@@ -235,6 +238,7 @@ struct SidebarView: View {
             }
             NeedsYouRows(app: app, windowID: router?.windowID)
             sessionSections
+            NeedsYouRows(app: app, windowID: router?.windowID, history: true)
         } else {
             sessionSections
         }
@@ -249,20 +253,17 @@ struct SidebarView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
             }
-            if botRoster == nil {
-                ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
-            }
+            ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) { compose }
-        } else if botRoster == nil {
+        } else {
             ToolbarItem(placement: .topBarTrailing) { InboxFilterButton(workspace: workspace) }
         }
         #else
         // In a narrow window the filter sits in the top row of the sidebar over the chat; in the
-        // toolbar it would only wait in the » overflow while the sidebar is put away. Bots mode
-        // hides the item rather than removing it, so a switch doesn't build the toolbar again.
+        // toolbar it would only wait in the » overflow while the sidebar is put away.
         ToolbarItem(placement: .automatic) { InboxFilterButton(workspace: workspace) }
-            .hidden(botRoster != nil || windowIsNarrow)
+            .hidden(windowIsNarrow)
         #endif
     }
 
@@ -582,7 +583,11 @@ struct SidebarView: View {
         case .failed:
             EmptyView()
         case .online:
-            if roster.hasLiveList, roster.profiles.isEmpty {
+            if workspace.botInboxFilter != .all {
+                // Filtered empty results live below their heading, but sign-in and connection
+                // recovery above must remain reachable whichever filter is selected.
+                EmptyView()
+            } else if roster.hasLiveList, roster.profiles.isEmpty {
                 SidebarState(
                     symbol: "face.smiling",
                     title: String(localized: "No Bots yet"),
@@ -591,7 +596,7 @@ struct SidebarView: View {
                 ) {
                     roster.isCreatingBot = true
                 }
-            } else if isSearching, !roster.profiles.contains(where: { BotRosterSections.matches($0, query) }) {
+            } else if isSearching, !roster.profiles.contains(where: { $0.matchesInboxQuery(query) }) {
                 SidebarState(symbol: "magnifyingglass", title: String(localized: "No Bots match “\(query)”"))
             }
         }
@@ -649,7 +654,7 @@ private struct SessionRow: View {
     var body: some View {
         let item = SidebarItem.session(session.stableID)
         let isSelected = workspace.selection == item
-        SidebarRow(isSelected: isSelected, height: InboxMetrics.rowHeight) {
+        SidebarRow(isSelected: isSelected, height: InboxMetrics.rowHeight, filter: workspace.inboxFilter) {
             workspace.pick(item)
         } label: {
             ChatInboxRow(session: session, workspace: workspace)

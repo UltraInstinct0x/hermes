@@ -378,12 +378,21 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
 
 ## 5. Lists: filters, menus, swipes, counts
 
-- **Filters** (Chats mode): one filter button (`inboxFilterMenu`; `InboxFilterButton`) with a
+- **Filters** (Chats and Bots): one filter button (`inboxFilterMenu`; `InboxFilterButton`) with a
   menu: a Show section, then Only Unread n, Only Needs You n, Only Running n (one at a time;
   turning the one that's on off shows everything again), then Mark All as Read. On iPhone it
   leads the root's bottom toolbar, on iPad it sits in the sidebar's toolbar, on the Mac in the
   source list's titlebar and as View ▸ Filter. For anything but This App with no Only the button
   fills, and VoiceOver reads both choices ("This App", "Other Platforms, Unread").
+  Bots has the same Only choices, without Show. Each tab keeps its own Only choice. Bots filters
+  include visible Bots and group chats on this gateway, not hidden Bots; counts and Mark All as
+  Read cover that same scope. A waiting approval, question or key belongs to Needs You, not
+  Running; routines belong to Running. Group chats use the same locally known waiting request and
+  working members as their roster rows; closed rooms do not gain a new live activity subscription.
+  Bots search narrows these results further, and keyboard navigation follows their filtered order.
+  In either tab, the active filter has a heading, its scope and Clear filter. Matching rows keep
+  their faces, previews, badges and actions inside the existing rounded surface and hairline;
+  Increase Contrast strengthens the edge. Clearing the filter restores the plain list.
 - **Needs You** shows open requests across connected profiles and gateways, including chats not
   open on this device. It refreshes on connect, when the app returns or the network comes back,
   on request frames and every 30 seconds while visible. The box ledger is read-only. To answer
@@ -391,7 +400,8 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   live snapshot. Allow Once appears only when the whole command is shown. Open the chat for
   flagged approvals or when Hermes can't verify the live card. Requests show the Bot and chat
   when known; a chat already represented by its request doesn't repeat below the ledger.
-  **Earlier** pages older settlements; the box doesn't report outcomes or answerers. "Answer
+  Open requests and waiting chats precede **Earlier**, which pages older settlements; the box
+  doesn't report outcomes or answerers. "Answer
   sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
   A source that can't be checked is shown separately. Without the box, available chat snapshots
   show open requests without history.
@@ -430,8 +440,8 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   the list where it was left. With one list for both modes every switch replaced each row, and
   AppKit compared and measured the whole list again, which held up the window for a quarter of a
   second or more. While Bots shows, the chats list keeps what it showed before the switch, with
-  no search results in it (entering Bots clears the search). Bots mode hides the toolbar's filter
-  button instead of taking it out, so a switch doesn't build the toolbar again. iPhone and iPad
+  no search results in it (entering Bots clears the search). The filter button stays in the
+  toolbar in both modes, so a switch doesn't build it again. iPhone and iPad
   keep one list for every mode.
 - **Empty lists** (`CaughtUpState`): an Only with nothing in it shows "You're all caught up". A
   Show that holds nothing, once every page is in, says so, with or without an Only: "No chats
