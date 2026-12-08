@@ -1,5 +1,3 @@
-import HermesActivityKit
-import HermesBox
 import HermesPush
 import SwiftUI
 import UIKit
@@ -20,8 +18,9 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
 
     func didReceive(_ notification: UNNotification) {
         let content = notification.request.content
-        if BoxRequestNotifications.isBoxNotification(content.userInfo) {
-            showBoxRequest(content)
+        if let box = NeoNotificationDetail(content: content) {
+            show(AnyView(box))
+            extensionContext?.notificationActions = box.actions
             return
         }
         let shared = PushShared.current
@@ -34,33 +33,9 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         let gateway = opened.gateway.name
         show(AnyView(RequestDetail(notice: notice, gateway: gateway, received: notification.date)))
         if notice.kind == .question {
-            extensionContext?.notificationActions = NotificationCatalog.actions(for: .question, choices: notice.actionChoices)
-        }
-    }
-
-    private func showBoxRequest(_ content: UNNotificationContent) {
-        let state = BoxRequestNotifications.contentState(content.userInfo)
-        let presentation = state.map(RequestActivityPresentation.init)
-        let actions = presentation?.actions(lockScreenAnswersEnabled: NotificationCatalog.neoLockScreenAnswersEnabled,
-                                             isStale: false) ?? []
-        let fullCommand = actions.contains(.approve) ? state?.command : nil
-        show(AnyView(VStack(alignment: .leading, spacing: 10) {
-            RequestActivityHeader(title: content.title, countdown: presentation?.countdown ?? .waiting)
-            Text(VisibleText.of(fullCommand ?? state.flatMap { $0.detail.isEmpty ? nil : $0.detail } ?? content.body))
-                .font(fullCommand == nil ? .subheadline : .system(.subheadline, design: .monospaced))
-                .fixedSize(horizontal: false, vertical: true)
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)))
-        extensionContext?.notificationActions = actions.compactMap { action in
-            guard let presentation, let state else { return nil }
-            if action == .openToAnswer {
-                guard RequestReference(state) != nil else { return nil }
-                return UNNotificationAction(identifier: BoxRequestNotifications.typeAction,
-                                            title: presentation.title(for: action), options: [.foreground])
-            }
-            let options: UNNotificationActionOptions = action == .typeAnAnswer ? [.foreground]
-                : action == .deny ? [.authenticationRequired, .destructive] : [.authenticationRequired]
-            return UNNotificationAction(identifier: BoxRequestNotifications.identifier(for: action),
-                                        title: VisibleText.of(presentation.title(for: action)), options: options)
+            extensionContext?.notificationActions = NotificationCatalog.actions(
+                for: .question, choices: notice.actionChoices, answersEnabled: NotificationCatalog.lockScreenAnswersEnabled
+            )
         }
     }
 
@@ -144,7 +119,7 @@ struct RequestDetail: View {
                     .background(Palette.surface, in: .rect(cornerRadius: 14))
             }
             if notice.kind == .question, notice.questions.count > 1 {
-                Text("\(notice.questions.count) questions. Answer the first here, or open Neo for all of them.")
+                Text("\(notice.questions.count) questions. Answer the first here, or open Hermes for all of them.")
                     .font(.footnote)
                     .foregroundStyle(Palette.textSecondary)
             }

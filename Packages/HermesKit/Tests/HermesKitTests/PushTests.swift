@@ -106,21 +106,6 @@ import Testing
         #expect(NotificationCatalog.actions(for: .board).map(\.identifier) == [NotificationCatalog.Action.open])
     }
 
-    @Test func ledgerNoticeMetadataSurvivesDecodingAndEncoding() throws {
-        let data = Data("""
-            {"kind":"question","ledger_id":"opaque","gateway_id":"home","profile_id":"research",
-             "request_id":"legacy","deadline":120,"expires_at":200}
-            """.utf8)
-        let notice = try JSONDecoder().decode(PushNotice.self, from: data)
-        #expect(notice.ledgerID == "opaque")
-        #expect(notice.gatewayID == "home")
-        #expect(notice.profileID == "research")
-        #expect(notice.requestID == "legacy")
-        #expect(notice.deadline == Date(timeIntervalSince1970: 120))
-        #expect(notice.isExpired(now: Date(timeIntervalSince1970: 121)))
-        #expect(try JSONDecoder().decode(PushNotice.self, from: JSONEncoder().encode(notice)) == notice)
-    }
-
     @Test func questionChoicesBecomeActionsOnlyWhenSimple() {
         var notice = PushNotice(kind: .question, id: "q", questions: [.init(question: "Which?", choices: ["A", "B", "C", "D"])])
         #expect(notice.actionChoices == ["A", "B", "C"])
@@ -177,42 +162,15 @@ import Testing
         let ids = Set(categories.map(\.identifier))
         #expect(ids.isSuperset(of: ["APPROVAL", "QUESTION", "REPLY", "MESSAGE", "TASK", "OPEN", "APPROVAL.0", "QUESTION.15"]))
         let approval = categories.first { $0.identifier == "APPROVAL" }!
-        #if HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS
         #expect(approval.actions.map(\.identifier) == ["approval.once", "approval.deny", "approval.more"])
         #expect(approval.actions[0].options.contains(.authenticationRequired))
         #expect(approval.actions[1].options.contains(.destructive))
         #expect(!approval.actions.contains { $0.title.contains("Always") })
-        #else
-        #expect(approval.actions.isEmpty)
-        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
-        #endif
         #if os(iOS)
         #expect(categories.first { $0.identifier == "APPROVAL.0" }?.hiddenPreviewsBodyPlaceholder == "Needs your OK on Home Server")
         #endif
         #expect(NotificationCatalog.Category(identifier: "QUESTION.3") == .question)
         #expect(NotificationCatalog.Action.choiceIndex("question.choice.2") == 2)
-    }
-
-    @Test func neoLockScreenAnswersAreOffByDefaultAndSharedWithoutEnablingPluginActions() {
-        let suite = "neo-lock-screen-answers-\(UUID().uuidString)"
-        let app = PushShared(suiteName: suite)
-        let extensionProcess = PushShared(suiteName: suite)
-        defer { app.defaults.removePersistentDomain(forName: suite) }
-
-        #expect(!extensionProcess.neoLockScreenAnswersEnabled)
-        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
-        app.neoLockScreenAnswersEnabled = true
-        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
-        app.neoRequestsEnabled = true
-        #expect(extensionProcess.neoCanAnswerFromLockScreen)
-        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
-        app.neoRequestsEnabled = false
-        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
-        #expect(extensionProcess.neoLockScreenAnswersEnabled)
-        app.neoRequestsEnabled = true
-        #expect(extensionProcess.neoCanAnswerFromLockScreen)
-        app.neoLockScreenAnswersEnabled = false
-        #expect(!extensionProcess.neoCanAnswerFromLockScreen)
     }
 
     @Test func memorySavesHaveTheirOwnCategory() throws {
@@ -228,12 +186,8 @@ import Testing
         #expect(shown.body == "Vegetarian; avoids flights after 21:00.")
         #expect(shown.categoryIdentifier == "MEMORY.1" && shown.interruptionLevel == .active)
         let memory = NotificationCatalog.categories().first { $0.identifier == "MEMORY" }!
-        #if HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS
         #expect(memory.actions.map(\.identifier) == ["memory.save", "memory.dontsave"])
         #expect(memory.actions.map(\.title) == ["Save", "Don't Save"])
-        #else
-        #expect(memory.actions.isEmpty)
-        #endif
         let hidden = NoticePresentation(notice, gatewayName: "Studio Mac", slot: nil, showDetails: .never)
         #expect(hidden.body == "Wants to remember something on Studio Mac")
 
@@ -327,25 +281,7 @@ import Testing
         #expect(json["live_activity"]?.boolValue == true)
     }
 
-    @Test func configuredAPNsEnvironmentSelectsTheSameHostForAlertsAndVoIP() {
-        let debug = APNsEnvironment(entitlement: "development")
-        #expect(debug.rawValue == "development")
-        #expect(debug.boxValue == "sandbox")
-        let release = APNsEnvironment(entitlement: "production")
-        #expect(release.rawValue == "production")
-        #expect(release.boxValue == "production")
-        #expect(APNsEnvironment(entitlement: nil) == .production)
-        #expect(APNsEnvironment(entitlement: "unknown") == .production)
-    }
-
-    @Test func simulatorUsesSandboxEvenWithAProductionEntitlement() {
-        let simulator = APNsEnvironment(entitlement: "production", isSimulator: true)
-        #expect(simulator.rawValue == "development")
-        #expect(simulator.boxValue == "sandbox")
-    }
-
-    @Test(arguments: ["development", "production"])
-    func appPushClientSpeaksCommandDispatch(entitlement: String) async throws {
+    @Test func appPushClientSpeaksCommandDispatch() async throws {
         let calls = Calls()
         let client = AppPushClient { method, params in
             await calls.add(method, params)
@@ -354,8 +290,7 @@ import Testing
             }
             return .object(["type": .string("plugin"), "output": .string(#"{"ok": true, "gateway": {"id": "inst_x", "name": "mac"}, "relay": "ok", "version": "1.0.0"}"#)])
         }
-        let device = AppPushClient.Device(id: "dev-1", token: "ab12", topic: "co.caffeinatedcode.hermes.dev",
-                                          environment: APNsEnvironment(entitlement: entitlement).rawValue,
+        let device = AppPushClient.Device(id: "dev-1", token: "ab12", topic: "co.caffeinatedcode.hermes.dev", environment: "development",
                                           publicKey: "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=", platform: "ios", name: "iPhone", appVersion: "1.0")
         let registration = try await client.register(device, preferences: PushPreferences())
         #expect(registration == .init(installationID: "inst_x", gatewayName: "mac", relay: "ok", version: "1.0.0"))
@@ -367,7 +302,6 @@ import Testing
         #expect(arg.hasPrefix("register {"))
         let json = try JSONDecoder().decode(JSONValue.self, from: Data(arg.dropFirst("register ".count).utf8))
         #expect(json["device_id"]?.stringValue == "dev-1" && json["preferences"]?["tasks"]?.stringValue == "all")
-        #expect(json["environment"]?.stringValue == entitlement)
 
         let missing = AppPushClient { _, _ in throw GatewayRPCError(code: 4018, message: "not a quick/plugin/bundle/skill command: app-push") }
         await #expect(throws: AppPushClient.Failure.notInstalled) { try await missing.status(deviceID: "dev-1") }

@@ -228,17 +228,7 @@ struct SidebarView: View {
             // What was said, not only titles (`docs/search.md`).
             SearchResultsSection(workspace: workspace)
         } else if showsNeedsYou {
-            if let ledger = app.needsYou.snapshot, ledger.open.isEmpty, ledger.recent.isEmpty,
-               ledger.sources?.allSatisfy({ $0.state == .live }) != false, workspace.inboxSessions.isEmpty {
-                // History shares the list with this message, so both grow and scroll together.
-                CaughtUpState(filter: .needsYou)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(SidebarRowInsets())
-                    .accessibilityIdentifier("needsYou.empty")
-            }
-            NeedsYouRows(app: app, windowID: router?.windowID)
-            sessionSections
-            NeedsYouRows(app: app, windowID: router?.windowID, history: true)
+            NeedsYouSection(app: app, workspace: workspace, windowID: router?.windowID) { sessionSections }
         } else {
             sessionSections
         }
@@ -789,7 +779,11 @@ private struct CompactListChrome: ViewModifier {
         if isCompact {
             content
                 .navigationTitle(workspace.bot.name)
+                #if HERMES_NEO
                 .navigationBarTitleDisplayMode(.inline)
+                #else
+                .navigationBarTitleDisplayMode(.large)
+                #endif
                 // The system draws the subtitle on one line, so at the accessibility sizes it would
                 // stop mid-word: it stays empty there and the list's first row says it in full.
                 .navigationSubtitle(statusPlacement.showsSubtitle ? ConnectionStatus(workspace).line : "")
@@ -798,6 +792,9 @@ private struct CompactListChrome: ViewModifier {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { GatewayToolbarMenu(workspace: workspace) }
                 }
+                #if !HERMES_NEO
+                .toolbarTitleMenu { GatewayMenuContent(workspace: workspace) }
+                #endif
                 .searchable(text: $workspace.searchText, prompt: prompt)
                 .searchFocused(searchFocused)
                 .background {

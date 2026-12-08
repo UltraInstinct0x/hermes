@@ -110,16 +110,6 @@ struct PushSharedTests {
         #expect(shared.gatewayCheck(appID: home, hasToken: false, canNotify: true) == .status)
         #expect(shared.gatewayCheck(appID: home, hasToken: true, canNotify: false) == .status)
     }
-
-    @Test func requestsOnlyAuthorizationDoesNotRegisterTheRelayAfterRelaunch() {
-        let shared = shared()
-        shared.requestsOnlyAuthorization = true
-        let relaunched = PushShared(suiteName: suite)
-        #expect(relaunched.gatewayCheck(appID: home, hasToken: true, canNotify: true) == .status)
-
-        relaunched.requestsOnlyAuthorization = false
-        #expect(relaunched.gatewayCheck(appID: home, hasToken: true, canNotify: true) == .register)
-    }
 }
 
 /// Check Again on a gateway's push row (`docs/notifications.md` §5): an Offline row asks its

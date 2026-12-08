@@ -13,11 +13,6 @@ struct HermesApp: App {
     #if os(macOS)
     @State private var updater = Updater()
     #endif
-    #if os(iOS)
-    /// Hermes Neo: calls from your bots (`App/Calls`). Made at launch, also a background launch by
-    /// a VoIP push, so PushKit and CallKit are ready before the push is delivered.
-    private let neoBox = NeoBox.shared
-    #endif
     #if HERMES_PUSH
     #if os(iOS)
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
@@ -27,11 +22,7 @@ struct HermesApp: App {
     #endif
 
     init() {
-        let model = AppModel()
-        _model = State(initialValue: model)
-        #if os(iOS)
-        neoBox.bindModel(model)
-        #endif
+        _model = State(initialValue: NeoAppFeatures.makeModel())
         #if DEBUG
         // Debug logs (`-HERMES_SCROLL_LOG` and the like) reach a file a line at a time: written to
         // a file, stdout otherwise holds 4 KB, and loses it when the app is stopped.
@@ -182,7 +173,7 @@ struct HermesApp: App {
             TalkMenuBar()
                 .environment(model)
         } label: {
-            Label("Neo Call", systemImage: "waveform")
+            Label("Hermes Call", systemImage: "waveform")
         }
         #endif
     }

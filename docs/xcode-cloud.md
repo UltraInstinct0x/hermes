@@ -26,7 +26,8 @@ and its Watch companion. It does not publish to the App Store or build the Mac a
    **iOS** app record for Hermes Neo (`dev.supersaiyan.hermesneo`). If creating it, choose
    your primary language and a unique SKU. In the app's **TestFlight → Internal Testing**,
    create **Hermes Neo Internal** and add your App Store Connect user as a tester.
-3. On a Mac with Xcode 27, check out `neo` after the PR merges and open `Hermes.xcodeproj`.
+3. On a Mac with Xcode 27, check out `neo` after the PR merges and open `Neo.xcodeproj`.
+   Update any existing Cloud workflow to use this project rather than `Hermes.xcodeproj`.
    Sign in to Xcode with team `GM3SRSD642`, then choose **Report navigator → Cloud → Get Started**.
    Select the Hermes iOS product and its App Store Connect record. When prompted, authorize
    Xcode Cloud on GitHub for `UltraInstinct0x/hermes` only.
@@ -63,7 +64,7 @@ the Watch and try a question or approval. Release builds register with **product
 if alerts that worked in Debug don't arrive, check production delivery for the Neo topic on
 the push provider separately from TestFlight.
 
-The committed Xcode project is the Cloud input. Run `xcodegen generate` locally when changing
-`project.yml` or adding targets or source files, and commit generated project changes with the PR.
+The committed Xcode project is the Cloud input. Run `xcodegen generate --spec neo.yml` locally
+when changing a project spec, target or source file, and commit generated project changes with the PR.
 The project's Swift package lockfile pins the public dependencies; Cloud doesn't need XcodeGen
 or a post-clone script.

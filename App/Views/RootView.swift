@@ -2,7 +2,6 @@ import HermesKit
 import HermesPush
 import SwiftUI
 #if os(iOS)
-import HermesActivityKit
 import UIKit
 import UniformTypeIdentifiers
 #endif
@@ -214,16 +213,7 @@ struct RootView: View {
         }
         .onOpenURL { url in
             #if os(iOS)
-            if let link = ActivityLink(url: url) {
-                let window = router.windowID
-                if router.sheet != nil {
-                    router.afterDismiss = { NeoBox.shared.openRequestLink(link, window: window) }
-                    router.sheet = nil
-                } else {
-                    NeoBox.shared.openRequestLink(link, window: window)
-                }
-                return
-            }
+            if NeoRequestLinks.open(url, router: router) { return }
             #endif
             if !openChatLink(url), !openBoardLink(url) { router.open(url) }
         }

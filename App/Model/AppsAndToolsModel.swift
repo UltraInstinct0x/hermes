@@ -180,15 +180,6 @@ final class AppsAndToolsModel {
         apps.filter(\.needsAttention).count + servers.filter { $0.enabled && $0.status == .failed }.count
     }
 
-    /// The Settings entry leads with the next action, not an inventory of connections.
-    var settingsSummary: String {
-        guard isOnline else { return String(localized: "Not connected") }
-        guard hasLoaded else { return summary }
-        if needsYouCount == 1 { return String(localized: "1 needs attention") }
-        if needsYouCount > 1 { return String(localized: "\(needsYouCount) need attention") }
-        return String(localized: "Manage connections and tools")
-    }
-
     /// "4 apps · 4 MCP servers · 1 needs you".
     var summary: String {
         guard hasLoaded else { return isOnline ? String(localized: "Loading…") : String(localized: "Not connected") }

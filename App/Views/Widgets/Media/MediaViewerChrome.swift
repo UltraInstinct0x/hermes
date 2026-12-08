@@ -280,7 +280,7 @@ private struct MediaSaveShare: View {
         }
         .sensoryFeedback(.success, trigger: saved) { _, now in now }
         // docs/setup.md §4.15: Photos turned off for Hermes says so, with the way to turn it on.
-        .alert("Photos is off for Neo", isPresented: $photosDenied) {
+        .alert("Photos is off for Hermes", isPresented: $photosDenied) {
             if DeviceSetup.shared.photos == .denied {
                 Button("Open Settings") { DeviceSetup.openSettings(.photos) }
             }

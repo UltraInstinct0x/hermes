@@ -102,23 +102,25 @@ public enum NotificationCatalog {
     }
 
     /// Every category: the base set plus one set per named gateway slot (`slot → name`).
-    public static func categories(slots: [Int: String] = [:], questionChoices: [String: [String]] = [:]) -> Set<UNNotificationCategory> {
+    public static func categories(slots: [Int: String] = [:], questionChoices: [String: [String]] = [:],
+                                  answersEnabled: Bool = true) -> Set<UNNotificationCategory> {
         var all = Set<UNNotificationCategory>()
         for category in Category.allCases {
-            all.insert(make(category, identifier: category.rawValue, gateway: nil))
+            all.insert(make(category, identifier: category.rawValue, gateway: nil, answersEnabled: answersEnabled))
             for (slot, name) in slots where slot < slotCount {
-                all.insert(make(category, identifier: category.identifier(slot: slot), gateway: name))
+                all.insert(make(category, identifier: category.identifier(slot: slot), gateway: name, answersEnabled: answersEnabled))
             }
         }
         // Mac: local questions carry their choices as a category of their own.
         for (identifier, choices) in questionChoices {
-            all.insert(make(.question, identifier: identifier, gateway: nil, choices: choices))
+            all.insert(make(.question, identifier: identifier, gateway: nil, choices: choices, answersEnabled: answersEnabled))
         }
         return all
     }
 
-    static func make(_ category: Category, identifier: String, gateway: String?, choices: [String] = []) -> UNNotificationCategory {
-        let actions = actions(for: category, choices: choices)
+    static func make(_ category: Category, identifier: String, gateway: String?, choices: [String] = [],
+                     answersEnabled: Bool = true) -> UNNotificationCategory {
+        let actions = actions(for: category, choices: choices, answersEnabled: answersEnabled)
         #if os(iOS)
         return UNNotificationCategory(
             identifier: identifier, actions: actions, intentIdentifiers: [],
@@ -132,7 +134,6 @@ public enum NotificationCatalog {
     /// The actions for a category. Allow and Deny need Face ID; Always Allow is never one tap from
     /// the Lock Screen (More Options… opens the full card).
     public static func actions(for category: Category, choices: [String] = []) -> [UNNotificationAction] {
-        if !lockScreenAnswersEnabled && [.approval, .memory, .question].contains(category) { return [] }
         switch category {
         case .approval:
             return [
@@ -157,6 +158,11 @@ public enum NotificationCatalog {
         case .open, .password:
             return []
         }
+    }
+
+    public static func actions(for category: Category, choices: [String] = [], answersEnabled: Bool) -> [UNNotificationAction] {
+        if !answersEnabled && [.approval, .memory, .question].contains(category) { return [] }
+        return actions(for: category, choices: choices)
     }
 
     static var openAction: UNNotificationAction {

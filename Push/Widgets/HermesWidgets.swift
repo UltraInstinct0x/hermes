@@ -3,13 +3,14 @@ import HermesPush
 import SwiftUI
 import WidgetKit
 
+#if !HERMES_NEO
 @main
+#endif
 struct HermesWidgets: WidgetBundle {
     var body: some Widget {
         TurnActivityWidget()
         TalkActivityWidget()
         TalkControl()
-        NeoRequestLiveActivity()
     }
 }
 

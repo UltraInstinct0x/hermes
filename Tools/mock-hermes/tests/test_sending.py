@@ -44,7 +44,6 @@ def wait_for(url, server):
 class MockCase(unittest.TestCase):
     """A backend and gateway of its own; `relay` is the push plugin's (`none`: no plugin), `flags` any others."""
     relay = "none"
-    backend_args = ()
     flags = ()
 
     @classmethod
@@ -52,7 +51,7 @@ class MockCase(unittest.TestCase):
         cls.port, cls.gateway = free_port(), free_port()
         cls.server = subprocess.Popen(
             [sys.executable, "-I", BACKEND, "--port", str(cls.port), "--gateway-port", str(cls.gateway), "--token", TOKEN,
-             "--quiet-world", "--push-relay", cls.relay, "--gateway-key", KEY, *cls.flags, *cls.backend_args],
+             "--quiet-world", "--push-relay", cls.relay, "--gateway-key", KEY, *cls.flags],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(f"http://127.0.0.1:{cls.port}/", cls.server)
         wait_for(f"http://127.0.0.1:{cls.gateway}/health", cls.server)

@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "2700"
-   version = "1.3">
+   version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic">
+      buildArchitectures = "Automatic"
+      runPostActionsOnFailure = "NO">
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -15,10 +16,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "5050E181994220AD50AA1BBE"
+               BlueprintIdentifier = "F5B0C266E8BE28C1FF7286BA"
                BuildableName = "HermesWatch.app"
                BlueprintName = "HermesWatch"
-               ReferencedContainer = "container:Hermes.xcodeproj">
+               ReferencedContainer = "container:Neo.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -29,10 +30,10 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "1CEE1AA41870083FEDACCEF2"
+               BlueprintIdentifier = "AD286018B0748E7D12E02FDC"
                BuildableName = "HermesWatchUITests.xctest"
                BlueprintName = "HermesWatchUITests"
-               ReferencedContainer = "container:Hermes.xcodeproj">
+               ReferencedContainer = "container:Neo.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -41,28 +42,32 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES">
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      onlyGenerateCoverageForSpecifiedTargets = "NO">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "5050E181994220AD50AA1BBE"
+            BlueprintIdentifier = "F5B0C266E8BE28C1FF7286BA"
             BuildableName = "HermesWatch.app"
             BlueprintName = "HermesWatch"
-            ReferencedContainer = "container:Hermes.xcodeproj">
+            ReferencedContainer = "container:Neo.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
          <TestableReference
-            skipped = "NO">
+            skipped = "NO"
+            parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "1CEE1AA41870083FEDACCEF2"
+               BlueprintIdentifier = "AD286018B0748E7D12E02FDC"
                BuildableName = "HermesWatchUITests.xctest"
                BlueprintName = "HermesWatchUITests"
-               ReferencedContainer = "container:Hermes.xcodeproj">
+               ReferencedContainer = "container:Neo.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
+      <CommandLineArguments>
+      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -78,9 +83,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "5050E181994220AD50AA1BBE"
+            BlueprintIdentifier = "F5B0C266E8BE28C1FF7286BA"
             BuildableName = "HermesWatch.app"
-            ReferencedContainer = "container:Hermes.xcodeproj">
+            BlueprintName = "HermesWatch"
+            ReferencedContainer = "container:Neo.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -94,9 +100,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "5050E181994220AD50AA1BBE"
+            BlueprintIdentifier = "F5B0C266E8BE28C1FF7286BA"
             BuildableName = "HermesWatch.app"
-            ReferencedContainer = "container:Hermes.xcodeproj">
+            BlueprintName = "HermesWatch"
+            ReferencedContainer = "container:Neo.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

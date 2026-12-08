@@ -339,7 +339,7 @@ struct HermesClientTests {
 
     /// A setting in the way says which, and where to change it.
     @Test func settingsInTheWayAreNamed() {
-        #expect(HermesError.unreachable(host: "mac", reason: .mobileDataOff).errorDescription == "Mobile Data is off for Neo.")
+        #expect(HermesError.unreachable(host: "mac", reason: .mobileDataOff).errorDescription == "Mobile Data is off for Hermes.")
         #expect(HermesError.unreachable(host: "mac", reason: .mobileDataOff).recoverySuggestion?.contains("Settings") == true)
         #expect(HermesError.unreachable(host: "192.168.1.20", reason: .localNetworkDenied).recoverySuggestion?.contains("Local Network") == true)
         #expect(HermesError.unreachable(host: "mac", reason: .wifiOff).isTransient)

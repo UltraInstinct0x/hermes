@@ -766,11 +766,7 @@ final class BotWorkspace: Identifiable {
 
     /// The sidebar's rows in order: the group chats and Bots in Bots mode, else the chats.
     var sidebarOrder: [SidebarItem] {
-        if sidebarMode == .bots, roster != nil {
-            let query = searchText.trimmingCharacters(in: .whitespaces)
-            return inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.map { .group($0.id) }
-                + inboxBots.filter { $0.matchesInboxQuery(query) }.map { .bot($0.name) }
-        }
+        if filtersBots { return filteredBotSidebarOrder }
         return inboxSessions.map { .session($0.stableID) }
     }
 

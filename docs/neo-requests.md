@@ -1,0 +1,154 @@
+# Neo requests
+
+Generate the Neo project with `xcodegen generate --spec neo.yml`, then open
+`Neo.xcodeproj` and choose the Hermes scheme. `project.yml` is the upstream
+base; Neo bundle identifiers, signing settings, and targets belong in `neo.yml`.
+
+## Needs You
+
+Needs You shows open requests across connected profiles and gateways, including chats not
+open on this device. It refreshes on connect, when the app returns or the network comes back,
+on request frames, native approval/question events and session changes, and every 30 seconds
+while visible. Settled notification links still open the owning chat without showing answer controls.
+Live and unsupported ledger sources are scanned through session snapshots, including
+native `prompts`, without opening a chat. Successfully checked sessions replace stale box
+requests; an unreachable session never counts as an empty one. Chat answers immediately
+remove the same request from the feed, and stale box copies cannot bring it back.
+The box ledger is read-only. To answer
+an approval, Hermes attaches to its owning session and verifies the raw request ID in its
+live snapshot. Allow Once appears only when the whole command is shown, including long scripts.
+Canonical native prompts don't require legacy `tool_name` or `smart_denied` fields to be
+reviewed in the app. Flagged commands show the safety warning and **Run Once Anyway**, never
+a plain Approve action; notifications and the Lock Screen retain their stricter restrictions.
+Edits, memory saves, payments and requests Hermes can't verify open their chat instead.
+Requests show the Bot and chat
+when known; a chat already represented by its request doesn't repeat below the ledger.
+Pending cards start collapsed. Tap their summary to reveal **Approve** (once), **Reject**,
+or single-choice question rows matching the chat card, plus **Type an answer** to open the
+owning chat. The full verified command or question stays above its actions; a collapsed card
+never sends an answer. Multi-select and multi-question requests open their chat instead.
+The same cards appear in Bots → Needs You for the selected gateway's visible, search-matching
+profiles, without repeating the represented Bot row. Groups and unrepresented waiting Bots
+keep their existing rows. Responses recheck the exact request and use its owning profile;
+stale requests settle without sending. Earlier entries are receipts, not expandable controls.
+Open requests and waiting chats precede **Earlier**, which pages older settlements; the box
+doesn't report outcomes or answerers. "Answer
+sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
+Per-profile connection diagnostics stay out of this feed; setup details live in Settings.
+Without the box, available chat snapshots
+show open requests without history.
+With no requests or matching chats, the empty message is a self-sizing list row above
+**Earlier**, not an overlay; its full text and history scroll together at every text size.
+
+## Request Sources in Setup
+
+Unavailable sources stay visible; connected sources collapse into one count. A source shows
+the local Bot or gateway name only when the gateway identity matches. Otherwise it is labelled
+Request source. Source Details shows the gateway and profile IDs, status, fallback, setup
+steps, and Check Again. Source statuses count in the Setup summary.
+
+A working box ledger is Ready. Without the box read view, available chat snapshots still show
+open requests, but not their history. Not authorized means the profile needs a sign-in with
+access; an offline or failed source is Can't check. Check Again refreshes these states without
+opening or answering a request.
+
+## Quick actions and Watch
+
+On iPhone, when Neo is paired with the box on a gateway’s host, Needs You and Watch
+Requests try that box’s ledger with the device credential, then the configured gateway’s
+ledger if the box ledger is unavailable. On Watch, native approvals and
+clarifications are listed after checking that they are still pending; answer them in Neo.
+
+- Native approval and clarify cards opened from Needs You or a Lock Screen link are checked
+  against the session's `prompts` snapshot, not `open_requests`. While one is shown and the chat
+  moves on, `session.resume` with `omit_messages` refreshes that snapshot. If the exact prompt and
+  generation are no longer listed, the card leaves with "No longer waiting".
+
+## Notifications and Live Activities
+
+**Hermes Neo (iPhone).** Settings → Requests → **Requests on this phone** opts in to a
+request-only Live Activity from the paired box. This does not turn on general chat alerts,
+the always-on Bot activity, or a separate call activity. Tap the activity or a box request
+alert to open its chat, or Needs You if the chat cannot be identified. Turn on
+**Answer from the Lock Screen (experimental)** below **Requests on this phone** to add
+actions to the Live Activity and the expanded notification. The switch is off by default,
+only applies while **Requests on this phone** is on, and takes effect without relaunching.
+If a previously shown answer button can no longer answer, it opens the request's chat.
+If the box refuses the saved device credential, **Check again** reconnects on the
+current gateway login and registers Neo's push tokens again.
+Approval buttons appear only for a Box-certified plain
+command that fits in full; other approvals always open the chat.
+Clarification offers the single-select choices when they all fit, plus **Type an answer**,
+which opens the same request in its chat. Free-text, multi-select and longer choice lists
+open the app instead.
+
+The activity and expanded Box alert share a Neo mark, request title, and **Waiting** or
+the gateway's countdown. In the activity, **Approve once** is filled, **Deny** is destructive,
+and choices share a row of equal-width buttons, with a compact **Type an answer** link beside
+the question. Choices are available only when the entire question fits in two lines and
+each choice label fits in full.
+If the full layout does not fit, the activity shows a full-width link instead of offering
+answers to a cut-off command or question. The expanded alert uses the iOS action menu.
+
+An answerable native Box payload supplies `requestId` (the gateway's `prompt_id`),
+`sessionId`, and `executionGeneration`. Answerable approvals also supply
+`approvalKind: "command"` and the full, untruncated `command`. The current Box
+cannot certify an ordinary command from official main, so approvals arrive as
+`restricted` without answer identity. The tap looks up the unique matching ledger
+row and opens that request's card, or Needs You if it cannot find the row.
+Neo resumes the exact session on its signed-in
+gateway socket without loading the transcript, checks the live prompt and displayed
+content, then calls `approval.respond` or `clarify.respond` on that same connection.
+Frame clarifications with a session and an exact `srq-` ID need no generation:
+Neo verifies the live question and uses a frame response. If the Box omits
+the session and choice fields, the notification opens the app instead.
+There is no Box answer endpoint. An expired or replaced request is not retried against
+another prompt.
+If the request is no longer waiting or its ledger cannot be reached, an activity button asks
+iOS to bring Neo forward on that request. If iOS does not allow the transition, the activity
+still opens the exact request on a tap, and Neo posts a tappable alert when permitted.
+If the ledger row is gone, Neo uses the link's stored session ID after verifying the bot's
+gateway and profile. On a cold launch Neo identifies the owner with short status reads rather
+than opening live rosters for unselected gateways. The Box lookup socket closes before Neo
+opens the chat. If Neo cannot identify the owner, it opens Needs You instead.
+
+For a local simulator check, launch a Debug build with
+`-NEO_REQUEST_ACTIVITY_DEMO approval` or `-NEO_REQUEST_ACTIVITY_DEMO clarify`, then
+lock the phone. This starts a sample request activity without contacting a box.
+The approval demo uses a synthetic plain command (`approvalKind: "command"`), not an
+approval payload from official Hermes Agent. Use the Settings switches to show or hide
+the demo's answer buttons.
+`-HERMES_OPEN settings` opens Settings.
+
+With official Hermes Agent, approval and clarification notifications open their chat and
+offer no answer buttons, including on the Lock Screen. The answer actions below require an
+experimental HermesPush build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS` defined and
+gateway support for the exact-ID answer contract. That flag is off by default; legacy alerts
+remain on.
+The Neo Settings switch does not enable these upstream plugin notification actions.
+
+### Upstream plugin compatibility
+
+On a box with the loopback adapter, set `relay_url` to the adapter's address; it uses the same
+relay API. There is no change to the default relay or to legacy routing.
+
+Neo derives the APNs environment on the device from the build's `aps-environment` setting,
+and always uses development on the simulator.
+
+- **Question choices** or **Reply…** can answer a single-part, single-choice or typed `clarify`.
+  The app looks up the exact `ledger_id` in the box's read view and calls the experimental
+  `request.answer {id, result: {answers}, profile?}`. Without a ledger id, the notice must name
+  the exact request in the session's `session.resume` snapshot: `clarify.respond {session_id,
+  execution_generation, prompt_id, answer}` for an authority prompt, or `request.answer {id,
+  result: {answers}}` for an older server request. If the exact request cannot be found or the
+  question has several parts or accepts multiple choices, the app opens the chat.
+
+## Local mock
+
+For the request ledger, send `approve` in two different Bot chats to open two independent
+requests. The mock serves the authenticated read-only `/bff/ledger` and
+`/bff/ledger/history` endpoints. Use `--experimental-ledger-rpc` only to exercise the gated
+future notification-answer contract. Use
+`POST /api/mock/ledger-source {profile_id, state}` to set a source to `live`, `unsupported`,
+`not_authorized`, `offline` or `error`, or send `{federation: false}` to simulate an older box.
+`POST /api/mock/answer-elsewhere` can take a `ledger_id` to settle one specific request.

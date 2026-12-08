@@ -1,4 +1,3 @@
-import HermesActivityKit
 import HermesKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -395,37 +394,9 @@ struct ChatScreen: View {
 
     @ViewBuilder
     private var requestDock: some View {
-        if let card = conversation.ledgerApproval {
-            ApprovalCard(approval: card.prompt.approval, asker: askerName) { choice in
-                Task {
-                    let outcome = await app.needsYou.answerNativeRequest(card.reference, selection: .approval(allow: choice == .once),
-                                                                         shown: card.prompt.command ?? "", choiceOnCard: choice)
-                    guard conversation.ledgerApproval?.reference == card.reference else { return }
-                    if let outcome {
-                        conversation.finishLedgerRequest(card.reference, outcome: outcome)
-                    } else {
-                        conversation.banner = .invalidResponse(String(localized: "Couldn't answer. Check again."))
-                    }
-                }
-            }
-            .id(card.reference)
-            .modifier(DockSlot(id: "approval", glass: bottomGlass))
-        } else if let card = conversation.ledgerClarification {
-            let request = HermesRequest(id: card.reference.requestId, method: "clarify", kind: .clarify([card.question]))
-            ClarifyCard(request: request, questions: [card.question], conversation: conversation) { answer in
-                Task {
-                    let outcome = await app.needsYou.answerNativeRequest(card.reference, selection: .clarification(answer),
-                                                                        shown: card.question.question, acceptsTypedAnswer: true)
-                    guard conversation.ledgerClarification?.reference == card.reference else { return }
-                    if let outcome {
-                        conversation.finishLedgerRequest(card.reference, outcome: outcome)
-                    } else {
-                        conversation.banner = .invalidResponse(String(localized: "Couldn't answer. Check again."))
-                    }
-                }
-            }
-            .id(card.reference)
-            .modifier(DockSlot(id: "approval", glass: bottomGlass))
+        if conversation.hasLedgerCards {
+            LedgerRequestDock(conversation: conversation, app: app, askerName: askerName)
+                .modifier(DockSlot(id: "approval", glass: bottomGlass))
         } else if docksRequest {
             NeedsYouDock(conversation: conversation) { composerFocused = false }
                 .modifier(DockSlot(id: "dock", glass: bottomGlass))
@@ -612,7 +583,7 @@ struct ChatScreen: View {
     private var bottomBar: some View {
         VStack(spacing: 10) {
             if conversation.pendingApproval != nil || !conversation.requests.isEmpty
-                || conversation.ledgerClarification != nil || conversation.ledgerApproval != nil {
+                || conversation.hasLedgerCards {
                 fittedRequestDock
                     .transition(reduceMotion ? .opacity : .risesFromComposer)
             }

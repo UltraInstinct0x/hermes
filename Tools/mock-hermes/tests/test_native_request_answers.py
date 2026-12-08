@@ -2,7 +2,7 @@ from test_sending import MockCase, Socket, TOKEN
 
 
 class NativeRequestAnswers(MockCase):
-    backend_args = ("--session-authority", "--hermes-version", "0.23.4")
+    flags = ("--session-authority", "--hermes-version", "0.23.4")
 
     def open_chat(self, **create):
         chat, runtime, session = super().open_chat(**create)

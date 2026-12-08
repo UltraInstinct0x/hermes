@@ -201,13 +201,13 @@ code field. The Mac reads the pasteboard when asked.
   ([inspector.md](inspector.md)). Leading is the system's: the back button of a pushed chat on
   iPhone, the sidebar button on iPad and the Mac. The app draws no button of its own there,
   except the gateway menu on iPhone's chat list.
-- iPhone's chat list keeps the gateway name as an inline title and leads its top bar with the
-  gateway menu (`server.rack`), which shows at rest and keeps its size at the largest text sizes;
-  its items are the iPad and Mac header's. The title does not duplicate that menu. VoiceOver
+- iPhone's chat list leads its top bar with the gateway menu (`server.rack`), which shows at rest
+  and keeps its size at the largest text sizes; its items are the iPad and Mac header's. A large
+  title opens no menu until it collapses, so the title menu is only the second way in. VoiceOver
   reads it as "Gateway, <name>" with the hint "Switches gateways, or adds or pairs one." Its touch
   target is the system toolbar's, the same as the Settings gear's, not a frame of its own.
 - iPhone's chat list says how the connection is doing (`ConnectionStatus.line`, "Connected ·
-  Hermes 0.9.2") in the subtitle under the inline title. The system draws that subtitle on one
+  Hermes 0.9.2") in the subtitle under the large title. The system draws that subtitle on one
   line, so at the accessibility text sizes (AX1 to AX5) it stopped mid-word. From AX1 up the
   subtitle stays empty and the status is the list's first row instead (`navStatusRow`, frames in
   `screens/iphone/navigation-ax5.elyx` and `navigation-ax3.elyx`): `ConnectionStatusLabel`, the
@@ -294,9 +294,9 @@ column says where each item lives in the code now.
 | Model picker (a Bot Chat shows its title) | Centered in the pushed chat's toolbar | Centered in the detail toolbar | Centered in the toolbar | `chatToolbarPushed`, `botToolbarPushed` | `ChatScreen.sessionToolbar`, `BotChatViews` |
 | Routines, … menu (Bot Chat) | Trailing in the pushed Bot Chat's toolbar | Trailing in the detail toolbar | Trailing in the toolbar; Routines ⌥⌘R | `botToolbarPushed` | `BotChatViews` |
 | Inspector | Not on iPhone | Detail toolbar, before New Chat | Toolbar, before New Chat; Chat menu | `ipadNavSplit` actions, `macNavWindow` actions | `ChatScreen.inspectorToolbarItem` |
-| Chats / Bots switch and counts | The switch as the root's first row, below the compact toolbar | Top of the sidebar | Top of the source list; ⌘1, ⌘2, View menu | `navChats`, `navBots`, `Toggles.modeSwitch` | `SidebarModeSwitcher` (`SidebarView.rowContent`, `SidebarView.header`) |
-| Gateway name, switcher, Add Gateway, Pair a Device, Edit Gateways | The root's inline title names the gateway; one `server.rack` menu leads the top bar | The sidebar header | The source list header; ⌃⌘1-9 | `navChats` header | `GatewayToolbarMenu`, `CompactListChrome` and `GatewayMenuContent` (`SidebarView`); `BotSwitcher` |
-| Connection status | The subtitle under the inline title; from AX1 up the root's first row, above the Chats / Bots switch | The sidebar footer | The source list footer | `navChats`; `navStatusRow`, `navChatsAx` | `CompactListChrome`, `SidebarView.rowContent` (`ConnectionStatusLabel`, `ConnectionStatusPlacement`); `SidebarFooter` |
+| Chats / Bots switch and counts | The switch as the root's first row, under the large title | Top of the sidebar | Top of the source list; ⌘1, ⌘2, View menu | `navChats`, `navBots`, `Toggles.modeSwitch` | `SidebarModeSwitcher` (`SidebarView.rowContent`, `SidebarView.header`) |
+| Gateway name, switcher, Add Gateway, Pair a Device, Edit Gateways | The root's large title names the gateway; a `server.rack` menu leads the root's top bar, and the collapsed title opens the same menu | The sidebar header | The source list header; ⌃⌘1-9 | `navChats` header | `GatewayToolbarMenu`, `CompactListChrome` and `GatewayMenuContent` (`SidebarView`); `BotSwitcher` |
+| Connection status | The subtitle under the large title; from AX1 up the root's first row, above the Chats / Bots switch | The sidebar footer | The source list footer | `navChats`; `navStatusRow`, `navChatsAx` | `CompactListChrome`, `SidebarView.rowContent` (`ConnectionStatusLabel`, `ConnectionStatusPlacement`); `SidebarFooter` |
 | Settings | Gear trailing in the root's top bar | Gear in the sidebar footer | The app menu, ⌘,; the gear in the source list footer | `rootHeader` | `SidebarView.toolbar`; `SidebarFooter` |
 | Default list | This app's recent chats (`api_server`, `desktop`, `hermes_app`, no source) | The same | The same | `navChats`, `macNavWindow` | `BotWorkspace.inboxShow` (This App), `SessionOrigin`; `BotWorkspace.inboxSessions` |
 | Other platforms, scheduled chats | The filter: All Chats, Other Platforms, Scheduled Tasks | The sidebar's filter button | The titlebar filter, View ▸ Filter | `inboxFilterMenu`, `macNavMenuView` submenu | The Show section of `InboxFilterMenuContent`; `CaughtUpState(show:)` for an empty one (`caughtUpThisApp`, `caughtUpOtherPlatforms`, `caughtUpScheduled`) |

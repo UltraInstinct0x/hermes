@@ -7,9 +7,6 @@ struct BotRosterSections: View {
     let roster: BotRoster
     @Bindable var workspace: BotWorkspace
 
-    @Environment(AppModel.self) private var app
-    @Environment(WindowRouter.self) private var router: WindowRouter?
-
     @State private var showsHidden = false
     @State private var actionError: HermesError?
 
@@ -17,42 +14,38 @@ struct BotRosterSections: View {
         workspace.searchText.trimmingCharacters(in: .whitespaces)
     }
 
+    static func matches(_ bot: BotProfile, _ query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return bot.title.localizedCaseInsensitiveContains(query)
+            || bot.handle.localizedCaseInsensitiveContains(query)
+            || (bot.role?.localizedCaseInsensitiveContains(query) ?? false)
+    }
+
     var body: some View {
-        let requests = workspace.botInboxFilter == .needsYou
-            ? app.needsYou.pendingRows(in: workspace, app: app, matching: query) : []
-        let represented = Set(requests.map { $0.profileID ?? $0.profile })
-        let visible = workspace.inboxBots.filter { $0.matchesInboxQuery(query) && !represented.contains($0.name) }
-        let hidden = workspace.botInboxFilter == .all ? roster.hiddenBots.filter { $0.matchesInboxQuery(query) } : []
+        rosterContent.alert("Something went wrong", isPresented: errorBinding, presenting: actionError) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { error in
+            Text(error.errorDescription ?? "")
+        }
+    }
+
+    @ViewBuilder private var rosterContent: some View {
+        #if HERMES_NEO
+        NeoBotRosterContent(roster: roster, workspace: workspace, query: query, showsHidden: showsHidden,
+                            groupRow: groupRow, botRow: botRow, hiddenToggle: hiddenToggle)
+        #else
+        let visible = roster.visibleBots.filter { Self.matches($0, query) }
+        let hidden = roster.hiddenBots.filter { Self.matches($0, query) }
         Group {
-            if workspace.botInboxFilter == .needsYou {
-                NeedsYouRows(app: app, windowID: router?.windowID, pendingRows: requests)
-            }
-            let rooms = workspace.inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+            let rooms = roster.groupRooms.rooms.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
             if !visible.isEmpty || !rooms.isEmpty {
-                if workspace.botInboxFilter == .all {
-                    SidebarSectionTitle(title: String(localized: "Your Bots"))
-                }
+                SidebarSectionTitle(title: String(localized: "Your Bots"))
                 ForEach(rooms) { room in
                     groupRow(room)
                 }
                 ForEach(visible) { bot in
                     botRow(bot)
                 }
-            }
-            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, roster.state.isOnline {
-                Group {
-                    if query.isEmpty {
-                        CaughtUpState(filter: workspace.botInboxFilter, bots: true)
-                    } else {
-                        Text("No Bots match “\(query)”")
-                            .font(.headline)
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 24)
-                    }
-                }
-                .modifier(SidebarRowInsets())
-                .accessibilityIdentifier("bots.filter.empty")
             }
             if !hidden.isEmpty {
                 hiddenToggle(count: hidden.count)
@@ -63,15 +56,7 @@ struct BotRosterSections: View {
                 }
             }
         }
-        .task(id: workspace.botInboxFilter == .needsYou ? app.needsYou.snapshot?.open.map(\.id) : nil) {
-            guard workspace.botInboxFilter == .needsYou else { return }
-            for row in app.needsYou.snapshot?.open ?? [] { await app.needsYou.loadRequestNames(row) }
-        }
-        .alert("Something went wrong", isPresented: errorBinding, presenting: actionError) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { error in
-            Text(error.errorDescription ?? "")
-        }
+        #endif
     }
 
     // MARK: Rows

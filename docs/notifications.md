@@ -69,8 +69,6 @@ Settings in `config.yaml` under `plugins.entries.hermes-app-push.settings`: `rel
 `https://push.hermesapp.dev`), `gateway_name` (default the machine's host name) and the watcher's
 `card_poll_seconds`, `card_idle_poll_seconds` and `tidy_poll_seconds` ([plugins.md](plugins.md) §5.3).
 Its state lives in `<Hermes root>/plugin-data/hermes-app-push`.
-On a box with the loopback adapter, set `relay_url` to the adapter's address; it uses the same
-relay API. There is no change to the default relay or to legacy routing.
 
 ### 1.2 Registration
 
@@ -93,7 +91,7 @@ chat, and an older Hermes gets the command without a session, as before. `/app-w
 
 | Command | Arguments | Answer |
 |---|---|---|
-| `register` | `device_id`, `token` (APNs, hex), `topic` (bundle id), `environment` (`development` on simulators and Debug devices, `production` on Release devices, from the same build setting as `aps-environment` on devices), `public_key` (base64 X25519), `platform` (`ios` / `ipados`), `name`, `app_version`, `preferences` | `ok`, `gateway {id, name}` (the relay installation id and the gateway's name), `relay` (`ok` or the error), `devices` |
+| `register` | `device_id`, `token` (APNs, hex), `topic` (bundle id), `environment` (`development` / `production`, from the provisioning profile), `public_key` (base64 X25519), `platform` (`ios` / `ipados`), `name`, `app_version`, `preferences` | `ok`, `gateway {id, name}` (the relay installation id and the gateway's name), `relay` (`ok` or the error), `devices` |
 | `unregister` | `device_id` | `removed` |
 | `preferences` | `device_id`, `preferences` | the stored preferences |
 | `presence` | `device_id`, `state` (`foreground` with `session_id`, `running`, `away`), `live`, `sync` (with `away`: the chats to keep current, at most 20), `unread` and `muted` (with `away`: `{chats, rooms}`, the chats the app icon badge counts, one session id each, and the muted ones, when it counts unread chats) with `listed` (every chat its list shows, the only ones the plugin may add; 1.4.2), `unmarked` (the listed chats Hermes never marked, which it adds only once a `read` names them; 1.4.7), `badge_others` (what the person's other gateways add to the badge; plugin 1.4.0) and `badge` (what the icon shows as the app leaves; 1.4.5) | `open` (open requests), `read` (the last six hours' reads, as notices list them; 1.4.6) |
@@ -243,7 +241,7 @@ read them, and they reach Apple through our relay."
 | Approval: `pre_approval_request` on the gateway or transport surface, or a card fill's `vault-payment` (plugin 1.4.3; not a coalesced follower) | "Hermes needs your OK" ("Ada needs your OK" for a Bot) · chat title · "Run `<command>` on `<gateway>`?" (one line, clipped at 80) | `APPROVAL`: Allow Once, Deny (destructive), More Options…. `OPEN` (no actions) for a command Hermes's safety check flagged (`smart_denied`), a card fill ("Fill your card on amazon.com?", surface `vault-payment` or a "Fill payment card '…'" command, [web.md](web.md) §4.3), and on the Mac for one the banner can't show whole | Time Sensitive | session | `notificationApproval`, `notificationExpanded`, `notificationActions` |
 | "Save to memory?" (an approval whose description starts with "Save to memory", Ask Before Saving on) | "Hermes wants to remember something" · chat · the entry | `MEMORY`: Save, Don't Save | Active | session | `notificationApproval` with memory copy ([memory.md](memory.md)) |
 | Question: `on_human_input_request` `clarify` | "Hermes has a question" · chat · the first question | `QUESTION`: up to 3 choices (for a single, single-select question), Reply… | Time Sensitive | session | `notificationQuestion`, `notificationExpandedQuestion`, `notificationActionsQuestion`, `notificationReplyField` |
-| Password: `on_human_input_request` for `sudo`, secrets and other value prompts | "Hermes needs a password" · chat · "Open Hermes to enter it." (never the value or sudo context) | `PASSWORD` (`OPEN` on the wire): no actions; opens the chat with its card docked | Time Sensitive | session | `notificationApproval` text variant |
+| Password: `on_human_input_request` for `sudo`, secrets and other value prompts | "Hermes needs a password" · chat · "For `<command>`" for sudo (never the value) | `PASSWORD` (`OPEN` on the wire): no actions; opens the chat with its card docked | Time Sensitive | session | `notificationApproval` text variant |
 | Turn finished: `pre_llm_call` → `on_session_end`, completed with text, when the turn ran at least the Replies threshold (30 s) or this device was watching the chat when it started and has left since | chat title (or the Bot) · the reply's first 4 lines | `REPLY`: Reply… | Active | session | `notification` |
 | Scheduled task delivered (`deliver: apppush`, `failure_deliver: apppush:fail`) | task name · "Failed" when it failed · the result's first lines | `TASK`: Open | Passive (Active if failed) | `task:<job id>` | `notificationTask`, `notificationTaskFailed` |
 | Bot message in a group chat: `on_room_member_activity` `message.delta`, settled after 5 s of quiet | Bot name · room · the message's first lines | `MESSAGE`: Reply… (a communication notification) | Active | `room:<id>` | `notificationBot` |
@@ -486,67 +484,6 @@ Rules:
 
 ## 3. Answering from a notification
 
-**Hermes Neo (iPhone).** Settings → Requests → **Requests on this phone** opts in to a
-request-only Live Activity from the paired box. This does not turn on general chat alerts,
-the always-on Bot activity, or a separate call activity. Tap the activity or a box request
-alert to open its chat, or Needs You if the chat cannot be identified. Turn on
-**Answer from the Lock Screen (experimental)** below **Requests on this phone** to add
-actions to the Live Activity and the expanded notification. The switch is off by default,
-only applies while **Requests on this phone** is on, and takes effect without relaunching.
-If a previously shown answer button can no longer answer, it opens the request's chat.
-If the box refuses the saved device credential, **Check again** reconnects on the
-current gateway login and registers Neo's push tokens again.
-Approval buttons appear only for a Box-certified plain
-command that fits in full; other approvals always open the chat.
-Clarification offers the single-select choices when they all fit, plus **Type an answer**,
-which opens the same request in its chat. Free-text, multi-select and longer choice lists
-open the app instead.
-
-The activity and expanded Box alert share a Neo mark, request title, and **Waiting** or
-the gateway's countdown. In the activity, **Approve once** is filled, **Deny** is destructive,
-and choices share a row of equal-width buttons, with a compact **Type an answer** link beside
-the question. Choices are available only when the entire question fits in two lines and
-each choice label fits in full.
-If the full layout does not fit, the activity shows a full-width link instead of offering
-answers to a cut-off command or question. The expanded alert uses the iOS action menu.
-
-An answerable native Box payload supplies `requestId` (the gateway's `prompt_id`),
-`sessionId`, and `executionGeneration`. Answerable approvals also supply
-`approvalKind: "command"` and the full, untruncated `command`. The current Box
-cannot certify an ordinary command from official main, so approvals arrive as
-`restricted` without answer identity. The tap looks up the unique matching ledger
-row and opens that request's card, or Needs You if it cannot find the row.
-Neo resumes the exact session on its signed-in
-gateway socket without loading the transcript, checks the live prompt and displayed
-content, then calls `approval.respond` or `clarify.respond` on that same connection.
-Frame clarifications with a session and an exact `srq-` ID need no generation:
-Neo verifies the live question and uses a frame response. If the Box omits
-the session and choice fields, the notification opens the app instead.
-There is no Box answer endpoint. An expired or replaced request is not retried against
-another prompt.
-If the request is no longer waiting or its ledger cannot be reached, an activity button asks
-iOS to bring Neo forward on that request. If iOS does not allow the transition, the activity
-still opens the exact request on a tap, and Neo posts a tappable alert when permitted.
-If the ledger row is gone, Neo uses the link's stored session ID after verifying the bot's
-gateway and profile. On a cold launch Neo identifies the owner with short status reads rather
-than opening live rosters for unselected gateways. The Box lookup socket closes before Neo
-opens the chat. If Neo cannot identify the owner, it opens Needs You instead.
-
-For a local simulator check, launch a Debug build with
-`-NEO_REQUEST_ACTIVITY_DEMO approval` or `-NEO_REQUEST_ACTIVITY_DEMO clarify`, then
-lock the phone. This starts a sample request activity without contacting a box.
-The approval demo uses a synthetic plain command (`approvalKind: "command"`), not an
-approval payload from official Hermes Agent. Use the Settings switches to show or hide
-the demo's answer buttons.
-`-HERMES_OPEN settings` opens Settings.
-
-With official Hermes Agent, approval and clarification notifications open their chat and
-offer no answer buttons, including on the Lock Screen. The answer actions below require an
-experimental HermesPush build with `HERMES_EXPERIMENTAL_LOCK_SCREEN_ANSWERS` defined and
-gateway support for the exact-ID answer contract. That flag is off by default; legacy alerts
-remain on.
-The Neo Settings switch does not enable these upstream plugin notification actions.
-
 - **Allow Once / Deny** (`UNNotificationAction` with `.authenticationRequired`; Deny also
   `.destructive`). The app wakes in the background, uses the gateway's live backend socket or opens
   a fresh one with the saved sign-in (`PushResponder`), and answers the request the notification
@@ -583,13 +520,15 @@ The Neo Settings switch does not enable these upstream plugin notification actio
 - **Save / Don't Save** answer a "Save to memory?" request like Allow Once and Deny, offered only
   when the body shows the whole entry (240 characters, 80 on the Mac; `PushNotice.savesInBanner`).
   A longer entry opens the chat's card.
-- **Question choices** or **Reply…** can answer a single-part, single-choice or typed `clarify`.
-  The app looks up the exact `ledger_id` in the box's read view and calls the experimental
-  `request.answer {id, result: {answers}, profile?}`. Without a ledger id, the notice must name
-  the exact request in the session's `session.resume` snapshot: `clarify.respond {session_id,
-  execution_generation, prompt_id, answer}` for an authority prompt, or `request.answer {id,
-  result: {answers}}` for an older server request. If the exact request cannot be found or the
-  question has several parts or accepts multiple choices, the app opens the chat.
+- **Question choices** answer `clarify` with that choice; **Reply…**
+  (`UNTextInputNotificationAction`) answers it with the typed text. The app finds the question in
+  the session's `session.resume` snapshot, matched by its first question (the notice's request id
+  is the plugin's, not the question's), else the first one open:
+  - Hermes Agent 0.23: a `clarify` prompt in `prompts`, answered with `clarify.respond
+    {session_id, execution_generation, prompt_id, answer}`, exactly those keys.
+  - An older gateway: a `clarify` request in `open_requests`, answered with `request.answer {id,
+    result: {answers}}`; a question with several parts gets the answer for the first and the rest
+    in the app.
 - Hermes Agent 0.23 refuses an answer with a reason: `already_resolved` (answered elsewhere or
   timed out) is "Already answered"; `stale_generation` (the turn that asked ended or moved on) is
   "Hermes stopped waiting · The turn on Home Server ended before your answer got there."; any other
