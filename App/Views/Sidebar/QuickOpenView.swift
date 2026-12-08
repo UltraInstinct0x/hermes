@@ -376,8 +376,14 @@ struct QuickOpenView: View {
         if let roster = workspace.roster, roster.isConnected {
             rows.append(Row(item: .newBot, title: String(localized: "New Bot"), shortcut: "⇧⌘N"))
         }
+        #if HERMES_NEO
+        // Neo calls the gateway's scheduled jobs Routines (`docs/neo-interface.md`).
+        let tasks = String(localized: "Routines")
+        #else
+        let tasks = String(localized: "Tasks")
+        #endif
         rows += [
-            Row(item: .tasks, title: String(localized: "Tasks"), shortcut: "⇧⌘1"),
+            Row(item: .tasks, title: tasks, shortcut: "⇧⌘1"),
             Row(item: .skills, title: String(localized: "Skills"), shortcut: "⇧⌘2"),
             Row(item: .pairDevice, title: String(localized: "Pair a Device")),
             Row(item: .settings, title: String(localized: "Settings"), shortcut: "⌘,"),

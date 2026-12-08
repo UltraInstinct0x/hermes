@@ -84,17 +84,24 @@ struct TasksSplitView: View {
         #endif
     }
 
+    #if HERMES_NEO
+    // Neo calls the gateway's scheduled jobs Routines (`docs/neo-interface.md`).
+    private var heading: LocalizedStringKey { "Routines" }
+    #else
+    private var heading: LocalizedStringKey { "Tasks" }
+    #endif
+
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 #if os(iOS)
-                Text("Tasks")
+                Text(heading)
                     .font(.largeTitle.weight(.bold))
                     .padding(.horizontal, 4)
                     .padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
                 #else
-                Text("Tasks")
+                Text(heading)
                     .font(.title.weight(.bold))
                     .padding(.horizontal, 4)
                     .padding(.bottom, 4)
