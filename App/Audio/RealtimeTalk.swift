@@ -64,9 +64,10 @@ final class RealtimeTalk: NSObject {
     var isLoudRoom: Bool { false }
     #endif
 
-    /// The person asked for something: the delegation's id, what they said last and the recent
-    /// spoken exchange (`voice_context`).
-    var onDelegation: ((String, String, String) -> Void)?
+    /// The person asked for something: the delegation's id, what they said last, the recent
+    /// spoken exchange (`voice_context`) and, from a lane whose handoff carries it, the task in the
+    /// voice's own words (Hermes Neo).
+    var onDelegation: ((String, String, String, String?) -> Void)?
     /// The session ended or failed (its reason).
     var onEnded: ((String) -> Void)?
 
@@ -360,11 +361,10 @@ final class RealtimeTalk: NSObject {
             #endif
         case "session.delegation.created":
             guard let id = event["delegation"]?["id"]?.stringValue else { return }
-            var (prompt, context) = delegationPrompt()
-            // Hermes Neo: a lane whose handoff carries the task's own words (`CodexLiveEvents`).
-            if let task = event["delegation"]?["prompt"]?.stringValue, !task.isEmpty { prompt = task }
+            let (prompt, context) = delegationPrompt()
+            let task = event["delegation"]?["prompt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             heard = ""
-            onDelegation?(id, prompt, context)
+            onDelegation?(id, prompt, context, task)
         case "error":
             let code = event["error"]?["code"]?.stringValue ?? ""
             // Late appends after our own close are expected.

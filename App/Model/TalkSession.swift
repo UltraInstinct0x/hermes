@@ -547,7 +547,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         if (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime != true {
             realtime.lane = await RealtimeTalk.alternateLane?(backend.client, backend.profile)
         }
-        realtime.onDelegation = { [weak self] id, prompt, context in self?.delegated(id, prompt: prompt, context: context) }
+        realtime.onDelegation = { [weak self] id, prompt, context, task in self?.delegated(id, prompt: prompt, context: context, task: task) }
         realtime.onEnded = { [weak self] reason in self?.realtimeEnded(reason) }
         self.realtime = realtime
         engine = .realtime
@@ -605,14 +605,16 @@ final class TalkSession: Identifiable, TalkDisplay {
 
     /// GPT-Live asked Hermes to act: what the person said becomes a turn (a newer request
     /// supersedes one still running), and its progress and reply go back to the voice.
-    private func delegated(_ id: String, prompt: String, context: String) {
+    /// Hermes Neo: `task` is the voice's own wording of the request (`CodexLiveEvents`); Hermes gets it,
+    /// but only the person's words can hang up.
+    private func delegated(_ id: String, prompt: String, context: String, task: String? = nil) {
         if TalkEars.isStopPhrase(prompt), prompt.split(separator: " ").count <= 2 {
             TalkCenter.shared.end()
             return
         }
         if conversation.isWorking { conversation.stop() }
         delegation = (id, nil, 0, nil)
-        if conversation.sendSpoken(prompt, voice: VoiceTurn(isVoiceTurn: false, context: context)) {
+        if conversation.sendSpoken(task ?? prompt, voice: VoiceTurn(isVoiceTurn: false, context: context)) {
             spokenTurns += 1
         } else {
             realtime?.speak(id, String(localized: "Sorry, I could not reach Hermes for that request."))
