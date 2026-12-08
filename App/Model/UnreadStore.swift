@@ -810,6 +810,7 @@ final class UnreadStore {
     }
 
     private func adopt(_ rows: [HermesSession]) {
+        workspace?.learnCreators(from: rows)
         var marks: [String: ReadMark] = [:]
         for row in rows {
             marks[row.stableID] = row.readMark ?? .untracked

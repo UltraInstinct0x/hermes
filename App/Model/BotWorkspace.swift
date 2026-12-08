@@ -59,6 +59,9 @@ final class BotWorkspace: Identifiable {
     /// Wakes at `BusySignal.clearsAt`, so busy clears with nothing else going on.
     @ObservationIgnored private var busyClearing: Task<Void, Never>?
     @ObservationIgnored private var busyRetry: Task<Void, Never>?
+    /// Which surface started each chat, from the dashboard's rows: the API server's list says `local` for this
+    /// app's own chats (`SessionCreators`, `docs/inbox.md` §5).
+    @ObservationIgnored private var creators = SessionCreators()
     /// Every session the list keeps: the chats and the scheduled runs with output, which only
     /// Show → Scheduled Tasks lists (`ScheduledRuns`, `docs/inbox.md` §5). Empty runs never come in.
     private(set) var allSessions: [HermesSession] = [] {
@@ -1220,7 +1223,7 @@ final class BotWorkspace: Identifiable {
             }
             // Most refreshes bring nothing new: an unchanged list redraws nothing and recounts
             // nothing (the sidebar, the open chat's title and the unread counts all read it).
-            let fresh = localOnly + ScheduledRuns.kept(page.sessions.filter { !$0.isInternalChild })
+            let fresh = localOnly + creators.resolved(ScheduledRuns.kept(page.sessions.filter { !$0.isInternalChild }))
             // A waiting chat Hermes lists now got its message (Hermes stores a chat with its first).
             let stillWaiting = WaitingChat.remaining(waitingChats, gatewayListed: Set(page.sessions.map(\.stableID)))
             if stillWaiting != waitingChats {
@@ -1370,13 +1373,22 @@ final class BotWorkspace: Identifiable {
         }
     }
 
+    /// The dashboard's rows (Bot Mode) say which surface started each chat; a chat this app started moves to This App
+    /// as soon as they do (`docs/inbox.md` §5).
+    func learnCreators(from rows: [HermesSession]) {
+        guard creators.learn(rows) else { return }
+        let resolved = creators.resolved(allSessions)
+        if resolved != allSessions { allSessions = resolved }
+    }
+
     func loadMoreSessions() async {
         guard let client, hasMoreSessions, !isLoadingSessions else { return }
         isLoadingSessions = true
         defer { isLoadingSessions = false }
         if let page = try? await client.sessions(limit: 50, offset: nextSessionOffset) {
             let known = Set(allSessions.map(\.stableID))
-            allSessions += ScheduledRuns.kept(page.sessions.filter { !known.contains($0.stableID) && !$0.isInternalChild })
+            allSessions += creators.resolved(
+                ScheduledRuns.kept(page.sessions.filter { !known.contains($0.stableID) && !$0.isInternalChild }))
             hasMoreSessions = page.hasMore
             nextSessionOffset += 50
         }
