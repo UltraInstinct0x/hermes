@@ -388,7 +388,13 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   ([sessions-and-models.md](sessions-and-models.md) §1; `SessionOrigin`, `InboxShow`):
   - **This App**, the default: chats started here, in Hermes Desktop or another API client (no
     source, `api_server`, `desktop`, `hermes_app`), plus any chat the person pinned, wherever it
-    came from. Each launch starts here.
+    came from. Each launch starts here. Hermes Agent relabels the owner's local chats to `source`
+    `local` (or `gui`) and keeps the surface that started each one in `created_source`; such a chat
+    is sorted by that surface (`HermesSession.creatingSource`): `desktop` or `gui` is this app's,
+    `tui` or `cli` the terminal's, and a bare `local` stays with Other Platforms. The API server's
+    list leaves `created_source` out, so the surface comes from the dashboard's rows, which Bot
+    Mode fetches for read marks (`SessionCreators`, `UnreadStore`); without Bot Mode a `local`
+    chat stays under Other Platforms.
   - **All Chats**: every chat, scheduled runs left out (below).
   - **Other Platforms**: the terminal, messaging platforms, editors and the Board's workers
     (`cli`, `tui`, `telegram`, `discord`, `acp`, `kanban`…).

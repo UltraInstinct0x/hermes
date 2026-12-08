@@ -24,6 +24,7 @@ class Ledger:
         self.federation = True
         self.experimental_rpc = experimental_rpc
         self.settled_at = {}
+        self.unreadable = {}
         backend["METHODS"]["client.capabilities"] = self.capabilities
         if experimental_rpc:
             backend["METHODS"].update({
@@ -233,12 +234,41 @@ class Ledger:
                 self.settled_at = {key: value for key, value in self.settled_at.items() if key in self.rows}
             if "federation" in body:
                 self.federation = bool(body["federation"])
+            if "unreadable_chats" in body:
+                # The first N of a profile's chats fail session.resume, as a gateway does when a
+                # chat's storage can't be read: the Needs You scan can't check them.
+                profile, count = body.get("profile_id"), body["unreadable_chats"]
+                if profile not in self.b["PROFILES"] or not isinstance(count, int) or count < 0:
+                    return 400, {"detail": "Unknown source or count"}
+                self.unreadable[profile] = count
+                self.wrap_resume()
+                return 200, {"ok": True}
             if "profile_id" in body:
                 profile, state = body["profile_id"], body.get("state")
                 if profile not in self.b["PROFILES"] or state not in STATES:
                     return 400, {"detail": "Unknown source or state"}
                 self.states[profile] = state
         return 200, {"ok": True}
+
+    def wrap_resume(self):
+        methods = self.b["METHODS"]
+        if getattr(methods["session.resume"], "unreadable", False):
+            return
+        resume = methods["session.resume"]
+
+        def unreadable_resume(params):
+            profile = (params.get("profile") or "default").strip() or "default"
+            with self.b["LOCK"]:
+                count = self.unreadable.get(profile, 0)
+                stored = sorted(key for key, row in self.b["STORED"].items() if row["profile"] == profile)
+            if params.get("session_id") in stored[:count]:
+                # Shaped like tui_gateway/server.py `_db_unavailable_error` (code 5000 on resume).
+                raise self.problem(5000, "Session storage is unavailable: the chat couldn't be read. Try again.",
+                                   {"code": "storage_unavailable"})
+            return resume(params)
+
+        unreadable_resume.unreadable = True
+        methods["session.resume"] = unreadable_resume
 
     def profile(self, params):
         profile = params.get("profile") or "default"

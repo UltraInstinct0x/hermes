@@ -4260,6 +4260,11 @@ def main():
         audio = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(audio)
         audio.install(globals(), gateway, chats)
+        # Hermes Neo: the box's talk-desktop plugin, GPT-Live on Codex (docs/neo-codex-live.md).
+        spec = importlib.util.spec_from_file_location("mock_codex_live", here / "codex_live.py")
+        codex_live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(codex_live)
+        codex_live.install(globals())
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)

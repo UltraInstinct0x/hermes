@@ -11,10 +11,10 @@ struct NeoRequestSources: View {
 
     private var requestSources: some View {
         Section {
-            ForEach(workspace.ledgerSources.filter { $0.state != .live }) { source in
+            ForEach(workspace.ledgerSources.filter { !isConnected($0) }) { source in
                 requestSourceRow(source)
             }
-            let connected = workspace.ledgerSources.filter { $0.state == .live }
+            let connected = workspace.ledgerSources.filter(isConnected)
             if !connected.isEmpty {
                 DisclosureGroup {
                     ForEach(connected) { requestSourceRow($0) }
@@ -29,6 +29,20 @@ struct NeoRequestSources: View {
         } footer: {
             Text("Where Needs You checks for requests. Expand connected sources for details.")
         }
+    }
+
+    private func isConnected(_ source: LedgerSource) -> Bool {
+        source.state == .live && workspace.app?.needsYou.scanGap(for: source.id) == nil
+    }
+
+    /// How Needs You names a source: the local gateway and Bot when the gateway identity matches,
+    /// else the box's gateway ID and the profile, as Source Details shows them.
+    static func label(for id: LedgerSource.ID, app: AppModel) -> String {
+        guard let local = app.workspaces.values.first(where: { $0.id.uuidString == id.gatewayID }) else {
+            return id.profileID.map { "\(id.gatewayID) · \($0)" } ?? id.gatewayID
+        }
+        let bot = id.profileID.flatMap { local.roster?.bot(named: $0)?.title ?? $0 }
+        return [local.bot.name, bot].compactMap { $0 }.joined(separator: " · ")
     }
 
     fileprivate static func status(for source: LedgerSource, workspace: BotWorkspace) -> SetupStatus {
@@ -47,6 +61,18 @@ struct NeoRequestSources: View {
             status.detail = nil
             status.fallback = String(localized: "Open chats still show their requests.")
         }
+        // The box read the source, but Needs You couldn't open some of its chats to look for
+        // requests. Say so here too, so Setup agrees with the hub's coverage note.
+        if let gap = workspace.app?.needsYou.scanGap(for: source.id) {
+            status.state = .unknown
+            status.fallback = nil
+            switch gap.reason {
+            case .chats(0, _): status.detail = String(localized: "Its chats couldn't be listed. Requests may be missing.")
+            case .chats(1, _): status.detail = String(localized: "1 chat couldn't be checked. Requests may be missing.")
+            case .chats(let failed, _): status.detail = String(localized: "\(failed) chats couldn't be checked. Requests may be missing.")
+            case .source: break
+            }
+        }
         return status
     }
 
@@ -61,7 +87,7 @@ struct NeoRequestSources: View {
                     Text(source.profileID.map { "\(source.gatewayID) · \($0)" } ?? source.gatewayID)
                         .font(.caption).foregroundStyle(Theme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    if source.state != .live { SetupStateLabel(state: status.state) }
+                    if status.state != .ready { SetupStateLabel(state: status.state) }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.forward")

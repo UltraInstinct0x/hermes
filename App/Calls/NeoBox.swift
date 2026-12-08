@@ -6,6 +6,7 @@ import HermesBox
 import HermesKit
 import HermesPush
 import Observation
+import OSLog
 
 /// Hermes Neo: the owner's box (its BFF, `box/bff`) and the calls its Bots make to this phone.
 ///
@@ -111,9 +112,64 @@ final class NeoBox {
         let talk = NeoTalkCall(calls: calls, box: self)
         talk.start()
         self.talk = talk
+        NeoTalkScreen.shared.follow(box: self)
     }
 
     var isPaired: Bool { box != nil }
+
+    /// Where a Talk call's screen is held (`NeoTalkScreen`, `docs/neo-calls.md` §7): the box's call hub, only for the
+    /// gateway the box is known to serve. The box paired on a login it checked against its default gateway (the
+    /// BFF's first), so a Talk backend is that gateway when it signs in with the same login (the fingerprint) at the
+    /// same address. A pairing made before the address was kept proves it by the session token alone; a cookie
+    /// sign-in can't, so `ensurePaired` pairs it once more and the address is kept.
+    func screenTarget(for backend: BackendClient) async -> (gatewayId: String, makeLink: (String) -> (any CallLink)?)? {
+        restoreIfNeeded()
+        let log = Self.screenLogger
+        guard let box, let bff = links.bff else {
+            log.notice("talk screen: no box paired")
+            return nil
+        }
+        guard let host = backend.baseURL.host(), box.baseURL.host() == host else {
+            log.notice("talk screen: the Bot's gateway is on another host than the box")
+            return nil
+        }
+        let headers = await backend.authorizationHeaders()
+        let token = headers["X-Hermes-Session-Token"] != nil
+        guard !headers.isEmpty, Self.fingerprint(host: host, headers: headers) == pairing.gatewayFingerprint() else {
+            log.notice("talk screen: the gateway login differs from the pairing's (token: \(token, privacy: .public), stored: \(self.pairing.gatewayFingerprint() != nil, privacy: .public))")
+            return nil
+        }
+        if let paired = UserDefaults.standard.string(forKey: Self.pairedGatewayKey) {
+            guard paired == Self.origin(backend.baseURL) else {
+                log.notice("talk screen: the gateway's address differs from the pairing's")
+                return nil
+            }
+        } else if !token {
+            log.notice("talk screen: a cookie sign-in paired before the address was kept")
+            return nil
+        }
+        let gateway: BFFGateway?
+        do { gateway = try await bff.gateways().first } catch {
+            let failure = error as NSError
+            log.error("talk screen: the box's gateway list failed (\(failure.domain, privacy: .public) \(failure.code, privacy: .public))")
+            return nil
+        }
+        guard let gateway else {
+            log.notice("talk screen: the box lists no gateway")
+            return nil
+        }
+        let links = links
+        return (gateway.id, { links.makeCallLink(gatewayId: $0) })
+    }
+
+    private static let screenLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "HermesNeo", category: "talk-screen")
+
+    /// The address of the gateway whose login made the pairing (not a secret), for `screenTarget`.
+    private static let pairedGatewayKey = "neo.box.pairedGateway"
+
+    private static func origin(_ url: URL) -> String {
+        "\(url.scheme ?? "")://\(url.host() ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
+    }
 
     /// The line under the switch.
     var statusLine: String {
@@ -161,9 +217,17 @@ final class NeoBox {
             return false
         }
         guard !isPairing else { return false }
-        if let box, box.baseURL == login.bff, pairing.gatewayFingerprint() == login.fingerprint, !push.pairingRefused { return true }
+        // A cookie pairing made before the gateway's address was kept pairs once more: the box checks the login again
+        // and the address is kept, which a Talk call's screen needs (`screenTarget`). A token pairing proves it as is.
+        let knowsGateway = UserDefaults.standard.string(forKey: Self.pairedGatewayKey) != nil || login.headers["X-Hermes-Session-Token"] != nil
+        let sameLogin = box?.baseURL == login.bff && pairing.gatewayFingerprint() == login.fingerprint && !push.pairingRefused
+        if sameLogin, knowsGateway { return true }
         isPairing = true
         defer { isPairing = false }
+        if sameLogin, let box {
+            await keepAddress(of: login, replacing: box)
+            return true
+        }
         if box != nil {
             await push.forget()
             forgetPairing()
@@ -171,6 +235,7 @@ final class NeoBox {
         do {
             let paired = try await pairing.pairWithGateway(baseURL: login.bff, credentialHeaders: login.headers)
             pairing.rememberGatewayFingerprint(login.fingerprint)
+            UserDefaults.standard.set(login.gateway, forKey: Self.pairedGatewayKey)
             pairingFailure = nil
             adopt(paired)
             return true
@@ -180,9 +245,31 @@ final class NeoBox {
         }
     }
 
+    /// A working cookie pairing that only lacks the gateway's address pairs again in place: the saved one keeps
+    /// answering calls and Requests until the new one is in hand, and stays when the box can't be reached.
+    private func keepAddress(of login: (bff: URL, headers: [String: String], fingerprint: String, gateway: String), replacing box: PairedBox) async {
+        let token: String
+        do {
+            token = try await pairing.requestGatewayPairing(baseURL: login.bff, credentialHeaders: login.headers)
+        } catch {
+            let failure = error as NSError
+            Self.screenLogger.notice("talk screen: keeping the saved pairing, the new one failed (\(failure.domain, privacy: .public) \(failure.code, privacy: .public))")
+            return
+        }
+        // The saved device's registrations go before its token is replaced, while it can still sign them out.
+        await push.forget()
+        do {
+            let paired = try pairing.keep(token, baseURL: login.bff)
+            UserDefaults.standard.set(login.gateway, forKey: Self.pairedGatewayKey)
+            adopt(paired)
+        } catch {
+            adopt(box)
+        }
+    }
+
     /// The gateway whose login pairs this phone: the one in use, else the first with Bot Mode and a
     /// login. The box is on the same host, on `boxPort`.
-    private func gatewayLogin() async -> (bff: URL, headers: [String: String], fingerprint: String)? {
+    private func gatewayLogin() async -> (bff: URL, headers: [String: String], fingerprint: String, gateway: String)? {
         guard let app else { return nil }
         let workspaces = [app.currentWorkspace].compactMap { $0 } + app.bots.compactMap { app.workspaces[$0.id] }
         for workspace in workspaces {
@@ -194,7 +281,7 @@ final class NeoBox {
             components.host = host
             components.port = Self.boxPort
             guard let bff = components.url else { continue }
-            return (bff, headers, Self.fingerprint(host: host, headers: headers))
+            return (bff, headers, Self.fingerprint(host: host, headers: headers), Self.origin(client.baseURL))
         }
         return nil
     }
@@ -226,6 +313,7 @@ final class NeoBox {
     /// The box's device token is no good (or the login changed): forget it; the next attempt pairs again.
     private func forgetPairing() {
         try? pairing.forget()
+        UserDefaults.standard.removeObject(forKey: Self.pairedGatewayKey)
         links.bff = nil
         box = nil
         ledgerBackend = nil
