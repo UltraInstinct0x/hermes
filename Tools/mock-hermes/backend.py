@@ -169,6 +169,7 @@ HTTP_ROUTES = {}   # (method, path) -> fn(query, body) -> (status, json): REST a
 PUBLIC_ROUTES = {}  # path -> fn(query) -> (status, content_type, bytes): pages a browser opens without the token
 PATTERN_ROUTES = []  # (method, compiled regex, fn(match, query, body) -> (status, json)): REST with ids in the path (kanban.py)
 WS_ROUTES = {}      # path -> fn(handler, query): other WebSockets (kanban.py's event stream)
+GET_HANDLERS = {}   # path -> fn(handler, query): modules with their own authentication
 RAW_ROUTES = {}     # (method, path) -> fn(query) -> (status, content_type, bytes): authenticated files (inspector.py)
 
 CONFIG = {"token": secrets.token_urlsafe(24), "password": None, "username": "admin", "hermes_version": "0.21.6"}
@@ -677,145 +678,7 @@ def emit(sid, kind, payload):
 
 
 def server_request(sid, method, params, timeout=300, on_open=None):
-    """Asks the person something and waits for the answer. Hermes's session authority (0.23.3 and newer)
-    asks for approvals and clarifications with session events instead (`prompt_request`)."""
-    if method in ("approval", "clarify") and prompt_shape(sid) == "events":
-        return prompt_request(sid, method, params, timeout, on_open=on_open)
-    rid = f"srq-{uuid.uuid4().hex[:12]}"
-    params = {"session_id": sid, **params}
-    entry = {"event": threading.Event(), "result": None, "sid": sid, "declined": set(), "frame": {
-        "jsonrpc": "2.0", "id": rid, "method": method, "params": params}}
-    with LOCK:
-        entry["row"] = LEDGER.opened(rid, sid, method, params, timeout)
-        PENDING[rid] = entry
-        peers = [p for p in RUNTIME[sid]["peers"] if p in CLIENTS and p.answers_requests]
-        entry["asked"] = set(peers)
-    try:
-        if on_open:
-            on_open({**params, **({"request_id": rid} if method == "clarify" else {})})
-        for peer in peers:
-            peer.send(entry["frame"])
-        if not entry["event"].wait(max(0, entry["row"]["expires_at"] - time.time())):
-            cancel_request(rid, "timeout", "expired")
-    except Exception:
-        cancel_request(rid, "mock_error", "cancelled")
-        raise
-    return entry["result"]
-
-
-def cancel_request(rid, reason, state="withdrawn"):
-    with LOCK:
-        entry = PENDING.get(rid)
-        if entry is None:
-            return
-        row = LEDGER.settle(rid, state=state, reason=reason)
-    payload = {"id": rid, "method": row["kind"], "reason": reason}
-    if "ledger_id" in row:
-        payload["ledger_id"] = row["ledger_id"]
-    emit(entry["sid"], "request.cancel", payload)
-
-
-def open_requests(sid):
-    with LOCK:
-        return [{"id": rid, "method": e["frame"]["method"], "params": e["frame"]["params"]}
-                for rid, e in PENDING.items() if e["sid"] == sid and "native" not in e]
-
-
-def native_prompt_snapshot(sid):
-    if not CONFIG.get("session_authority"):
-        return {}
-    with LOCK:
-        return {"prompts": [e["native"] for e in PENDING.values() if e["sid"] == sid and "native" in e]}
-
-
-def native_request(sid, kind, fields, timeout=300, *, publish_ledger=True):
-    prompt_id = uuid.uuid4().hex
-    with LOCK:
-        generation = RUNTIME[sid]["generation"]
-        RUNTIME[sid]["neo_native_prompt"] = True
-        prompt = {"prompt_id": prompt_id, "kind": kind, "execution_generation": generation, **fields}
-        entry = {"sid": sid, "event": threading.Event(), "result": None, "native": prompt}
-        entry["row"] = LEDGER.opened(prompt_id, sid, kind, fields, timeout)
-        if not publish_ledger and (ledger_id := entry["row"].pop("ledger_id", None)):
-            LEDGER.rows.pop(ledger_id)
-        PENDING[prompt_id] = entry
-    emit(sid, kind + ".request", prompt)
-    if not entry["event"].wait(timeout):
-        cancel_request(prompt_id, "timeout", "expired")
-    return entry["result"]
-
-
-APPROVAL_SCRIPT = (
-    "python3 - <<'PY'\nimport json,shutil,os\nfrom pathlib import Path\n"
-    "h=Path.home()/'.hermes';p=h/'profiles/fitness';d=json.loads((h/'honcho.json').read_text())\n"
-    "src=next(iter(d['hosts'].values()));x=dict(src);x['workspace']='hermes_fitness'\n"
-    "print('Honcho host: hermes_fitness / aiPeer fitness')\n"
-    "s=h/'skills';dest=h/'profiles/fitness/skills';restored=[];missing=[]\n"
-    "for name in ['argus-cli-usage','reading-readiness','logging-meals','tracking-metrics']:\n"
-    " hits=[q for q in dest.rglob(name) if q.is_dir()]\n if not hits:\n"
-    "  cand=[q for q in s.rglob(name) if q.is_dir()]\n  q=dest/name\n"
-    "  if q.is_symlink() and not q.exists():q.unlink()\n"
-    "  if cand and not q.exists():shutil.copytree(cand[0],q);restored.append(name)\n"
-    "  else:missing.append(name)\n"
-    "print('restored',restored,'missing',missing)\n"
-    "w=[q for q in dest.rglob('SKILL.md') if 'workspace' in q.read_text()]\nPY\n"
-    "hermes -p fitness config set command_allowlist '[]'"
-)
-
-
-def run_native_request(sid, text):
-    if not CONFIG.get("session_authority"):
-        return None
-    if "native approve script" in text:
-        # This prompt exists only in the canonical session authority, not the older box ledger.
-        result = native_request(sid, "approval", {"command": APPROVAL_SCRIPT, "choices": ["once", "deny"],
-                                                  "description": "script execution via heredoc"},
-                                publish_ledger=False)
-    elif "native approve" in text:
-        result = native_request(sid, "approval", {"command": "git status", "choices": ["once", "deny"]})
-    elif "native clarify" in text:
-        result = native_request(sid, "clarify", {"question": "Which report should I open?",
-                                               "choices": ["Weekly", "Monthly"], "multi_select": False})
-    else:
-        return None
-    return "Answered." if result else "No longer waiting."
-
-
-def answer_native_prompt(params, kind):
-    def refuse(reason):
-        raise RPCError(4001, reason, {"reason": reason})
-
-    field = "choice" if kind == "approval" else "answer"
-    wanted = params.get("profile") or "default"
-    if wanted not in PROFILES:
-        refuse("profile_mismatch")
-    if set(params) - {"profile"} != {"session_id", "execution_generation", "prompt_id", field}:
-        refuse("invalid_params")
-    if not isinstance(params["prompt_id"], str) or not isinstance(params[field], str):
-        refuse("invalid_params")
-    with LOCK:
-        session = params["session_id"]
-        sid = next((key for key, runtime in RUNTIME.items()
-                    if not runtime.get("dead") and runtime["stored"] == session), None)
-        if sid is None or RUNTIME[sid]["profile"] != wanted:
-            refuse("not_found")
-        runtime = RUNTIME[sid]
-        if getattr(CURRENT, "peer", None) not in runtime["peers"]:
-            refuse("permission_denied")
-        generation = params["execution_generation"]
-        if type(generation) is not int or generation != runtime["generation"] or not runtime["running"]:
-            refuse("stale_generation")
-        prompt_id = params["prompt_id"]
-        entry = PENDING.get(prompt_id)
-        if entry is None or entry["sid"] != sid or "native" not in entry:
-            return {"status": "already_resolved", "prompt_id": prompt_id}
-        prompt = entry["native"]
-        if prompt["kind"] != kind or (kind == "approval" and params[field] not in prompt["choices"]):
-            refuse("invalid_params")
-        result = {"choice": params[field]} if kind == "approval" else {"answers": {prompt_id: params[field]}}
-        LEDGER.settle(prompt_id, result=result)
-    emit(sid, kind + ".settled", {"prompt_id": prompt_id, "execution_generation": generation})
-    return {"status": "resolved", "prompt_id": prompt_id}
+    return LEDGER.server_request(sid, method, params, timeout, on_open)
 
 
 # Hermes Agent 0.23.4's session authority asks for approvals and clarifications as session events
@@ -905,7 +768,7 @@ def authority_respond(params, kind):
     generation, the prompt id, then the prompt itself (pending_controls `respond`)."""
     session_id = params.get("session_id")
     if any(r.get("neo_native_prompt") and not r.get("dead") and r["stored"] == session_id for r in RUNTIME.values()):
-        return answer_native_prompt(params, kind)
+        return LEDGER.answer_native_prompt(params, kind)
     field = "choice" if kind == "approval" else "answer"
     wanted = params.get("profile") or "default"
     params = {k: v for k, v in params.items() if k != "profile"}  # _PROFILE_IMPLICIT: our own home
@@ -1680,7 +1543,7 @@ def run_turn(sid, text):
     visible = text.split("\n\n[@mentions resolved", 1)[0]
     mock_warnings(sid, visible)
     model_switches(sid, visible)
-    if (answer := run_native_request(sid, lower)) is not None:
+    if (answer := LEDGER.run_native_request(sid, lower)) is not None:
         stream(sid, answer)
         return finish(sid, stored, answer)
 
@@ -1797,7 +1660,7 @@ def run_turn(sid, text):
                  1.2, "docker system df")
         elif "script" in visible.lower():
             # A long heredoc, like Hermes' real "script execution via heredoc" approvals.
-            command = APPROVAL_SCRIPT
+            command = LEDGER.approval_script
             description, size = "script execution via heredoc", "the script"
         else:
             command, description, size = "rm -rf ~/Library/Caches/com.example.build", "Delete the build cache (1.2 GB)", "1.2 GB"
@@ -2705,14 +2568,14 @@ def method_session_resume(params):
             DROP["settle"] -= 1
             raise RPCError(4009, "session disconnect interrupt settling")
         omit = bool(params.get("omit_messages"))
-        native = native_prompt_snapshot(sid).get("prompts", [])
+        native = LEDGER.native_prompt_snapshot(sid).get("prompts", [])
         return {"session_id": stored if native else sid, "resumed": stored, "message_count": len(session["messages"]),
                 **queue_snapshot(runtime),
                 "messages": [] if omit else session["messages"], "messages_omitted": omit,
                 "info": {"model": PROFILES[profile]["model"], "running": runtime["running"]},
                 **live_turn(runtime), "running": runtime["running"], "session_key": stored,
                 "started_at": session["started_at"], "status": "streaming" if runtime["running"] else "idle",
-                "open_requests": open_requests(sid),
+                "open_requests": LEDGER.open_requests(sid),
                 **({"execution_generation": runtime.get("generation", 0), "prompts": native + open_prompts(sid),
                     "replay_epoch": runtime["epoch"], "last_sequence": runtime["seq"]}
                    if CONFIG.get("session_authority") else {})}
@@ -3070,7 +2933,7 @@ def method_session_interrupt(params):
     for rid in cancelled:
         # Each open request is withdrawn under its own method (`server_requests.cancel`). An approval gets
         # no `approval.cancelled` here: withdrawing the request already took it off Hermes's queue.
-        cancel_request(rid, "interrupted")
+        LEDGER.cancel_request(rid, "interrupted")
     if authority:
         # `asdict(SessionHandle)` (gateway/session_contract.py@v0.23.4:27-33).
         with LOCK:
@@ -3127,7 +2990,7 @@ def method_events_since(params):
         frames = [e for e, _size in runtime["ring"] if e["seq"] > last]
         truncated = last < runtime.get("evicted_through", 0)
         return {"events": frames, "latest_seq": runtime["seq"], "truncated": truncated, "count": len(frames),
-                "epoch": EPOCH, "open_requests": open_requests(sid)}
+                "epoch": EPOCH, "open_requests": LEDGER.open_requests(sid)}
 
 
 def authority_events_since(sid, runtime, params):
@@ -3148,7 +3011,7 @@ def authority_events_since(sid, runtime, params):
               f"-> {len(frames)} events{', snapshot_required' if missing else ''}", flush=True)
         return {"events": frames, "latest_seq": latest, "last_sequence": latest, "epoch": runtime["epoch"],
                 "replay_epoch": runtime["epoch"], "truncated": missing, "snapshot_required": missing,
-                "count": len(frames), "open_requests": open_requests(sid)}
+                "count": len(frames), "open_requests": LEDGER.open_requests(sid)}
 
 
 ATTACH_BYTES_MAX = 25 * 1024 * 1024
@@ -3463,10 +3326,8 @@ class Handler(BaseHTTPRequestHandler):
         wait_out_stall()
         if url.path == "/api/ws":
             return self.websocket(query)
-        if url.path == f"/gw/{LEDGER.gateway_id}/api/ws":
-            if self.headers.get("Authorization") != f"Bearer {CONFIG['token']}":
-                return self.send_json(403, {"error": {"code": "forbidden", "message": "Forbidden"}})
-            return self.websocket(query, device_authorized=True)
+        if url.path in GET_HANDLERS:
+            return GET_HANDLERS[url.path](self, query)
         if url.path in WS_ROUTES:
             return WS_ROUTES[url.path](self, query)
         if url.path == "/api/status":
@@ -3520,11 +3381,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(html)))
             self.end_headers()
             return self.wfile.write(html)
-        if url.path in ("/bff/ledger", "/bff/ledger/history"):
-            token = CONFIG["token"]
-            if self.cookies().get("bff_device") != token and self.headers.get("Authorization") != f"Bearer {token}":
-                return self.send_json(401, {"error": {"code": "unauthorized", "message": "Unauthorized"}})
-        elif not self.authorized():
+        if not self.authorized():
             return self.send_json(401, {"detail": "Unauthorized"})
         if url.path == "/api/files/stream" and "FILE_STREAM" in globals():
             return FILE_STREAM(self, query)  # audio.py: Range requests
@@ -3856,42 +3713,6 @@ class Handler(BaseHTTPRequestHandler):
             print(f"[backend] queue-elsewhere {RUNTIME[running[0]]['stored']} ({profile}): {answer['status']}, "
                   f"{len(RUNTIME[running[0]].get('queue', []))} held", flush=True)
             return self.send_json(200, {"ok": True, **answer})
-        if url.path == "/api/mock/answer-elsewhere":
-            # Mock-only: another device answers the newest open request (of `method`, if given) the way
-            # Hermes settles it: no event to the clients still showing its card (`RequestSync`).
-            with LOCK:
-                wanted = body.get("method")
-                key = body.get("ledger_id")
-                rid = next((r for r, e in reversed(list(PENDING.items()))
-                            if (not wanted or e["row"]["kind"] == wanted)
-                            and (not key or e["row"].get("ledger_id") == key)), None)
-                entry = PENDING.get(rid) if rid else None
-                prompt_id = None if entry or key else next(
-                    (p for p in reversed(list(PROMPTS)) if not PROMPTS[p]["event"].is_set()
-                     and (not wanted or PROMPTS[p]["kind"] == wanted)), None)
-                prompt = PROMPTS.get(prompt_id) if prompt_id else None
-                if prompt is not None:
-                    # An authority prompt: answered as another device would, `<kind>.settled` to every
-                    # client, unless `"settle": false` keeps it quiet so the app's own answer comes second.
-                    first = (prompt["prompt"].get("choices") or [""])[0]
-                    prompt["result"] = body.get("result") or first
-                    if body.get("settle", True):
-                        prompt["event"].set()
-                    else:
-                        PROMPTS.pop(prompt_id, None)
-                        prompt["event"].set()
-            if prompt is not None:
-                return self.send_json(200, {"ok": True, "id": prompt_id, "method": prompt["kind"]})
-            if entry is None:
-                return self.send_json(404, {"detail": "No open request"})
-            method = entry["row"]["kind"]
-            questions = entry.get("frame", {}).get("params", {}).get("questions") or []
-            default = ({"choice": "once", "all": False} if method == "approval" else
-                       {"answers": {q.get("qid", ""): (q.get("choices") or ["Yes"])[0] for q in questions}} if method == "clarify" else
-                       {"value": ""})
-            LEDGER.settle(rid, result=body.get("result") or default, by=body.get("answered_by"),
-                          via="external", notify=False)
-            return self.send_json(200, {"ok": True, "id": rid, "method": method})
         if url.path == "/api/mock/new-generation":
             # Mock-only: the chat with the newest open prompt moves to a new execution generation, as if
             # its turn had ended and another begun elsewhere, so an answer to that prompt is refused

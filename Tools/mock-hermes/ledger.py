@@ -4,7 +4,9 @@ import base64
 import json
 import math
 import re
+import threading
 import time
+import uuid
 
 
 UNKNOWN = {"client_id": "unknown", "label": None, "kind": None}
@@ -27,11 +29,199 @@ class Ledger:
             backend["METHODS"].update({
                 "request.list": self.list_requests, "request.history": self.history, "request.answer": self.answer,
             })
-        backend["HTTP_ROUTES"].update({
-            ("GET", "/bff/ledger"): lambda query, _: self.federated(query, history=False),
-            ("GET", "/bff/ledger/history"): lambda query, _: self.federated(query, history=True),
-            ("POST", "/api/mock/ledger-source"): self.configure,
+        backend["GET_HANDLERS"].update({
+            "/bff/ledger": lambda handler, query: self.bff_read(handler, query, history=False),
+            "/bff/ledger/history": lambda handler, query: self.bff_read(handler, query, history=True),
         })
+        backend["WS_ROUTES"][f"/gw/{self.gateway_id}/api/ws"] = self.bff_socket
+        backend["HTTP_ROUTES"].update({
+            ("POST", "/api/mock/ledger-source"): self.configure,
+            ("POST", "/api/mock/answer-elsewhere"): self.answer_elsewhere,
+        })
+
+    def bff_read(self, handler, query, *, history):
+        token = self.b["CONFIG"]["token"]
+        if handler.cookies().get("bff_device") != token and handler.headers.get("Authorization") != f"Bearer {token}":
+            return handler.send_json(401, {"error": {"code": "unauthorized", "message": "Unauthorized"}})
+        return handler.send_json(*self.federated(query, history=history))
+
+    def bff_socket(self, handler, query):
+        token = self.b["CONFIG"]["token"]
+        if handler.headers.get("Authorization") != f"Bearer {token}":
+            return handler.send_json(403, {"error": {"code": "forbidden", "message": "Forbidden"}})
+        return handler.websocket(query, device_authorized=True)
+
+    approval_script = (
+        "python3 - <<'PY'\nimport json,shutil,os\nfrom pathlib import Path\n"
+        "h=Path.home()/'.hermes';p=h/'profiles/fitness';d=json.loads((h/'honcho.json').read_text())\n"
+        "src=next(iter(d['hosts'].values()));x=dict(src);x['workspace']='hermes_fitness'\n"
+        "print('Honcho host: hermes_fitness / aiPeer fitness')\n"
+        "s=h/'skills';dest=h/'profiles/fitness/skills';restored=[];missing=[]\n"
+        "for name in ['argus-cli-usage','reading-readiness','logging-meals','tracking-metrics']:\n"
+        " hits=[q for q in dest.rglob(name) if q.is_dir()]\n if not hits:\n"
+        "  cand=[q for q in s.rglob(name) if q.is_dir()]\n  q=dest/name\n"
+        "  if q.is_symlink() and not q.exists():q.unlink()\n"
+        "  if cand and not q.exists():shutil.copytree(cand[0],q);restored.append(name)\n"
+        "  else:missing.append(name)\n"
+        "print('restored',restored,'missing',missing)\n"
+        "w=[q for q in dest.rglob('SKILL.md') if 'workspace' in q.read_text()]\nPY\n"
+        "hermes -p fitness config set command_allowlist '[]'"
+    )
+
+    def server_request(self, sid, method, params, timeout=300, on_open=None):
+        """Asks the person something and waits for the answer. Hermes's session authority (0.23.3 and newer)
+        asks for approvals and clarifications with session events instead (`self.b["prompt_request"]`)."""
+        if method in ("approval", "clarify") and self.b["prompt_shape"](sid) == "events":
+            return self.b["prompt_request"](sid, method, params, timeout, on_open=on_open)
+        rid = f"srq-{uuid.uuid4().hex[:12]}"
+        params = {"session_id": sid, **params}
+        entry = {"event": threading.Event(), "result": None, "sid": sid, "declined": set(), "frame": {
+            "jsonrpc": "2.0", "id": rid, "method": method, "params": params}}
+        with self.b["LOCK"]:
+            entry["row"] = self.opened(rid, sid, method, params, timeout)
+            self.b["PENDING"][rid] = entry
+            peers = [p for p in self.b["RUNTIME"][sid]["peers"] if p in self.b["CLIENTS"] and p.answers_requests]
+            entry["asked"] = set(peers)
+        try:
+            if on_open:
+                on_open({**params, **({"request_id": rid} if method == "clarify" else {})})
+            for peer in peers:
+                peer.send(entry["frame"])
+            if not entry["event"].wait(max(0, entry["row"]["expires_at"] - time.time())):
+                self.cancel_request(rid, "timeout", "expired")
+        except Exception:
+            self.cancel_request(rid, "mock_error", "cancelled")
+            raise
+        return entry["result"]
+
+    def cancel_request(self, rid, reason, state="withdrawn"):
+        with self.b["LOCK"]:
+            entry = self.b["PENDING"].get(rid)
+            if entry is None:
+                return
+            row = self.settle(rid, state=state, reason=reason)
+        payload = {"id": rid, "method": row["kind"], "reason": reason}
+        if "ledger_id" in row:
+            payload["ledger_id"] = row["ledger_id"]
+        self.b["emit"](entry["sid"], "request.cancel", payload)
+
+    def open_requests(self, sid):
+        with self.b["LOCK"]:
+            return [{"id": rid, "method": e["frame"]["method"], "params": e["frame"]["params"]}
+                    for rid, e in self.b["PENDING"].items() if e["sid"] == sid and "native" not in e]
+
+    def native_prompt_snapshot(self, sid):
+        if not self.b["CONFIG"].get("session_authority"):
+            return {}
+        with self.b["LOCK"]:
+            return {"prompts": [e["native"] for e in self.b["PENDING"].values() if e["sid"] == sid and "native" in e]}
+
+    def native_request(self, sid, kind, fields, timeout=300, *, publish_ledger=True):
+        prompt_id = uuid.uuid4().hex
+        with self.b["LOCK"]:
+            generation = self.b["RUNTIME"][sid]["generation"]
+            self.b["RUNTIME"][sid]["neo_native_prompt"] = True
+            prompt = {"prompt_id": prompt_id, "kind": kind, "execution_generation": generation, **fields}
+            entry = {"sid": sid, "event": threading.Event(), "result": None, "native": prompt}
+            entry["row"] = self.opened(prompt_id, sid, kind, fields, timeout)
+            if not publish_ledger and (ledger_id := entry["row"].pop("ledger_id", None)):
+                self.rows.pop(ledger_id)
+            self.b["PENDING"][prompt_id] = entry
+        self.b["emit"](sid, kind + ".request", prompt)
+        if not entry["event"].wait(timeout):
+            self.cancel_request(prompt_id, "timeout", "expired")
+        return entry["result"]
+
+    def run_native_request(self, sid, text):
+        if not self.b["CONFIG"].get("session_authority"):
+            return None
+        if "native approve script" in text:
+            # This prompt exists only in the canonical session authority, not the older box ledger.
+            result = self.native_request(sid, "approval", {"command": self.approval_script, "choices": ["once", "deny"],
+                                                      "description": "script execution via heredoc"},
+                                    publish_ledger=False)
+        elif "native approve" in text:
+            result = self.native_request(sid, "approval", {"command": "git status", "choices": ["once", "deny"]})
+        elif "native clarify" in text:
+            result = self.native_request(sid, "clarify", {"question": "Which report should I open?",
+                                                   "choices": ["Weekly", "Monthly"], "multi_select": False})
+        else:
+            return None
+        return "Answered." if result else "No longer waiting."
+
+    def answer_native_prompt(self, params, kind):
+        def refuse(reason):
+            raise self.b["RPCError"](4001, reason, {"reason": reason})
+
+        field = "choice" if kind == "approval" else "answer"
+        wanted = params.get("profile") or "default"
+        if wanted not in self.b["PROFILES"]:
+            refuse("profile_mismatch")
+        if set(params) - {"profile"} != {"session_id", "execution_generation", "prompt_id", field}:
+            refuse("invalid_params")
+        if not isinstance(params["prompt_id"], str) or not isinstance(params[field], str):
+            refuse("invalid_params")
+        with self.b["LOCK"]:
+            session = params["session_id"]
+            sid = next((key for key, runtime in self.b["RUNTIME"].items()
+                        if not runtime.get("dead") and runtime["stored"] == session), None)
+            if sid is None or self.b["RUNTIME"][sid]["profile"] != wanted:
+                refuse("not_found")
+            runtime = self.b["RUNTIME"][sid]
+            if getattr(self.b["CURRENT"], "peer", None) not in runtime["peers"]:
+                refuse("permission_denied")
+            generation = params["execution_generation"]
+            if type(generation) is not int or generation != runtime["generation"] or not runtime["running"]:
+                refuse("stale_generation")
+            prompt_id = params["prompt_id"]
+            entry = self.b["PENDING"].get(prompt_id)
+            if entry is None or entry["sid"] != sid or "native" not in entry:
+                return {"status": "already_resolved", "prompt_id": prompt_id}
+            prompt = entry["native"]
+            if prompt["kind"] != kind or (kind == "approval" and params[field] not in prompt["choices"]):
+                refuse("invalid_params")
+            result = {"choice": params[field]} if kind == "approval" else {"answers": {prompt_id: params[field]}}
+            self.settle(prompt_id, result=result)
+        self.b["emit"](sid, kind + ".settled", {"prompt_id": prompt_id, "execution_generation": generation})
+        return {"status": "resolved", "prompt_id": prompt_id}
+
+    def answer_elsewhere(self, _query, body):
+        # Mock-only: another device answers the newest open request (of `method`, if given) the way
+        # Hermes settles it: no event to the clients still showing its card (`RequestSync`).
+        prompts = self.b["PROMPTS"]
+        with self.b["LOCK"]:
+            wanted = body.get("method")
+            key = body.get("ledger_id")
+            rid = next((r for r, e in reversed(list(self.b["PENDING"].items()))
+                        if (not wanted or e["row"]["kind"] == wanted)
+                        and (not key or e["row"].get("ledger_id") == key)), None)
+            entry = self.b["PENDING"].get(rid) if rid else None
+            prompt_id = None if entry or key else next(
+                (p for p in reversed(list(prompts)) if not prompts[p]["event"].is_set()
+                 and (not wanted or prompts[p]["kind"] == wanted)), None)
+            prompt = prompts.get(prompt_id) if prompt_id else None
+            if prompt is not None:
+                # An authority prompt: answered as another device would, `<kind>.settled` to every
+                # client, unless `"settle": false` keeps it quiet so the app's own answer comes second.
+                first = (prompt["prompt"].get("choices") or [""])[0]
+                prompt["result"] = body.get("result") or first
+                if body.get("settle", True):
+                    prompt["event"].set()
+                else:
+                    prompts.pop(prompt_id, None)
+                    prompt["event"].set()
+        if prompt is not None:
+            return 200, {"ok": True, "id": prompt_id, "method": prompt["kind"]}
+        if entry is None:
+            return 404, {"detail": "No open request"}
+        method = entry["row"]["kind"]
+        questions = entry.get("frame", {}).get("params", {}).get("questions") or []
+        default = ({"choice": "once", "all": False} if method == "approval" else
+                   {"answers": {q.get("qid", ""): (q.get("choices") or ["Yes"])[0] for q in questions}} if method == "clarify" else
+                   {"value": ""})
+        self.settle(rid, result=body.get("result") or default, by=body.get("answered_by"),
+                      via="external", notify=False)
+        return 200, {"ok": True, "id": rid, "method": method}
 
     def problem(self, code, message, data=None):
         return self.b["RPCError"](code, message, data)
@@ -109,7 +299,7 @@ class Ledger:
                 return None
             row = entry["row"]
             kind = row["kind"]
-            answer = result or {}
+            answer = result if isinstance(result, dict) else {}
             answered = state == "answered"
             outcome = (answer.get("choice") if kind == "approval" else
                        "submitted" if answer.get("answers") else "skipped") if answered and kind not in SECRET else None
@@ -133,6 +323,18 @@ class Ledger:
                 "kind": row["kind"], "session_id": row["session_id"], "outcome": row["outcome"],
                 "choice": row["outcome"] if row["kind"] == "approval" else None,
                 "answers": row["answers"], "answered_by": row["answered_by"], "at": row["answered_at"]}
+
+    def legacy_answer(self, params):
+        rid = params.get("id")
+        if not isinstance(rid, str):
+            return {"status": "expired"}
+        with self.b["LOCK"]:
+            entry = self.b["PENDING"].get(rid)
+            if entry is None or "frame" not in entry:
+                return {"status": "expired"}
+            self.settle(rid, result=params.get("result"), by=self.b["CURRENT"].peer.identity,
+                        via="request.answer", notify=False)
+        return {"status": "ok"}
 
     def answer(self, params):
         key, result = params.get("id"), params.get("result")

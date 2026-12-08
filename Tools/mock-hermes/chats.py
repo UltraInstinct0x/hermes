@@ -140,14 +140,14 @@ def resume_chat(params):
         runtime = B["RUNTIME"][sid]
     with G.LOCK:
         count = len(G.MESSAGES.get(stored, []))
-    native = B["native_prompt_snapshot"](sid).get("prompts", [])
+    native = B["LEDGER"].native_prompt_snapshot(sid).get("prompts", [])
     return {"session_id": stored if native else sid, "resumed": stored, "message_count": count,
             "messages": [], "messages_omitted": True,
             **({"execution_generation": runtime.get("generation", 0), "prompts": native + B["open_prompts"](sid)}
                if B["CONFIG"].get("session_authority") else {}),
             "info": {**session_model(stored), "running": runtime["running"]},
             **B["live_turn"](runtime), "running": runtime["running"], "session_key": stored,
-            "status": "streaming" if runtime["running"] else "idle", "open_requests": B["open_requests"](sid),
+            "status": "streaming" if runtime["running"] else "idle", "open_requests": B["LEDGER"].open_requests(sid),
             **B["queue_snapshot"](runtime)}
 
 
@@ -1150,7 +1150,7 @@ def run_chat_turn(sid, text):
     B["mock_warnings"](sid, text)
     time.sleep(0.3)
 
-    if (answer := B["run_native_request"](sid, lower)) is not None:
+    if (answer := B["LEDGER"].run_native_request(sid, lower)) is not None:
         stream(sid, answer)
         return finish(sid, stored, answer)
 

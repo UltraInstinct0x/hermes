@@ -186,3 +186,23 @@ class ReadOnlyLedger(MockCase):
         self.assertEqual(settled["state"], "settled")
         self.assertNotIn("answered_by", settled)
         self.assertNotIn("outcome", settled)
+
+
+class LegacyPushAnswer(MockCase):
+    relay = "simctl"
+
+    def test_raw_request_id_can_be_answered_without_experimental_ledger_rpc(self):
+        chat, runtime, _ = self.open_chat(profile="writer")
+        self.rpc(chat, "client.capabilities", {"server_requests": True})
+        self.submit(chat, runtime, "approve")
+        frame = self.until_request(chat, "approval")
+        result = {"choice": "deny"}
+        self.assertEqual(self.rpc(chat, "request.answer", {
+            "id": frame["id"], "result": result,
+        })["result"], {"status": "ok"})
+        self.assertEqual(self.rpc(chat, "request.answer", {
+            "id": frame["id"], "result": result,
+        })["result"], {"status": "expired"})
+        status, snapshot = self.call("GET", "/bff/ledger", headers={"Cookie": f"bff_device={TOKEN}"})
+        self.assertEqual(status, 200)
+        self.assertIn(frame["id"], [row["request_id"] for row in snapshot["recent"]])
