@@ -169,13 +169,16 @@ struct NeedsYouRows: View {
             }
         }
         .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: SidebarMetrics.rowRadius, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: SidebarMetrics.rowRadius, style: .continuous)
                 .strokeBorder(Theme.hairline, lineWidth: 1)
         }
         .padding(.vertical, 4)
-        .modifier(SidebarRowInsets())
+        .listRowInsets(EdgeInsets(top: 0, leading: SidebarMetrics.listInset, bottom: 0, trailing: SidebarMetrics.listInset))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     private func title(_ row: LedgerRow) -> String {
