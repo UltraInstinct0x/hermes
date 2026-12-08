@@ -60,9 +60,16 @@ final class NeoTalkScreen {
         talk = id
         generation += 1
         let mine = generation
-        guard let backend = session.conversation.audioBackend, let profile = backend.profile, !profile.isEmpty,
-              let target = await box.screenTarget(for: backend.client), mine == generation,
-              let link = target.makeLink(target.gatewayId) else { return }
+        guard let backend = session.conversation.audioBackend, let profile = backend.profile, !profile.isEmpty else {
+            Self.logger.notice("talk screen: the call has no Bot profile")
+            return
+        }
+        guard let target = await box.screenTarget(for: backend.client), mine == generation else { return }
+        guard let link = target.makeLink(target.gatewayId) else {
+            Self.logger.notice("talk screen: no call socket for the box")
+            return
+        }
+        Self.logger.notice("talk screen: starting the hub call")
         self.link = link
         let botKey = "\(target.gatewayId)::\(profile)"
         listener = Task { [weak self] in
@@ -86,7 +93,7 @@ final class NeoTalkScreen {
             }
         case .inbound(.started(_, let id, _, _)):
             callID = id
-            Self.logger.info("talk screen: the hub holds this Talk call")
+            Self.logger.notice("talk screen: the hub holds this Talk call")
         case .inbound(.display(_, let item)):
             display.apply(item)
             showsScreen = true
@@ -94,13 +101,13 @@ final class NeoTalkScreen {
             display.clear()
         case .inbound(.ended(_, let reason)):
             callID = nil
-            Self.logger.info("talk screen: the hub ended its call (\(reason, privacy: .public))")
+            Self.logger.notice("talk screen: the hub ended its call (\(reason, privacy: .public))")
             stop()
             // The Bot hung up (`end_call`): the Talk call ends with it.
             if reason == "ended_by_bot" { TalkCenter.shared.end() }
         case .inbound(.error(let code, _, _, _)):
             // Another call holds this Bot (a ring), or the hub doesn't serve it: Talk goes on without a screen.
-            Self.logger.info("talk screen: the hub refused (\(code.rawValue, privacy: .public))")
+            Self.logger.notice("talk screen: the hub refused (\(code.rawValue, privacy: .public))")
             if callID == nil { stop() }
         case .failed:
             stop()

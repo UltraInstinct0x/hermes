@@ -89,8 +89,9 @@ box's call hub knows nothing of them, and a Bot's `show_on_screen` and `end_call
   call for `<gatewayId>::<profile>`: no audio and no voice chat on the box, only the record the tools look for. The
   box paired on a login it checked against its default gateway (the BFF's first), so the Talk backend counts as that
   gateway only when it signs in with the same login (the pairing's fingerprint) at the same address (kept at
-  pairing). A pairing from before the address was kept proves it by the session token alone; a cookie sign-in then
-  gets no screen until it pairs again. Anything else gets no hub call. A call started offline gets it when Try
+  pairing). A pairing from before the address was kept proves it by the session token alone; a cookie pairing from
+  then pairs once more (at launch, when Settings opens or Calls from your bots is turned on), so the box checks the
+  login again and the address is kept. Anything else gets no hub call. A call started offline gets it when Try
   Again reconnects.
 - `call.display` and `call.display.clear` go on the screen page of the Neo call screen, before the reply's card;
   Clear clears both. The first item moves the call onto that screen (on its screen page) whatever the layout: the
