@@ -888,13 +888,12 @@ def install(backend_globals, gateway_module=None, relay_mode="simctl", gateway_n
 
     methods["command.dispatch"] = dispatch
     methods["approval.respond"] = approval_respond
-    methods["request.answer"] = request_answer
     if ledger := backend_globals.get("LEDGER"):
         spec = importlib.util.spec_from_file_location("mock_neo_push_requests", HERE / "neo_push_requests.py")
         request_hooks = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(request_hooks)
         methods["approval.respond"] = request_hooks.approval_hook(backend_globals, ledger, log)
-        methods["request.answer"] = ledger.legacy_answer
+    methods.setdefault("request.answer", ledger.legacy_answer if ledger else request_answer)
 
     def push_reply(query, body):
         # Mock-only: a finished reply's notice now, as if its turn ran long ({"text", "chat", "session_id",

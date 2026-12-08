@@ -206,3 +206,22 @@ class LegacyPushAnswer(MockCase):
         status, snapshot = self.call("GET", "/bff/ledger", headers={"Cookie": f"bff_device={TOKEN}"})
         self.assertEqual(status, 200)
         self.assertIn(frame["id"], [row["request_id"] for row in snapshot["recent"]])
+
+
+class ExperimentalPushAnswer(MockCase):
+    relay = "simctl"
+    flags = ("--experimental-ledger-rpc",)
+
+    def test_push_can_answer_by_ledger_or_raw_request_id(self):
+        for canonical in (True, False):
+            with self.subTest(canonical=canonical):
+                chat, runtime, _ = self.open_chat(profile="writer")
+                self.rpc(chat, "client.capabilities", {"server_requests": True})
+                self.submit(chat, runtime, "approve")
+                frame = self.until_request(chat, "approval")
+                reply = self.rpc(chat, "request.answer", {
+                    "id": frame["params"]["ledger_id"] if canonical else frame["id"],
+                    "profile": "writer",
+                    "result": {"choice": "deny"},
+                })
+                self.assertEqual(reply["result"]["status"], "ok")

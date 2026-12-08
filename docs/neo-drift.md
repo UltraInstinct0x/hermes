@@ -7,13 +7,16 @@
 | First isolation pass | 74 | 25 | 1,910 |
 | Second isolation pass | 59 | 20 | 1,367 |
 | Third isolation pass | 45 | 18 | 997 |
+| After PR #32 review fixes | 45 | 18 | 1,012 |
 | Acceptance target | ≤50 | ≤15 | ≤600 |
 
 Measured against upstream main at `5cf0a5435c65b61ec4cea730e8edecd9eb77544b` on
 2026-12-08 UTC. The same command measured 3,357 lines on the checkout's starting
 revision, rather than the 3,134 in S36. The third pass meets the modified-file
 target but remains above the high-churn and changed-line targets. Deletions in
-modified files, excluding the generated project, fell from 562 to 223.
+modified files, excluding the generated project, fell from 562 to 223 in the
+third pass. Review removed the text-based question-answering fallback rather
+than retain it solely to reduce measured deletions.
 The S36 budget assumed upstream #244 and #28 had
 landed; #28 remains held.
 
@@ -93,13 +96,13 @@ the upstream project.
 | `Push/App/NotificationSettingsView.swift` | 9 | 1 | Yes |
 | `Push/App/PushAppDelegate.swift` | 3 | 0 | — |
 | `Push/App/PushCenter.swift` | 42 | 7 | Yes |
-| `Push/App/PushResponder.swift` | 43 | 20 | — |
+| `Push/App/PushResponder.swift` | 39 | 38 | — |
 | `Push/NotificationContent/NotificationViewController.swift` | 15 | 5 | — |
 | `Push/Widgets/HermesWidgets.swift` | 2 | 0 | — |
 | `Push/Widgets/TalkActivityWidget.swift` | 15 | 1 | — |
 | `Tools/mock-hermes/backend.py` | 52 | 36 | Yes |
 | `Tools/mock-hermes/chats.py` | 10 | 3 | Yes |
-| `Tools/mock-hermes/push.py` | 11 | 0 | — |
+| `Tools/mock-hermes/push.py` | 11 | 1 | — |
 
 ## Remaining integration changes
 
@@ -110,7 +113,7 @@ above includes smaller seams and policy that can still move.
 | --- | ---: | --- |
 | `Tools/mock-hermes/backend.py` | 88 | The ledger still intersects session resume, prompt and frame settlement, interrupts, and restart. |
 | `App/Views/Sidebar/SidebarView.swift` | 70 | Needs You refresh, empty states, session suppression, toolbar filtering and compact chrome. |
-| `Push/App/PushResponder.swift` | 63 | Banner checks, profile routing and shared socket access still need seams; both question paths are retained. |
+| `Push/App/PushResponder.swift` | 77 | Banner checks, profile routing and shared socket access still need seams; question actions answer only by exact ID. |
 | `App/Model/ConversationModel.swift` | 59 | Observed ledger cards and profile are wired into snapshots, transcript loading and prompt settlement. |
 | `Push/App/PushCenter.swift` | 49 | Request-only permission affects the shared registration lifecycle and category installation. |
 | `Packages/HermesKit/Sources/HermesKit/Audio/AudioRole.swift` | 44 | The external-call role participates in audio routing and arbitration. |
