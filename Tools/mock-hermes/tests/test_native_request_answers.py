@@ -74,3 +74,16 @@ class NativeRequestAnswers(MockCase):
         self.assertEqual(snapshot["session_id"], runtime)
         self.assertEqual(snapshot["resumed"], session)
         self.assertEqual(snapshot["prompts"], [])
+
+    def test_secondary_bot_clarify_requires_profile(self):
+        chat, runtime, session = self.open_chat(profile="writer")
+        self.assertIn("result", self.submit(chat, runtime, "clarify dose", submission_id="writer-clarify", profile="writer"))
+        prompt = self.until_event(chat, "clarify.request")
+        params = dict(session_id=runtime, execution_generation=prompt["execution_generation"],
+                      prompt_id=prompt["prompt_id"], answer="2 with dinner")
+        # Without profile, a host-scoped socket hits the primary authority and gets not_found.
+        missing_profile = self.rpc(chat, "clarify.respond", params)
+        self.assertEqual(missing_profile["error"]["data"]["reason"], "not_found")
+        # With the secondary bot's profile, _sibling_for routes it and _PROFILE_IMPLICIT strips profile.
+        answered = self.rpc(chat, "clarify.respond", dict(params, profile="writer"))
+        self.assertEqual(answered["result"], {"status": "resolved", "prompt_id": prompt["prompt_id"]})
