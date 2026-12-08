@@ -339,6 +339,7 @@ struct FinePrint: View {
 struct CodeBox: View {
     let text: String
     var risk: String?
+    var scrolls = true
 
     @State private var textHeight: CGFloat = 0
     #if os(iOS)
@@ -358,30 +359,11 @@ struct CodeBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Lines wrap: on a phone a sideways scroll hides most of a command and is easy to miss.
-            ScrollView(.vertical) {
-                Text(text)
-                    .font(Theme.Typography.code)
-                    .foregroundStyle(Theme.primaryText)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+            if scrolls {
+                scrollingCommand
+            } else {
+                command
             }
-            // Sized in the same pass it is laid out in: a height set from the measured text took a
-            // second pass, with the box first filling all the room it was offered. Inside the card
-            // rising over the composer, iOS 26 then left the composer's bar blank (docs/quick-actions.md §1).
-            .modifier(HugsContent(maxHeight: maxHeight))
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicatorsFlash(onAppear: true)
-            // More below: the last lines fade out instead of stopping at a hard edge.
-            .mask {
-                LinearGradient(
-                    stops: [.init(color: .black, location: 0), .init(color: .black, location: overflows ? 0.82 : 1), .init(color: overflows ? .clear : .black, location: 1)],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
-            .accessibilityLabel(Text(text))
             if let risk, !risk.isEmpty {
                 TagLabel(title: risk, symbol: "exclamationmark.triangle.fill", style: .danger)
                     .selectableOnMac()
@@ -391,6 +373,37 @@ struct CodeBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
+    }
+
+    private var command: some View {
+        Text(text)
+            .font(Theme.Typography.code)
+            .foregroundStyle(Theme.primaryText)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var scrollingCommand: some View {
+        // Lines wrap: on a phone a sideways scroll hides most of a command and is easy to miss.
+        ScrollView(.vertical) {
+            command
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+        }
+        // Sized in the same pass it is laid out in: a height set from the measured text took a
+        // second pass, with the box first filling all the room it was offered. Inside the card
+        // rising over the composer, iOS 26 then left the composer's bar blank (docs/quick-actions.md §1).
+        .modifier(HugsContent(maxHeight: maxHeight))
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+        // More below: the last lines fade out instead of stopping at a hard edge.
+        .mask {
+            LinearGradient(
+                stops: [.init(color: .black, location: 0), .init(color: .black, location: overflows ? 0.82 : 1), .init(color: overflows ? .clear : .black, location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
+        .accessibilityLabel(Text(text))
     }
 }
 

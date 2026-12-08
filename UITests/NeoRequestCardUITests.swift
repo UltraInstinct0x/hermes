@@ -14,9 +14,43 @@ final class NeoRequestCardUITests: XCTestCase {
         app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
 
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10))
-        let filter = app.buttons["inbox.filter"].firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 10))
-        XCTAssertTrue((filter.value as? String)?.contains("Needs You") == true)
+        XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testHubMovesAnAnsweredQuestionIntoEarlierAndKeepsTheOtherRequestPending() async throws {
+        _ = try await seedNeedsYouRequests([
+            ("writer", "Release question", "clarify dose"), ("ops", "Build approval", "approve"),
+        ])
+        let app = try await launch(["-HERMES_OPEN", "bots"])
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable {
+            let back = app.navigationBars.buttons.element(boundBy: 0)
+            XCTAssertTrue(back.waitForExistence(timeout: 10))
+            back.tap()
+        }
+        XCTAssertTrue(hub.waitForExistence(timeout: 25))
+        hub.tap()
+        XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
+        let approval = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Approval'")).firstMatch
+        let question = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Question'")).firstMatch
+        XCTAssertTrue(approval.waitForExistence(timeout: 25))
+        XCTAssertTrue(question.waitForExistence(timeout: 25))
+        question.tap()
+        let choice = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.choice' AND label BEGINSWITH '1 with breakfast'")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 25))
+        if !choice.isHittable { app.swipeUp() }
+        choice.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 25))
+        XCTAssertFalse(choice.exists)
+        XCTAssertTrue(approval.exists)
+        let settled = app.descendants(matching: .any)["needsYou.settled"].firstMatch
+        for _ in 0..<4 where !settled.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Earlier"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(settled.waitForExistence(timeout: 10))
+        XCTAssertTrue(settled.buttons.matching(NSPredicate(format: "label CONTAINS 'Release question'")).firstMatch.exists)
+        XCTAssertFalse(settled.buttons["needsYou.expand"].exists)
     }
 
     @MainActor

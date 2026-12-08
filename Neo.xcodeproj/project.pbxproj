@@ -307,6 +307,7 @@
 		BA9DC61AA9BEC711567B3C94 /* RemoteImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B292B0F62AA33D8B492908EA /* RemoteImage.swift */; };
 		BD1C62F7272290EC7D5776E7 /* BotCardsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8F74B5EB14B0E41BD5C3DE /* BotCardsModel.swift */; };
 		BE68D3DD29ACBCAB4F9C84BD /* BrowserTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F05BFF3BDD46E82CF7A2DE /* BrowserTabView.swift */; };
+		BE972A903EB360F9F0B1C462 /* NeedsYouHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A760F6EFEC73EAA61FBF7A /* NeedsYouHub.swift */; };
 		BF5643BC5EE4F43271030AB4 /* InspectorPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B383B1FD48DA94F78D5627E /* InspectorPresentation.swift */; };
 		BF5D33F45553BF9BF2BEBD45 /* NeoRequestSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1480AD6D369A5E3875A2E76B /* NeoRequestSources.swift */; };
 		C03B5A0F810AB434D6630539 /* BrowserControllerScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50313D4DC9CDBA92D0D7A54 /* BrowserControllerScript.swift */; };
@@ -796,6 +797,7 @@
 		D265CF8C192ABCF79B6EE6BA /* NeoCallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoCallView.swift; sourceTree = "<group>"; };
 		D32DAADDC3692324A370ECB1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D378CCBC35056B4593BAEBD8 /* WidgetSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSigner.swift; sourceTree = "<group>"; };
+		D3A760F6EFEC73EAA61FBF7A /* NeedsYouHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedsYouHub.swift; sourceTree = "<group>"; };
 		D41BFB9D1C9685815B9B6FBD /* MediaPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPages.swift; sourceTree = "<group>"; };
 		D43D4BC7D462F62247AA25E1 /* ProjectTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectTile.swift; sourceTree = "<group>"; };
 		D478A3D122E29064AF88231C /* ReplyUITextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyUITextView.swift; sourceTree = "<group>"; };
@@ -1298,6 +1300,7 @@
 				F07453622AD8541DD5072204 /* InlineCameraPanel.swift */,
 				21FDD4C24324B73567E33796 /* InlineMediaPicker.swift */,
 				AD192E7478E77F1DD33EFCAC /* LedgerRequestDock.swift */,
+				D3A760F6EFEC73EAA61FBF7A /* NeedsYouHub.swift */,
 				651075E777A6DE22820E1954 /* NeedsYouRows.swift */,
 				0BF00C684A48EC64872C434E /* NeedsYouSection.swift */,
 				2838F0A68263CAE2ED457000 /* NeoAppFeatures.swift */,
@@ -2292,6 +2295,7 @@
 				0D1E32CC3BF3583C09FD8E70 /* ModelPicker.swift in Sources */,
 				E42F6A68E6F19A38C5FCEDEB /* Motion.swift in Sources */,
 				1FF52CF54A8BF7C527DB6F26 /* NeedsYouFeed.swift in Sources */,
+				BE972A903EB360F9F0B1C462 /* NeedsYouHub.swift in Sources */,
 				9B17FF0467A530EE22849EF6 /* NeedsYouRows.swift in Sources */,
 				77214D3EB5E5F5A376CD0933 /* NeedsYouSection.swift in Sources */,
 				CDDFA5876B5AF52C9750A2ED /* NeoActivityIntents.swift in Sources */,

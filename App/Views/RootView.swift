@@ -1163,6 +1163,12 @@ struct DetailView: View {
                 }
             case .tasks:
                 TasksView(workspace: workspace)
+            case .needsYou:
+                #if HERMES_NEO
+                NeedsYouHub()
+                #else
+                EmptyView()
+                #endif
             case .skills:
                 SkillsView(workspace: workspace)
             case .group(let id):

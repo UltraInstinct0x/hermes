@@ -302,6 +302,10 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func navigationRows(roster botRoster: BotRoster?) -> some View {
+        #if HERMES_NEO
+        DestinationRow(workspace: workspace, title: "Needs You", symbol: "hand.raised", item: .needsYou)
+            .accessibilityIdentifier("needsYou.hub")
+        #endif
         if let roster = botRoster {
             DestinationRow(workspace: workspace, title: "All Bots", symbol: "square.grid.2x2", item: nil)
             // On iPhone these are the compose menu's.
@@ -331,14 +335,19 @@ struct SidebarView: View {
     /// The rows above the list's own (the mode switcher, navigation rows and the Projects
     /// section), so states centre in the space below them.
     private var navigationHeight: CGFloat {
+        #if HERMES_NEO
+        let hub = SidebarMetrics.rowHeight
+        #else
+        let hub: CGFloat = 0
+        #endif
         let switcher: CGFloat = isCompact && workspace.roster != nil ? 46 : 0
-        guard botRoster == nil else { return switcher + CGFloat(isCompact ? 3 : 4) * SidebarMetrics.rowHeight }
-        guard workspace.showsProjects else { return switcher + 2 * SidebarMetrics.rowHeight }
+        guard botRoster == nil else { return hub + switcher + CGFloat(isCompact ? 3 : 4) * SidebarMetrics.rowHeight }
+        guard workspace.showsProjects else { return hub + switcher + 2 * SidebarMetrics.rowHeight }
         let projects = workspace.projects!
-        guard projects.isAvailable else { return switcher + 2 * SidebarMetrics.rowHeight }
+        guard projects.isAvailable else { return hub + switcher + 2 * SidebarMetrics.rowHeight }
         let expanded = UserDefaults.standard.object(forKey: "sidebar.projectsExpanded") as? Bool ?? false
         let rows = expanded ? projects.sidebarProjects.count + 1 : 0
-        return switcher + CGFloat(2 + rows) * SidebarMetrics.rowHeight + 38
+        return hub + switcher + CGFloat(2 + rows) * SidebarMetrics.rowHeight + 38
     }
 
     // MARK: Sessions

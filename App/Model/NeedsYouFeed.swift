@@ -40,6 +40,7 @@ final class NeedsYouFeed {
     private(set) var loadingHistory = false
     private(set) var answering: Set<LedgerRow.ID> = []
     private(set) var receipts: [LedgerRow.ID: String] = [:]
+    private(set) var answerErrors: [LedgerRow.ID: String] = [:]
     private(set) var requestNames: [LedgerRow.ID: RequestNames] = [:]
     private(set) var lookupRetries: [LedgerRow.ID: Int] = [:]
     private(set) var nativeClarifications: [LedgerRow.ID: NativeClarification] = [:]
@@ -68,6 +69,13 @@ final class NeedsYouFeed {
         case box(BackendClient, String)
     }
 
+    private struct Settlement {
+        let entry: RequestHistory.Entry
+        let names: RequestNames?
+        let route: Route?
+        let receipt: String
+    }
+
     private enum Cursor {
         case box(String)
         case end
@@ -82,13 +90,14 @@ final class NeedsYouFeed {
     }
 
     @ObservationIgnored private var routes = LedgerRouteCache<Route>()
+    @ObservationIgnored private var historyRoutes = LedgerRouteCache<Route>()
     @ObservationIgnored private var failedLookups: Set<LedgerRow.ID> = []
     @ObservationIgnored private var cursors: [UUID: Cursor] = [:]
     @ObservationIgnored private var boxBackends: [UUID: BackendClient] = [:]
     @ObservationIgnored private var boxLiveSources: [UUID: Set<LedgerSource.ID>] = [:]
     @ObservationIgnored private let ledgerRefresh = LedgerRefresh()
     @ObservationIgnored private var incompleteLegacySources: Set<LedgerSource.ID> = []
-    @ObservationIgnored private var settledRequests: [LedgerRow] = []
+    private var settlements: [Settlement] = []
     #if os(iOS)
     @ObservationIgnored var watchRequestsDidChange: (() -> Void)?
     @ObservationIgnored private var watchRequestsRevision = 0
@@ -164,7 +173,9 @@ final class NeedsYouFeed {
         }
         routes.replace(with: routing)
         let active = Set(merged.open.map(\.id))
-        requestNames = requestNames.filter { active.contains($0.key) }
+        let named = active.union(merged.recent.map(\.id)).union(earlier.map(\.id))
+        requestNames = requestNames.filter { named.contains($0.key) }
+        answerErrors = answerErrors.filter { active.contains($0.key) }
         nativeClarifications = nativeClarifications.filter { active.contains($0.key) }
         lookupRetries = lookupRetries.filter { routing[$0.key] != nil }
         // Cached names also hold live prompt metadata. Recheck it on each published snapshot.
@@ -190,31 +201,52 @@ final class NeedsYouFeed {
 
     func forgetGateway(_ id: UUID) {
         routes.remove(gateway: id)
+        historyRoutes.remove(gateway: id)
     }
 
     private func removingSettled(from snapshot: LedgerSnapshot) -> LedgerSnapshot {
-        let open = snapshot.open.filter { row in !settledRequests.contains { $0.representsSameRequest(as: row) } }
+        let open = snapshot.open.filter { row in !settlements.contains { $0.entry.row.representsSameRequest(as: row) } }
         return LedgerSnapshot(open: open, recent: snapshot.recent, openCount: open.count, sources: snapshot.sources)
     }
 
     private func settle(_ row: LedgerRow) {
-        if !settledRequests.contains(where: { $0.representsSameRequest(as: row) }) { settledRequests.append(row) }
+        if !settlements.contains(where: { $0.entry.row.representsSameRequest(as: row) }) {
+            settlements.append(Settlement(entry: .init(row: row, date: .now), names: requestNames[row.id],
+                                          route: routes[row.id], receipt: receipts[row.id] ?? String(localized: "No longer pending")))
+        }
         if let snapshot { self.snapshot = removingSettled(from: snapshot) }
         requestNames[row.id] = nil
         nativeClarifications[row.id] = nil
+        answerErrors[row.id] = nil
         #if os(iOS)
         watchRequestsDidChange?()
         #endif
     }
 
-    func settleRequest(_ requestID: String, sessionIDs: Set<String>, profile: String?, workspace: BotWorkspace) {
+    var hubHistory: [RequestHistory.Entry] {
+        RequestHistory.entries(local: settlements.map(\.entry), recent: snapshot?.recent ?? [], earlier: earlier)
+    }
+
+    func displayNames(for row: LedgerRow) -> RequestNames? {
+        settlements.first { $0.entry.id == row.id }?.names ?? requestNames[row.id]
+    }
+
+    func historyReceipt(for row: LedgerRow) -> String? {
+        settlements.first { $0.entry.id == row.id }?.receipt ?? receipts[row.id]
+    }
+
+    func settleRequest(_ requestID: String, sessionIDs: Set<String>, profile: String?, workspace: BotWorkspace,
+                       receipt: String?) {
         guard let app = workspace.app else { return }
         let matches = (snapshot?.open ?? []).filter { row in
             row.requestID == requestID && row.sessionID.map(sessionIDs.contains) == true
                 && (profile == nil || (row.profileID ?? row.profile) == profile)
                 && localWorkspace(for: row, in: app) === workspace
         }
-        for row in matches { settle(row) }
+        for row in matches {
+            if let receipt { receipts[row.id] = receipt }
+            settle(row)
+        }
         app.invalidateLedger()
     }
 
@@ -278,6 +310,7 @@ final class NeedsYouFeed {
               let shown = requestNames[row.id]?.approval,
               answering.insert(row.id).inserted else { return }
         defer { answering.remove(row.id) }
+        answerErrors[row.id] = nil
         do {
             let sent = try await Self.answerOnOwner(row, session: session, route: route) { snapshot in
                 guard self.routes.gateway(for: row.id) == gateway,
@@ -291,7 +324,7 @@ final class NeedsYouFeed {
             settle(row)
             await refresh(workspaces)
         } catch {
-            receipts[row.id] = String(localized: "Couldn't answer. Check again.")
+            answerErrors[row.id] = String(localized: "Couldn't answer. Try again.")
         }
     }
 
@@ -346,6 +379,7 @@ final class NeedsYouFeed {
         }
         guard let route = routes[row.id] else { return nil }
         guard receipts[row.id] == nil, answering.insert(row.id).inserted else { return nil }
+        answerErrors[row.id] = nil
         defer { answering.remove(row.id) }
         if ref.isFrame {
             guard row.kind == "clarify", case .clarification(let answer, let questionId) = selection,
@@ -477,7 +511,7 @@ final class NeedsYouFeed {
             receipts[row.id] = RequestActivityPresentation.finalLine(outcome, answeredBy: nil)
             await refresh(workspaces)
         } else {
-            receipts[row.id] = String(localized: "Couldn't answer. Check again.")
+            answerErrors[row.id] = String(localized: "Couldn't answer. Try again.")
         }
     }
 
@@ -606,7 +640,7 @@ final class NeedsYouFeed {
     @discardableResult
     func openLocalChat(_ row: LedgerRow, app: AppModel, window: UUID?) -> ConversationModel? {
         guard let workspace = localWorkspace(for: row, in: app), let session = row.sessionID else { return nil }
-        return openChat(session, profile: row.profileID ?? row.profile, title: requestNames[row.id]?.chat,
+        return openChat(session, profile: row.profileID ?? row.profile, title: displayNames(for: row)?.chat,
                         in: workspace, app: app, window: window)
     }
 
@@ -655,11 +689,11 @@ final class NeedsYouFeed {
 
     func localWorkspace(for row: LedgerRow, in app: AppModel) -> BotWorkspace? {
         guard row.sessionID != nil else { return nil }
-        switch routes[row.id] {
+        switch displayRoute(for: row) {
         case .direct(let roster):
             return app.workspaces.values.first { $0.roster === roster }
         case .box:
-            guard let installID = requestNames[row.id]?.installID else { return nil }
+            guard let installID = displayNames(for: row)?.installID else { return nil }
             let matches = app.workspaces.values.filter { workspace in
                 workspace.roster?.installID == installID
             }
@@ -669,8 +703,16 @@ final class NeedsYouFeed {
         }
     }
 
+    private func displayRoute(for row: LedgerRow) -> Route? {
+        if let route = routes[row.id] { return route }
+        if let route = settlements.first(where: { $0.entry.id == row.id })?.route { return route }
+        guard let gateway = historyRoutes.gateway(for: row.id),
+              case .box(let backend, _) = historyRoutes[row.id], boxBackends[gateway] === backend else { return nil }
+        return historyRoutes[row.id]
+    }
+
     func loadRequestNames(_ row: LedgerRow) async {
-        guard !Task.isCancelled, let route = routes[row.id] else { return }
+        guard !Task.isCancelled, let route = displayRoute(for: row) else { return }
         let profile = row.profileID ?? row.profile
         do {
             let names: RequestNames? = try await Self.withRoute(route) { request in
@@ -701,7 +743,7 @@ final class NeedsYouFeed {
             }
             guard !Task.isCancelled else { return }
             // Settled notification links still need the owner identity to open their chat.
-            guard let snapshot, (snapshot.open + snapshot.recent).contains(where: { $0.id == row.id }) else { return }
+            guard let snapshot, (snapshot.open + snapshot.recent + earlier).contains(where: { $0.id == row.id }) else { return }
             guard let names else { settle(row); return }
             requestNames[row.id] = names
             if snapshot.open.contains(where: { $0.id == row.id }) {
@@ -736,7 +778,10 @@ final class NeedsYouFeed {
             let before: String?
             if case .box(let cursor)? = cursors[key] { before = cursor } else { before = nil }
             if let page = try? await backend.federatedLedgerHistory(before: before), boxBackends[key] === backend {
-                rows += page.requests.filter { $0.state != "open" }
+                for row in page.requests where row.state != "open" {
+                    rows.append(row)
+                    if let alias = row.gatewayID { historyRoutes.set(.box(backend, alias), for: row.id, gateway: key) }
+                }
                 cursors[key] = page.nextBefore.map(Cursor.box) ?? .end
             }
         }
