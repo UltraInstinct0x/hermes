@@ -650,22 +650,17 @@ final class TalkSession: Identifiable, TalkDisplay {
         }
         let spoken = MarkdownDocument(parsing: turn.answer).spokenScript(detail: TalkPreferences.codeAndTables, descriptions: .app).text
         let finished = turn.state != .streaming && turn.state != .waitingForApproval
-        if !finished {
-            // Whole sentences while it streams; the rest when it settles.
-            if let boundary = spoken.range(of: ". ", options: .backwards)?.upperBound {
-                let cut = spoken.distance(from: spoken.startIndex, to: boundary)
-                if cut > current.sent {
-                    realtime.speak(current.id, String(spoken.dropFirst(current.sent).prefix(cut - current.sent)))
-                    current.sent = cut
-                }
-            }
+        // Whole sentences while it streams and the rest when it settles; a lane that reads results whole gets only
+        // the finished answer (`DelegatedSpeech`).
+        let next = DelegatedSpeech.next(
+            spoken: spoken, sent: current.sent, finished: finished, wholeResult: realtime.lane?.wantsWholeResult == true)
+        if let piece = next.piece { realtime.speak(current.id, piece.text, final: piece.final) }
+        current.sent = next.sent
+        guard finished else {
             delegation = current
             return
         }
-        if spoken.count > current.sent || current.sent > 0 {
-            // The last piece, even when empty: a lane that reads the result whole sends it now.
-            realtime.speak(current.id, String(spoken.dropFirst(current.sent)), final: true)
-        } else if current.sent == 0 {
+        if next.piece == nil, current.sent == 0 {
             realtime.think(current.id, "Hermes finished that request without a spoken result.")
         }
         knownTurns.insert(turn.id)
