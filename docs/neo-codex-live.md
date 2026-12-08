@@ -35,9 +35,10 @@ is there. If the lane can't connect, the call carries on as Hermes Voice, as it 
   Talk heard nothing since the last handoff (an older request never stands in for a new one), and a hang-up is judged on the person's words alone; going
   out, `session.commentary.append` → `delegation.context.append`. Progress (`session.thinking.append`),
   mute and close have no Codex event and are dropped; so are incoming events it doesn't know.
-- Talk sends a result in pieces as the reply streams (whole sentences, then the rest), each a
-  `delegation.context.append` on the same delegation; the desktop half sends one at the end. How the
-  voice takes several is for the live test to show.
+- On this lane Talk sends a result once, whole, when Hermes is done (`RealtimeLane.wantsWholeResult`):
+  one `delegation.context.append`, at most 3,500 characters, as the plugin's desktop half does. The
+  first live calls sent pieces as the reply streamed, and the voice left some of them unspoken while
+  they showed in the transcript.
 - Barge-in is the client's job on this lane: while the voice speaks for more than 600 ms, three
   100 ms ticks of input level above 0.11 send `codexlive/interrupt {turnId, threadId}`, once per
   voice turn (the values the plugin's desktop half uses). The level must also clear the gate Talk

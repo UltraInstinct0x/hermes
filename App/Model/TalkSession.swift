@@ -617,7 +617,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         if conversation.sendSpoken(task ?? prompt, voice: VoiceTurn(isVoiceTurn: false, context: context)) {
             spokenTurns += 1
         } else {
-            realtime?.speak(id, String(localized: "Sorry, I could not reach Hermes for that request."))
+            realtime?.speak(id, String(localized: "Sorry, I could not reach Hermes for that request."), final: true)
             delegation = nil
         }
         updatePhase()
@@ -662,8 +662,9 @@ final class TalkSession: Identifiable, TalkDisplay {
             delegation = current
             return
         }
-        if spoken.count > current.sent {
-            realtime.speak(current.id, String(spoken.dropFirst(current.sent)))
+        if spoken.count > current.sent || current.sent > 0 {
+            // The last piece, even when empty: a lane that reads the result whole sends it now.
+            realtime.speak(current.id, String(spoken.dropFirst(current.sent)), final: true)
         } else if current.sent == 0 {
             realtime.think(current.id, "Hermes finished that request without a spoken result.")
         }

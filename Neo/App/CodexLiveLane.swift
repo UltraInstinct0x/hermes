@@ -52,6 +52,9 @@ final class CodexLiveLane: RealtimeLane {
         return session.answer
     }
 
+    /// GPT-Live reads a handoff's context once: the plugin's own client sends the result whole, when it's done.
+    let wantsWholeResult = true
+
     func incoming(_ event: JSONValue) -> JSONValue? {
         if let turn = CodexLiveEvents.assistantTurnStarted(event) {
             voiceTurnID = turn
