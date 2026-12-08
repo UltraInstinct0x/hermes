@@ -288,6 +288,7 @@ def question(*, request_id: str, session_id: str, chat: str, gateway_name: str, 
     values = (first.get("choices") or [])[:MAX_CHOICES] if len(questions) == 1 and not first.get("multi_select") else []
     redacted = [redact(c) for c in values]
     choices = [clip(c, 60) for c in redacted]
+    distinct_labels = len(set(choices)) == len(choices)
     cleaned = [{"question": clip(redact(q.get("question", "")), MAX_BODY),
                 "choices": [clip(redact(c), 60) for c in (q.get("choices") or [])][:8],
                 "multi_select": bool(q.get("multi_select"))} for q in questions[:4]]
@@ -295,7 +296,8 @@ def question(*, request_id: str, session_id: str, chat: str, gateway_name: str, 
         kind="question", id=request_id, request_id=request_id, session_id=session_id, thread=session_id,
         summary=chat, title=f"{bot} has a question" if bot else "Hermes has a question", subtitle=chat,
         body=text or "Open Hermes to answer.", hidden=f"Has a question on {gateway_name}", expires_at=expires_at,
-        extra={"choices": choices, **({"choice_values": values} if values and all(choices) and redacted == values else {}),
+        extra={"choices": choices,
+               **({"choice_values": values} if values and all(choices) and distinct_labels and redacted == values else {}),
                "questions": cleaned, **({"bot": bot} if bot else {})})
 
 

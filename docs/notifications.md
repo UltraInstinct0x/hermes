@@ -585,7 +585,8 @@ answered from the Lock Screen.
   A longer entry or turning off Show Message Text opens the chat's card.
 - **Question choices** or **Reply…** can answer a single-part, single-choice or typed `clarify`.
   A choice button sends the full value carried separately from its preview label. If the plugin
-  cannot send the full values without redaction or exceeding the payload limit, only Reply… is offered.
+  cannot send the full values without redaction or exceeding the payload limit, or if clipped labels
+  are identical, only Reply… is offered.
   The app looks up the exact `ledger_id` in the box's read view and calls the experimental
   `request.answer {id, result: {answers}, profile?}`. Without a ledger id, the notice must name
   the exact request in the session's `session.resume` snapshot: `clarify.respond {session_id,

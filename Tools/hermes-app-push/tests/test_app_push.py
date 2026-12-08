@@ -420,6 +420,9 @@ def test_choice_values_are_separate_from_preview_labels(hermes):
     assert notice.extra["choices"][0].endswith("…")
     assert notice.extra["choice_values"] == [long_choice, "Cancel"]
     assert "choice_values" not in question([SECRET]).extra
+    collision = question([long_choice + " A", long_choice + " B"])
+    assert collision.extra["choices"] == [notice.extra["choices"][0]] * 2
+    assert "choice_values" not in collision.extra
 
 
 def test_alert_carries_authoritative_ledger_locator_and_deadline(hermes):
