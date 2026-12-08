@@ -1,4 +1,3 @@
-import AVFoundation
 import HermesKit
 import PhotosUI
 import SwiftUI
@@ -26,13 +25,13 @@ struct ComposerView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
+    @State private var inlineMedia: InlineMediaKind?
+    @State private var inlineMediaSelection: InlineMediaSelection?
+    #else
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var showsPhotoPicker = false
+    #endif
     @State private var showsFileImporter = false
-    @State private var showsCamera = false
-    /// Camera access was turned off: the system camera would open black.
-    @State private var showsCameraDenied = false
     @State private var dictation = DictationController()
     @State private var showsMicrophoneDenied = false
     /// Voice messages (`docs/voice.md` §2): the recorder, and the finger holding the microphone.
@@ -147,6 +146,7 @@ struct ComposerView: View {
             panel
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop.update($0) }
         }
+        #if os(macOS)
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoSelection, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoSelection) { _, items in
             guard !items.isEmpty else { return }
@@ -160,6 +160,15 @@ struct ComposerView: View {
                 }
             }
         }
+        #else
+        .fullScreenCover(item: $inlineMedia, onDismiss: attachInlineMedia) { kind in
+            InlineMediaPicker(kind: kind, onClose: { inlineMedia = nil }) { selection in
+                inlineMediaSelection = selection
+                inlineMedia = nil
+            }
+            .presentationBackground(.clear)
+        }
+        #endif
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
@@ -171,18 +180,6 @@ struct ComposerView: View {
                 }
             }
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $showsCamera) {
-            CameraPicker { data in
-                Task {
-                    if let attachment = await ImageAttachment.make(from: data) {
-                        conversation.attachments.append(attachment)
-                    }
-                }
-            }
-            .ignoresSafeArea()
-        }
-        #endif
         // The words land at the caret as they're heard, the newest lighter (`docs/voice.md` §5).
         .onChange(of: dictation.transcript) {
             guard dictation.isActive else { return }
@@ -218,14 +215,6 @@ struct ComposerView: View {
         } message: {
             Text("\(DeviceSetup.settingsPath(for: .microphone)) Until then you can't dictate or send voice messages; you can keep typing.")
         }
-        #if os(iOS)
-        .alert("Camera is off for Neo", isPresented: $showsCameraDenied) {
-            Button("Open Settings") { DeviceSetup.openSettings(.camera) }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("\(DeviceSetup.settingsPath(for: .camera)) You can still pick photos from your library.")
-        }
-        #endif
         // The composer changes height in one step and what comes into it fades in (an eased
         // height would slide the field under a row still fading in); the chat above eases to
         // its new end.
@@ -323,7 +312,12 @@ struct ComposerView: View {
             peek = nil
             skillPeek = nil
             attachError = nil
+            #if os(iOS)
+            inlineMediaSelection = nil
+            inlineMedia = nil
+            #else
             photoSelection = []
+            #endif
         }
         .onChange(of: field.query) { _, query in
             slashSelection = nil
@@ -892,6 +886,32 @@ struct ComposerView: View {
         }
     }
 
+    #if os(iOS)
+    private func openInlineMedia(_ kind: InlineMediaKind) {
+        focused.wrappedValue = false
+        inlineMedia = kind
+    }
+
+    private func attachInlineMedia() {
+        guard let selection = inlineMediaSelection else { return }
+        inlineMediaSelection = nil
+        let target = conversation
+        Task {
+            var failures = false
+            await selection.load { data in
+                if let data, let attachment = await ImageAttachment.make(from: data) {
+                    target.attachments.append(attachment)
+                } else {
+                    failures = true
+                }
+            }
+            if failures, target.id == conversation.id {
+                attachError = String(localized: "A photo couldn't be opened. Try picking it again.")
+            }
+        }
+    }
+    #endif
+
     // MARK: Files
 
     /// Images become image attachments; anything else goes as a file. The API server can only
@@ -1068,16 +1088,14 @@ struct ComposerView: View {
     private var attachMenu: some View {
         Menu {
             Section {
+                #if os(iOS)
+                Button("Photos", systemImage: "photo.on.rectangle") { openInlineMedia(.photos) }
+                    .disabled(!conversation.supportsImages)
+                Button("Camera", systemImage: "camera") { openInlineMedia(.camera) }
+                    .disabled(!conversation.supportsImages)
+                #else
                 Button("Photos", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
                     .disabled(!conversation.supportsImages)
-                #if os(iOS)
-                if DeviceCamera.isAvailable {
-                    Button("Camera", systemImage: "camera") {
-                        let access = AVCaptureDevice.authorizationStatus(for: .video)
-                        if access == .denied || access == .restricted { showsCameraDenied = true } else { showsCamera = true }
-                    }
-                    .disabled(!conversation.supportsImages)
-                }
                 #endif
             } header: {
                 // Why they're greyed out (`docs/setup.md` §3).
@@ -1618,47 +1636,6 @@ nonisolated enum AttachmentLoader {
         }
     }
 }
-
-#if os(iOS)
-/// The system camera, for snapping a photo to send.
-struct CameraPicker: UIViewControllerRepresentable {
-    let onCapture: (Data) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraPicker
-
-        init(_ parent: CameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage {
-                let onCapture = parent.onCapture
-                Task { @MainActor in
-                    // Encoded off the main thread, so the camera's dismissal doesn't hitch.
-                    let data = await Task.detached(priority: .userInitiated) { image.jpegData(compressionQuality: 0.9) }.value
-                    if let data { onCapture(data) }
-                }
-            }
-            parent.dismiss()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.dismiss()
-        }
-    }
-}
-#endif
 
 /// When the "/" menu's catalog is asked for again: the chat starting to use the gateway protocol,
 /// or its connection coming up.
