@@ -9,6 +9,8 @@ final class InlineCameraSession {
 
     private(set) var phase = Phase.starting
     private(set) var isCapturing = false
+    private(set) var isFlipping = false
+    private(set) var supportedFlashModes: [AVCaptureDevice.FlashMode] = []
     var flash = AVCaptureDevice.FlashMode.off
     private var position = AVCaptureDevice.Position.back
     private var generation = 0
@@ -36,14 +38,15 @@ final class InlineCameraSession {
         guard attempt == generation, !Task.isCancelled else { return }
         guard configured else { phase = .unavailable; return }
         observeSession(attempt: attempt)
-        await withCheckedContinuation { continuation in
+        let flashModes: [AVCaptureDevice.FlashMode] = await withCheckedContinuation { continuation in
             pipeline.queue.async { [pipeline] in
                 if !pipeline.session.isRunning { pipeline.session.startRunning() }
-                continuation.resume()
+                continuation.resume(returning: pipeline.output.supportedFlashModes)
             }
         }
-        guard attempt == generation, !Task.isCancelled, phase == .starting else { return }
-        updateSessionPhase()
+        guard attempt == generation, !Task.isCancelled else { return }
+        updateFlashModes(flashModes)
+        if phase == .starting { updateSessionPhase() }
     }
 
     func stop() {
@@ -51,6 +54,7 @@ final class InlineCameraSession {
         removeSessionObservers()
         phase = .starting
         isCapturing = false
+        isFlipping = false
         catcher = nil
         pipeline.queue.async { [pipeline] in pipeline.session.stopRunning() }
     }
@@ -88,15 +92,34 @@ final class InlineCameraSession {
         phase = session.isRunning && !session.isInterrupted ? .running : .paused
     }
 
-    func flip() {
+    func flip() async {
         let next: AVCaptureDevice.Position = position == .back ? .front : .back
-        guard !isCapturing, AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: next) != nil else { return }
-        position = next
-        pipeline.queue.async { [pipeline] in _ = pipeline.configure(position: next) }
+        guard phase == .running, !isCapturing, !isFlipping,
+              AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: next) != nil else { return }
+        isFlipping = true
+        let attempt = generation
+        let result: (Bool, [AVCaptureDevice.FlashMode]) = await withCheckedContinuation { continuation in
+            pipeline.queue.async { [pipeline] in
+                let configured = pipeline.configure(position: next)
+                continuation.resume(returning: (configured, pipeline.output.supportedFlashModes))
+            }
+        }
+        guard attempt == generation else { return }
+        if result.0 {
+            position = next
+            flash = .off
+        }
+        updateFlashModes(result.1)
+        isFlipping = false
+    }
+
+    private func updateFlashModes(_ modes: [AVCaptureDevice.FlashMode]) {
+        supportedFlashModes = modes
+        if !modes.contains(flash) { flash = .off }
     }
 
     func capture(completion: @escaping @MainActor (Data?) -> Void) {
-        guard phase == .running, !isCapturing else { return }
+        guard phase == .running, !isCapturing, !isFlipping else { return }
         isCapturing = true
         let captureID = UUID()
         let catcher = InlinePhotoCapture(id: captureID) { [weak self] data in
@@ -263,23 +286,27 @@ struct InlineCameraPanel: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(camera.phase != .running || camera.isCapturing)
+        .disabled(camera.phase != .running || camera.isCapturing || camera.isFlipping)
         .opacity(camera.phase == .running ? 1 : 0.4)
         .accessibilityLabel("Take picture")
     }
 
     private var options: some View {
         Menu {
-            Button("Flip camera", systemImage: "arrow.triangle.2.circlepath.camera") { camera.flip() }
-            Picker("Flash", selection: $camera.flash) {
-                Text("Flash off").tag(AVCaptureDevice.FlashMode.off)
-                Text("Flash on").tag(AVCaptureDevice.FlashMode.on)
-                Text("Flash auto").tag(AVCaptureDevice.FlashMode.auto)
+            Button("Flip camera", systemImage: "arrow.triangle.2.circlepath.camera") {
+                Task { await camera.flip() }
+            }
+            if !camera.supportedFlashModes.isEmpty {
+                Picker("Flash", selection: $camera.flash) {
+                    if camera.supportedFlashModes.contains(.off) { Text("Flash off").tag(AVCaptureDevice.FlashMode.off) }
+                    if camera.supportedFlashModes.contains(.on) { Text("Flash on").tag(AVCaptureDevice.FlashMode.on) }
+                    if camera.supportedFlashModes.contains(.auto) { Text("Flash auto").tag(AVCaptureDevice.FlashMode.auto) }
+                }
             }
         } label: {
             InlineMediaChrome(symbol: "ellipsis")
         }
-        .disabled(camera.phase != .running || camera.isCapturing)
+        .disabled(camera.phase != .running || camera.isCapturing || camera.isFlipping)
         .accessibilityLabel("Camera options")
     }
 }
