@@ -78,3 +78,23 @@ for on a locked phone, then pairs and registers), its status line, the microphon
 1. Settings → Calls → turn on Calls from your bots: "On. Your bots can ring this phone." 2. Test ring, lock the phone: a
 full-screen call with the Hermes ringtone. 3. Answer: the Bot's opener within a few seconds; Mute and End from CallKit
 work. 4. Decline: the box logs `declined`. 5. Let one ring out: a missed call in Recents.
+
+## 7. A Talk call's screen
+
+The app's own Talk calls (Realtime, the Codex lane in `neo-codex-live.md`, Hermes Voice) run on the phone, so the
+box's call hub knows nothing of them, and a Bot's `show_on_screen` and `end_call` (`box/hermes-bot-call-display`,
+`/call/internal/end`) were refused with "no live call". `NeoTalkScreen` (`App/Calls`) fixes that:
+
+- While a Talk call to a Bot of the paired box runs (the gateway's host is the box's), it opens the call socket and
+  starts a silent `live` call for `<gatewayId>::<profile>`: no audio and no voice chat on the box, only the record
+  the tools look for. The gateway is the BFF's first one, the one the hub serves.
+- `call.display` and `call.display.clear` go on the Talk call's screen page, before the reply's card; Clear clears
+  both. The Bot ending the call (`ended_by_bot`) ends Talk.
+- Talk ending sends `call.end`. A reconnect joins the same call; after the hub's 15 s grace the call has no owner
+  and ends by itself, and Talk goes on without a screen. Refusals (`call_exists` while the Bot rings this phone,
+  `unavailable` for another gateway) leave Talk as it was.
+- While it runs, the hub refuses a ring from that Bot (`call_exists`), so a Bot can't ring a phone already talking
+  to it.
+
+The hub side is pinned by `box/call-hub/tests/talk-screen.test.mjs`. To check on the iPhone: call a Bot, ask it to
+show something on screen; the screen page opens with it. Ask it to hang up; Talk ends.

@@ -84,6 +84,7 @@
 		3410FFEB3FC8096040CB0051 /* MacSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A4A11EC6D6B7A4921F2455 /* MacSettingsView.swift */; };
 		34D0D4E9906E8DF93055D3EC /* PluginComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42D3F10067623357E4AED2B /* PluginComponents.swift */; };
 		34D437EAC8246B57F1F425E4 /* BoardScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B80A2D52337802C726FCD34 /* BoardScreen.swift */; };
+		34DDC34C18FC931FDD36213D /* NeoTalkScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68640DDBAC49B9DDCDE0B033 /* NeoTalkScreen.swift */; };
 		35173BA2B06CB20598C03A1C /* NeoInboxUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B613CB4041A51B51D62F9931 /* NeoInboxUITests.swift */; };
 		354AB71FDDB736B2F0A4C20F /* NeoActivityAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 55F7A0FE389ED3E791997A57 /* NeoActivityAssets.xcassets */; };
 		3611918C596271AF11D95B41 /* VoiceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E43882CEED9CA74CAC627E6 /* VoiceSettingsView.swift */; };
@@ -644,6 +645,7 @@
 		67B4D4B8F25FEAB57878392A /* TimeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeWidgets.swift; sourceTree = "<group>"; };
 		67B5248B4692CDC75A5AB856 /* NeoCallTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoCallTheme.swift; sourceTree = "<group>"; };
 		6810553DD1E22553799DA753 /* RequestParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestParts.swift; sourceTree = "<group>"; };
+		68640DDBAC49B9DDCDE0B033 /* NeoTalkScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoTalkScreen.swift; sourceTree = "<group>"; };
 		68A59EC81DA1C8C19D7BC75C /* BoardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardModel.swift; sourceTree = "<group>"; };
 		6A9D9E7062673029853F9AC4 /* MediaViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaViewer.swift; sourceTree = "<group>"; };
 		6AEDE12498FB9A1BE859B957 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
@@ -966,6 +968,7 @@
 				87EF44ADAFB2CCE39634F222 /* NeoPushKitHost.swift */,
 				2F6808A0D09D8217C8691F28 /* NeoRequests.swift */,
 				C13C529CBE39E54FE13335D5 /* NeoTalkCall.swift */,
+				68640DDBAC49B9DDCDE0B033 /* NeoTalkScreen.swift */,
 			);
 			path = Calls;
 			sourceTree = "<group>";
@@ -2327,6 +2330,7 @@
 				073840B1471D8EEC6ACEAE49 /* NeoRequests.swift in Sources */,
 				7B55DD364D1667748AFAF017 /* NeoSettingsSummaries.swift in Sources */,
 				5D0188EF0F1AB047A9F5ED29 /* NeoTalkCall.swift in Sources */,
+				34DDC34C18FC931FDD36213D /* NeoTalkScreen.swift in Sources */,
 				4A4CEF72C093AE64B7EC6843 /* NotificationSettingsView.swift in Sources */,
 				F1A530D80B10CB947B092D34 /* NowPlayingPublisher.swift in Sources */,
 				06E0B5537963FD6C53A09005 /* NumbersWidgets.swift in Sources */,

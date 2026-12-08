@@ -111,9 +111,20 @@ final class NeoBox {
         let talk = NeoTalkCall(calls: calls, box: self)
         talk.start()
         self.talk = talk
+        NeoTalkScreen.shared.follow(box: self)
     }
 
     var isPaired: Bool { box != nil }
+
+    /// Where a Talk call's screen is held (`NeoTalkScreen`): the box's call hub, when that gateway is the box's (the
+    /// same host) and the box is paired. The hub serves the BFF's first gateway, the one its call routes default to.
+    func screenTarget(for backend: BackendClient) async -> (gatewayId: String, makeLink: (String) -> (any CallLink)?)? {
+        restoreIfNeeded()
+        guard let box, box.baseURL.host() == backend.baseURL.host(), let bff = links.bff,
+              let gateway = try? await bff.gateways().first else { return nil }
+        let links = links
+        return (gateway.id, { links.makeCallLink(gatewayId: $0) })
+    }
 
     /// The line under the switch.
     var statusLine: String {

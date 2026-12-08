@@ -415,8 +415,9 @@ struct NeoTalkCallScreen: View {
         )
     }
 
+    /// What the Bot showed through the box (`NeoTalkScreen`, newest first), then the reply's card.
     private var displayItems: [CallDisplayItem] {
-        CallDisplayItem.talkCard(session.card, speaker: session.speakerName, dismissed: dismissedCard)
+        NeoTalkScreen.shared.display.items + CallDisplayItem.talkCard(session.card, speaker: session.speakerName, dismissed: dismissedCard)
     }
 
     var body: some View {
@@ -561,7 +562,10 @@ struct NeoTalkCallScreen: View {
                 }
             }
             .tag(CallContentPane.transcript)
-            NeoCallDisplayArea(items: displayItems, onClear: { dismissedCard = session.card })
+            NeoCallDisplayArea(items: displayItems, onClear: {
+                dismissedCard = session.card
+                NeoTalkScreen.shared.clear()
+            })
                 .environment(\.openURL, OpenURLAction { WebLink.opensFromChat($0) ? .systemAction : .discarded })
                 .tag(CallContentPane.screen)
         }
