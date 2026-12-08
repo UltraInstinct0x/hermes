@@ -7,7 +7,7 @@ from test_sending import MockCase, Socket, TOKEN
 
 
 class RequestLedger(MockCase):
-    backend_args = ("--experimental-ledger-rpc",)
+    flags = ("--experimental-ledger-rpc",)
 
     def box(self, path):
         return self.call("GET", path, headers={"Cookie": f"bff_device={TOKEN}"})

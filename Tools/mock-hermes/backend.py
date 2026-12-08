@@ -678,7 +678,35 @@ def emit(sid, kind, payload):
 
 
 def server_request(sid, method, params, timeout=300, on_open=None):
-    return LEDGER.server_request(sid, method, params, timeout, on_open)
+    """Asks the person something and waits for the answer. Hermes's session authority (0.23.3 and newer)
+    asks for approvals and clarifications with session events instead (`prompt_request`)."""
+    if ledger := globals().get("LEDGER"):
+        return ledger.server_request(sid, method, params, timeout, on_open)
+    if method in ("approval", "clarify") and prompt_shape(sid) == "events":
+        return prompt_request(sid, method, params, timeout)
+    rid = f"srq-{uuid.uuid4().hex[:12]}"
+    entry = {"event": threading.Event(), "result": None, "sid": sid, "declined": set(), "frame": {
+        "jsonrpc": "2.0", "id": rid, "method": method, "params": {"session_id": sid, **params}}}
+    with LOCK:
+        PENDING[rid] = entry
+        peers = [p for p in RUNTIME[sid]["peers"] if p in CLIENTS and p.answers_requests]
+        entry["asked"] = set(peers)
+    for peer in peers:
+        peer.send(entry["frame"])
+    answered = entry["event"].wait(timeout)
+    with LOCK:
+        PENDING.pop(rid, None)
+    if not answered:
+        emit(sid, "request.cancel", {"id": rid, "method": method, "reason": "timeout"})
+    return entry["result"]
+
+
+def open_requests(sid):
+    if ledger := globals().get("LEDGER"):
+        return ledger.open_requests(sid)
+    with LOCK:
+        return [{"id": rid, "method": e["frame"]["method"], "params": e["frame"]["params"]}
+                for rid, e in PENDING.items() if e["sid"] == sid]
 
 
 # Hermes Agent 0.23.4's session authority asks for approvals and clarifications as session events
@@ -2575,7 +2603,7 @@ def method_session_resume(params):
                 "info": {"model": PROFILES[profile]["model"], "running": runtime["running"]},
                 **live_turn(runtime), "running": runtime["running"], "session_key": stored,
                 "started_at": session["started_at"], "status": "streaming" if runtime["running"] else "idle",
-                "open_requests": LEDGER.open_requests(sid),
+                "open_requests": open_requests(sid),
                 **({"execution_generation": runtime.get("generation", 0), "prompts": native + open_prompts(sid),
                     "replay_epoch": runtime["epoch"], "last_sequence": runtime["seq"]}
                    if CONFIG.get("session_authority") else {})}
@@ -2990,7 +3018,7 @@ def method_events_since(params):
         frames = [e for e, _size in runtime["ring"] if e["seq"] > last]
         truncated = last < runtime.get("evicted_through", 0)
         return {"events": frames, "latest_seq": runtime["seq"], "truncated": truncated, "count": len(frames),
-                "epoch": EPOCH, "open_requests": LEDGER.open_requests(sid)}
+                "epoch": EPOCH, "open_requests": open_requests(sid)}
 
 
 def authority_events_since(sid, runtime, params):
@@ -3011,7 +3039,7 @@ def authority_events_since(sid, runtime, params):
               f"-> {len(frames)} events{', snapshot_required' if missing else ''}", flush=True)
         return {"events": frames, "latest_seq": latest, "last_sequence": latest, "epoch": runtime["epoch"],
                 "replay_epoch": runtime["epoch"], "truncated": missing, "snapshot_required": missing,
-                "count": len(frames), "open_requests": LEDGER.open_requests(sid)}
+                "count": len(frames), "open_requests": open_requests(sid)}
 
 
 ATTACH_BYTES_MAX = 25 * 1024 * 1024
@@ -3713,6 +3741,39 @@ class Handler(BaseHTTPRequestHandler):
             print(f"[backend] queue-elsewhere {RUNTIME[running[0]]['stored']} ({profile}): {answer['status']}, "
                   f"{len(RUNTIME[running[0]].get('queue', []))} held", flush=True)
             return self.send_json(200, {"ok": True, **answer})
+        if url.path == "/api/mock/answer-elsewhere":
+            # Mock-only: another device answers the newest open request (of `method`, if given) the way
+            # Hermes settles it: no event to the clients still showing its card (`RequestSync`).
+            with LOCK:
+                wanted = body.get("method")
+                rid = next((r for r in reversed(list(PENDING)) if not wanted or PENDING[r]["frame"]["method"] == wanted), None)
+                entry = PENDING.pop(rid, None) if rid else None
+                prompt_id = None if entry else next(
+                    (p for p in reversed(list(PROMPTS)) if not PROMPTS[p]["event"].is_set()
+                     and (not wanted or PROMPTS[p]["kind"] == wanted)), None)
+                prompt = PROMPTS.get(prompt_id) if prompt_id else None
+                if prompt is not None:
+                    # An authority prompt: answered as another device would, `<kind>.settled` to every
+                    # client, unless `"settle": false` keeps it quiet so the app's own answer comes second.
+                    first = (prompt["prompt"].get("choices") or [""])[0]
+                    prompt["result"] = body.get("result") or first
+                    if body.get("settle", True):
+                        prompt["event"].set()
+                    else:
+                        PROMPTS.pop(prompt_id, None)
+                        prompt["event"].set()
+            if prompt is not None:
+                return self.send_json(200, {"ok": True, "id": prompt_id, "method": prompt["kind"]})
+            if entry is None:
+                return self.send_json(404, {"detail": "No open request"})
+            method = entry["frame"]["method"]
+            questions = entry["frame"]["params"].get("questions") or []
+            default = ({"choice": "once", "all": False} if method == "approval" else
+                       {"answers": {q.get("qid", ""): (q.get("choices") or ["Yes"])[0] for q in questions}} if method == "clarify" else
+                       {"value": ""})
+            entry["result"] = body.get("result") or default
+            entry["event"].set()
+            return self.send_json(200, {"ok": True, "id": rid, "method": method})
         if url.path == "/api/mock/new-generation":
             # Mock-only: the chat with the newest open prompt moves to a new execution generation, as if
             # its turn had ended and another begun elsewhere, so an answer to that prompt is refused

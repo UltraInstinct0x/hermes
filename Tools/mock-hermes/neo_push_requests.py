@@ -4,6 +4,29 @@ import time
 import uuid
 
 
+def approval_hook(backend_globals, ledger, log):
+    def respond(params):
+        if "prompt_id" in params:
+            return backend_globals["method_approval_respond"](params)
+        request_id = params.get("request_id") or ""
+        with backend_globals["LOCK"]:
+            pending = backend_globals["PENDING"]
+            rid = next((rid for rid, entry in pending.items() if entry.get("frame", {}).get("method") == "approval"
+                        and entry["frame"]["params"].get("request_id") == request_id), None)
+        if rid is None and backend_globals["prompt_shape"](params.get("session_id") or "") == "events":
+            return backend_globals["method_approval_respond"](params)
+        stamp = time.strftime("%H:%M:%S", time.gmtime())
+        log(f"approval.respond {stamp}Z keys={sorted(params)} (older shape)")
+        with backend_globals["LOCK"]:
+            if rid is None or rid not in pending:
+                return {"resolved": 0}
+            by = backend_globals["CURRENT"].peer.identity
+            row = ledger.settle(rid, result={"choice": params.get("choice") or "deny"}, by=by, via="approval.respond")
+        return {"resolved": int(row is not None)}
+
+    return respond
+
+
 def request_hook(backend_globals, original_request, notices, gateway, state_by_kind,
                  log, chat_title, bot_of, profile_of, open_request, deliver, activity, withdraw):
     def request(sid, method, params, timeout=300):
