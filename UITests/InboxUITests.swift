@@ -86,6 +86,57 @@ final class InboxUITests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Bots use the same menu without Show, keep their own choice and mark only their own chats.
+    @MainActor
+    func testBotsFiltersStayIndependentOfChats() async throws {
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_OPEN", "bots",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let bots = app.buttons["Bots"].firstMatch
+        XCTAssertTrue(bots.waitForExistence(timeout: 30))
+        bots.tap()
+        let ada = row("Ada", in: app)
+        XCTAssertTrue(ada.waitForExistence(timeout: 30))
+
+        let filter = app.buttons["inbox.filter"].firstMatch
+        filter.tap()
+        XCTAssertFalse(app.buttons["All Chats"].exists, "Bots must not inherit the Chats source filter")
+        app.buttons["Mark All as Read"].tap()
+        try await eventually(timeout: 15) { !ada.label.contains("unread") }
+        ada.press(forDuration: 1.2)
+        app.buttons["Mark as Unread"].tap()
+        try await eventually(timeout: 15) { ada.label.contains("marked unread") }
+        choose("Unread", in: app)
+        XCTAssertTrue(ada.waitForExistence(timeout: 10))
+        XCTAssertFalse(row("Research Buddy", in: app).exists)
+        XCTAssertFalse(row("Scout", in: app).exists, "Hidden Bots stay out of filtered results")
+        XCTAssertTrue(app.buttons["inbox.filter.clear"].exists)
+
+        app.buttons["Chats"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["inbox.filter.clear"].exists, "The Bots filter must not narrow Chats")
+        choose("Running", in: app)
+        XCTAssertTrue((filter.value as? String)?.contains("Running") == true)
+        bots.tap()
+        XCTAssertTrue((filter.value as? String)?.contains("Unread") == true)
+        XCTAssertTrue(ada.exists)
+        app.buttons["inbox.filter.clear"].tap()
+        XCTAssertTrue(row("Research Buddy", in: app).waitForExistence(timeout: 10))
+        choose("Needs You", in: app)
+        XCTAssertTrue((filter.value as? String)?.contains("Needs You") == true)
+        app.buttons["inbox.filter.clear"].tap()
+        choose("Running", in: app)
+        XCTAssertTrue((filter.value as? String)?.contains("Running") == true)
+        app.buttons["Chats"].firstMatch.tap()
+        XCTAssertTrue((filter.value as? String)?.contains("Running") == true)
+    }
+
+    @MainActor
+    private func choose(_ title: String, in app: XCUIApplication) {
+        app.buttons["inbox.filter"].firstMatch.tap()
+        let option = app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ",")).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "No \(title) filter")
+        option.tap()
+    }
+
     @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
