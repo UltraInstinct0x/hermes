@@ -1,0 +1,48 @@
+# Neo: Realtime on the box's Codex sign-in
+
+Talk's Realtime normally comes from the gateway's own GPT-Live (`GET /api/audio/voice-live/status`
+says `gpt-live` and `available`), which needs an OpenAI API key on the box. A Bot whose gateway has
+no key can still call in Realtime when the box runs the `talk-desktop` plugin
+(Synero/hermes-live-voice): it brokers `gpt-live-1-codex` with the box's Codex sign-in
+(`codex app-server`), and the audio still goes by WebRTC from the device to OpenAI.
+
+## 1. When the lane is used
+
+- Realtime is the chosen engine (Settings → Voice & Audio), and the gateway's own GPT-Live isn't
+  available for the Bot.
+- `GET /api/plugins/talk-desktop/codex/status` answers `ok` with `codexOauth: "valid"`.
+
+Otherwise nothing changes: the gateway's own Realtime when it has a key, Hermes Voice when neither
+is there. If the lane can't connect, the call carries on as Hermes Voice, as it does today
+("Realtime couldn't connect. Using Hermes Voice.").
+
+## 2. How it fits
+
+- `RealtimeTalk` (shared) has one seam, `RealtimeLane`: who answers the SDP offer and how events
+  map each way. `RealtimeTalk.alternateLane` is set once by `NeoAppFeatures.start`.
+- `CodexLiveLane` (`Neo/App/`) answers through `POST codexlive/session {offer, profile, language}`
+  and stops the thread with `codexlive/stop` when the call ends (once, however often it finishes).
+- `CodexLiveEvents` (HermesKit) maps GPT-Live's v3 events to the ones `RealtimeTalk` already reads:
+  `input_transcript.added` / `output_transcript.added` → `session.input/output_transcript.delta`,
+  `delegation.created` → `session.delegation.created`; going out, `session.commentary.append` →
+  `delegation.context.append`. Events it doesn't know are dropped.
+- Barge-in is the client's job on this lane: while the voice speaks for more than 600 ms, three
+  100 ms ticks of input level above 0.11 send `codexlive/interrupt {turnId, threadId}`, once per
+  voice turn (the values the plugin's desktop half uses).
+
+## 3. On the box
+
+- The plugin lives in `~/.hermes/plugins/talk-desktop`, enabled in `plugins.enabled`, mounted by
+  `hermes serve` at `/api/plugins/talk-desktop/`. Its routes go through the BFF like any `/api/*`.
+- It finds `codex` on `PATH`, `~/.npm-global/bin`, `/usr/local/bin` or `~/.local/bin`; it needs a
+  Codex CLI with `realtime_conversation`, signed in with ChatGPT.
+- Its voice speaks the language set in `language_directive.txt` (used verbatim when present).
+- `codex/login/start` lets any paired device start a Codex sign-in on the box.
+
+## 4. The mock
+
+`Tools/mock-hermes/codex_live.py`: every plugin route answers 404 until
+`POST /api/mock/codex-live {"installed": true}`; `{"signed_in": false}` makes `codex/status` say
+`missing` and `codexlive/session` answer 502. `GET /api/mock/codex-live` lists the calls made. The
+mock's SDP answer can't connect, so a mock call shows the lane being asked and then the fall back to
+Hermes Voice; the WebRTC audio, the event mapping on a live session and barge-in need a real box.

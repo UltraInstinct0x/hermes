@@ -504,7 +504,9 @@ final class TalkSession: Identifiable, TalkDisplay {
     /// Realtime is chosen and the gateway offers it (`GET /api/audio/voice-live/status`).
     private static func realtimeOffered(_ backend: (client: BackendClient, profile: String?)?) async -> Bool {
         guard let backend, TalkPreferences.engine == .realtime else { return false }
-        return (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime == true
+        if (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime == true { return true }
+        // Hermes Neo: GPT-Live through another lane when the gateway's own has no key.
+        return await RealtimeTalk.alternateLane?(backend.client, backend.profile) != nil
     }
 
     private func startHermesVoice() async {
@@ -542,6 +544,9 @@ final class TalkSession: Identifiable, TalkDisplay {
     private func startRealtime(backend: (client: BackendClient, profile: String?)) async -> Bool {
         guard let graph = voice.runRealtime() else { return voice.state == .denied }
         let realtime = RealtimeTalk()
+        if (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime != true {
+            realtime.lane = await RealtimeTalk.alternateLane?(backend.client, backend.profile)
+        }
         realtime.onDelegation = { [weak self] id, prompt, context in self?.delegated(id, prompt: prompt, context: context) }
         realtime.onEnded = { [weak self] reason in self?.realtimeEnded(reason) }
         self.realtime = realtime

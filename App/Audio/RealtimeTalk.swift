@@ -18,9 +18,23 @@ import os
 /// barge-in would stop for a TV.
 /// WebRTC's Mac SDK has no custom audio device: there it uses its own Core Audio module and echo
 /// canceller, and the levels come from its statistics.
+/// Hermes Neo: GPT-Live brokered by something other than the gateway's own Realtime (`Neo/App/CodexLiveLane.swift`).
+/// It trades the SDP and maps the events both ways; nil from a mapping drops the event.
+@MainActor
+protocol RealtimeLane: AnyObject {
+    func answer(offer: String, for talk: RealtimeTalk) async throws -> String
+    func incoming(_ event: JSONValue) -> JSONValue?
+    func outgoing(_ event: JSONValue) -> JSONValue?
+    func ended()
+}
+
 @MainActor
 @Observable
 final class RealtimeTalk: NSObject {
+    /// Hermes Neo: the lane for a Bot whose gateway has no Realtime of its own, if any.
+    static var alternateLane: ((BackendClient, String?) async -> (any RealtimeLane)?)?
+    @ObservationIgnored var lane: (any RealtimeLane)?
+
     enum State: Equatable {
         case idle
         case connecting
@@ -130,10 +144,10 @@ final class RealtimeTalk: NSObject {
             self.loopback = loopback
             answer = try await loopback.answer(sdp)
         } else {
-            answer = try await backend.voiceLiveSession(offer: sdp, history: history, profile: profile)
+            answer = try await negotiate(sdp, backend: backend, history: history, profile: profile)
         }
         #else
-        answer = try await backend.voiceLiveSession(offer: sdp, history: history, profile: profile)
+        answer = try await negotiate(sdp, backend: backend, history: history, profile: profile)
         #endif
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             connection.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: answer)) { error in
@@ -213,6 +227,11 @@ final class RealtimeTalk: NSObject {
         var errorDescription: String? { String(localized: "Realtime couldn't connect.") }
     }
 
+    private func negotiate(_ sdp: String, backend: BackendClient, history: [JSONValue], profile: String?) async throws -> String {
+        if let lane { return try await lane.answer(offer: sdp, for: self) }
+        return try await backend.voiceLiveSession(offer: sdp, history: history, profile: profile)
+    }
+
     private func nextEventID(_ prefix: String) -> String {
         eventNumber += 1
         return "\(prefix)_\(eventNumber)"
@@ -220,6 +239,7 @@ final class RealtimeTalk: NSObject {
 
     @discardableResult
     private func send(_ event: JSONValue) -> Bool {
+        guard let event = lane == nil ? event : lane?.outgoing(event) else { return false }
         guard let channel, channel.readyState == .open, let data = try? JSONEncoder().encode(event) else { return false }
         return channel.sendData(RTCDataBuffer(data: data, isBinary: false))
     }
@@ -318,7 +338,8 @@ final class RealtimeTalk: NSObject {
     #endif
 
     private func handle(_ text: String) {
-        guard let event = JSONValue.parse(Data(text.utf8)), let type = event["type"]?.stringValue else { return }
+        guard let parsed = JSONValue.parse(Data(text.utf8)), let event = lane == nil ? parsed : lane?.incoming(parsed),
+              let type = event["type"]?.stringValue else { return }
         switch type {
         case "session.started":
             state = .live
@@ -371,6 +392,7 @@ final class RealtimeTalk: NSObject {
     private func finish(_ reason: String) {
         guard state != .ended(reason), state != .idle || connection != nil else { return }
         levelWatch?.cancel()
+        lane?.ended()
         channel?.close()
         connection?.close()
         channel = nil
