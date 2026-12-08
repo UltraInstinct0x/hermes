@@ -81,6 +81,10 @@ final class RealtimeTalk: NSObject {
     @ObservationIgnored private var fragments: [(isUser: Bool, text: String, at: Date)] = []
     /// Hermes Neo: when the last handoff was made, so words heard before it aren't taken for the next one.
     @ObservationIgnored private var lastDelegationAt = Date.distantPast
+    /// Hermes Neo: when the voice's words last came. A pause longer than `newReplyGap` starts a new reply, so the
+    /// caption never carries an old one on, and a shorter one (between sentences) keeps the caption up.
+    @ObservationIgnored private(set) var lastSaidAt = Date.distantPast
+    static let newReplyGap: TimeInterval = 3.5
     /// Hermes Neo: a result held until it's whole, by delegation, for a lane that reads it once (`wantsWholeResult`).
     @ObservationIgnored private var wholeResults: [String: String] = [:]
     @ObservationIgnored private var eventNumber = 0
@@ -369,7 +373,8 @@ final class RealtimeTalk: NSObject {
             let delta = event["delta"]?.stringValue ?? ""
             fragments.append((isUser, delta, .now))
             if fragments.count > 2000 { fragments.removeFirst(500) }
-            if isUser { heard += delta; saying = "" } else { saying += delta; heard = "" }
+            if !isUser, Date.now.timeIntervalSince(lastSaidAt) > Self.newReplyGap { saying = "" }
+            if isUser { heard += delta; saying = "" } else { saying += delta; heard = ""; lastSaidAt = .now }
             #if os(iOS)
             if isUser {
                 personSpoke = true

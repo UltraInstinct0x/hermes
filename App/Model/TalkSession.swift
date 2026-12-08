@@ -208,7 +208,14 @@ final class TalkSession: Identifiable, TalkDisplay {
             if isMuted, let at = voice.mutedSpeechAt, Date.now.timeIntervalSince(at) < 3 {
                 return (String(localized: "You're muted"), "")
             }
-            if let realtime { return realtime.heard.isEmpty ? nil : (realtime.heard, "") }
+            if let realtime {
+                // Hermes Neo: between two of the voice's sentences its caption stays up (`RealtimeCaption`).
+                if realtime.heard.isEmpty, Date.now.timeIntervalSince(realtime.lastSaidAt) < 2 {
+                    let said = RealtimeCaption.current(realtime.saying)
+                    return said.isEmpty ? nil : (said, "")
+                }
+                return realtime.heard.isEmpty ? nil : (realtime.heard, "")
+            }
             let settled = voice.heardFinal.trimmingCharacters(in: .whitespaces)
             let changing = voice.heardVolatile.trimmingCharacters(in: .whitespaces)
             guard SpokenAnswers.hasWords(settled + changing) else { return nil }
@@ -217,7 +224,11 @@ final class TalkSession: Identifiable, TalkDisplay {
             if SpokenAnswers.hasWords(voice.heard) { return (voice.heard, "") }
             return workingLine.map { ("", $0) }
         case .speaking:
-            if let realtime { return realtime.saying.isEmpty ? nil : (String(realtime.saying.suffix(160)), "") }
+            if let realtime {
+                // Hermes Neo: the sentence being said, as Hermes Voice shows it, not the reply so far.
+                let said = RealtimeCaption.current(realtime.saying)
+                return said.isEmpty ? nil : (said, "")
+            }
             guard let player = voice.player, let index = player.current, index < player.queued.count else { return nil }
             let next = index + 1 < player.queued.count ? " " + player.queued[index + 1].text : ""
             return (player.queued[index].text, next)

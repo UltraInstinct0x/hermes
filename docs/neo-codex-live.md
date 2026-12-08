@@ -64,3 +64,13 @@ one. `GET /api/mock/codex-live` lists the calls made. The mock's SDP answer can'
 call (on the iOS simulator: the lane is off on the Mac) shows the lane being asked and then the fall
 back to Hermes Voice; the WebRTC audio, the event mapping on a live session and barge-in need a real
 box.
+
+## 5. Captions
+
+- Talk's big captions show the sentence being said, as they do for Hermes Voice: the one still coming in, with the
+  one before it while it's under three words, at most 160 characters (`RealtimeCaption`). They used to show the
+  last 160 characters of the whole reply, so it ran on into one long block.
+- A pause of the voice's words over 3.5 s starts a new reply (the old one never carries on); a shorter pause (between
+  sentences, when the level drops) keeps the caption up for 2 s instead of blanking it.
+- Debug builds write the lane's events by shape (time, type, turn role, text length, whether the voice is heard),
+  never their words, to the app's `Library/Caches/codex-events.log`, to trace caption timing on a device.
