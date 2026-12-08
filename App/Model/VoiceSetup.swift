@@ -217,7 +217,9 @@ final class VoiceSetup {
                 facts.wake = (try? await roster.request("wake.status", params, timeout: .seconds(20))).map(WakeState.init(status:))
             }
             if let profile { botFacts[profile] = facts } else { self.facts = facts }
-            return VoiceSetupRules.statuses(facts, device: Self.device, profile: profile)
+            // Hermes Neo: Grok Live's row, while it's the chosen engine (`docs/neo-grok-live.md` §4).
+            let grokLive = profile == nil && TalkPreferences.engine == .grokLive ? [await backend.grokLiveStatus().setupStatus] : []
+            return VoiceSetupRules.statuses(facts, device: Self.device, profile: profile) + grokLive
         } catch {
             Self.logger.error("voice setup: \((error as NSError).domain, privacy: .public) \((error as NSError).code)")
             return Self.unknown(profile: profile, reason: String(localized: "This gateway didn't say what voice it has. It may need a newer Hermes Agent."), update: true)

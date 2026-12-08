@@ -562,6 +562,7 @@ of its own (Hermes: "API key only"), and its row says so.
 | Feature | Ready | Partly set up (and the fallback) |
 |---|---|---|
 | Talk | Realtime is offered ("Realtime · Cedar") | Hermes Voice answers, in the gateway's voice or the device's; Hermes's reason for no Realtime |
+| Grok Live (Hermes Neo, only while chosen; [neo-grok-live.md](neo-grok-live.md) §4) | The box's relay plugin has an xAI credential ("SuperGrok · Eve") | Not set up: the plugin is missing, or the box has no xAI sign-in (the box's reason, `hermes auth add xai-oauth`); Talk uses Hermes Voice |
 | Listen | The speech provider has its key or a sign-in that covers it ("ElevenLabs · Adam", "xAI") | Replies are read in the device's voice; also after a read fails on the gateway, in a sentence |
 | Voice messages | The transcription provider has its key or a sign-in that covers it, or needs none | The device transcribes; only "heard no words" needs the gateway |
 | Transcribe on the gateway (only while chosen) | "OpenAI, as you speak" (voice-config `stt.streaming`) | Calls transcribe on the device: the provider can't stream, its key is missing (Add Key…; with the xAI Grok sign-in: "the xAI sign-in doesn't cover transcribing as you speak, which needs XAI_API_KEY on the gateway"), `stt.streaming` is off (Turn On), or a call just failed |

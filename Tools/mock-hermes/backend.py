@@ -4260,6 +4260,11 @@ def main():
         codex_live = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(codex_live)
         codex_live.install(globals())
+        # Hermes Neo: the box's hermes-bot-grok-live relay, Grok Live on SuperGrok (docs/neo-grok-live.md).
+        spec = importlib.util.spec_from_file_location("mock_grok_live", here / "grok_live.py")
+        grok_live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(grok_live)
+        grok_live.install(globals())
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)
