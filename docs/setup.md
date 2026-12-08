@@ -99,6 +99,14 @@ Buttons are verbs in title case: Turn On, Install…, Check Again, Learn More.
   when the page or the row appears and again when Bot Mode connects or drops; each read lands as it
   comes back and gives up after 20 s, and a status waiting on a read says Checking… the first time
   round.
+  Within each group, exceptions precede ready features, preserving their original order among
+  peers. Ready rows omit the repeated visual Ready label, but keep their detail, destination and
+  full VoiceOver state. Feature pages still show the state explicitly.
+  **Request Sources** is a separate group: unavailable sources stay visible and connected sources
+  collapse under one count. A source uses a local Bot/gateway name only when the gateway identity
+  matches; otherwise it is labelled Request source rather than guessing a remote Bot's name.
+  Gateway/profile IDs are secondary text and remain selectable in Source Details alongside the
+  full status, fallback, setup steps and Check Again. Source statuses still count in Setup's summary.
 - **Check Again** reads everything again: a toolbar button on iPhone and iPad (glass, beside Done on
   iPad), a button beside the count on the Mac, with ⌘R. ⌘R is the Chat menu's Reload Conversation,
   so while Setup is the Settings tab shown, the list or a feature's page, that item reads Check

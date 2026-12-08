@@ -130,6 +130,11 @@ public struct SetupStatus: Identifiable, Hashable, Sendable {
 /// Settings → Setup's count (`docs/setup.md` §3): one list of statuses gives both the overview's
 /// summary and the row that opens it, so the two never disagree.
 public enum SetupSummary {
+    /// Keep exceptions ahead of ready features without shuffling peers between checks.
+    public static func exceptionsFirst(_ statuses: [SetupStatus]) -> [SetupStatus] {
+        statuses.filter { $0.state != .ready } + statuses.filter { $0.state == .ready }
+    }
+
     /// "Checking…" until the first check has answered; then "Everything is set up", "1 thing to
     /// set up" or "3 things to set up".
     public static func text(_ statuses: [SetupStatus], hasChecked: Bool) -> String {

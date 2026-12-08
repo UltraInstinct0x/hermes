@@ -1,0 +1,60 @@
+import XCTest
+
+/// P2 hierarchy against the localhost mock: concise entry points, complete detail pages.
+final class SettingsPolishUITests: XCTestCase {
+    @MainActor
+    func testSettingsLeadsWithActionsAndKeepsInventoryOnTheDestination() {
+        let app = launch()
+        let apps = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Apps and Tools'")).firstMatch
+        XCTAssertTrue(apps.waitForExistence(timeout: 30))
+        let attention = NSPredicate(format: "label CONTAINS 'need attention'")
+        expectation(for: attention, evaluatedWith: apps)
+        waitForExpectations(timeout: 30)
+        XCTAssertFalse(apps.label.contains("MCP servers"))
+        XCTAssertFalse(apps.label.contains("suggested"))
+
+        let memory = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Memory'")).firstMatch
+        expectation(for: NSPredicate(format: "label CONTAINS 'to review'"), evaluatedWith: memory)
+        waitForExpectations(timeout: 15)
+        XCTAssertFalse(memory.label.contains("notes"))
+        apps.tap()
+        XCTAssertTrue(app.navigationBars["Apps and Tools"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSetupGroupsHealthySourcesAndKeepsOfflineDetailsReachable() {
+        let app = launch(setup: true)
+        let connected = app.buttons["setup.connectedSources"]
+        for _ in 0..<10 {
+            if connected.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(connected.isHittable)
+        let live = app.buttons["setup.source.mock-gateway.default"]
+        XCTAssertFalse(live.exists)
+        connected.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        connected.tap()
+        let offline = app.buttons["setup.source.mock-offline."]
+        XCTAssertTrue(offline.exists)
+        offline.tap()
+        XCTAssertTrue(app.staticTexts["mock-offline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Offline. Requests may be missing."].exists)
+        XCTAssertTrue(app.buttons["Check Again"].exists)
+    }
+
+    @MainActor
+    private func launch(setup: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-HERMES_BOOTSTRAP_URL", "http://127.0.0.1:18642",
+            "-HERMES_BOOTSTRAP_KEY", "dev-key-0123456789abcdef",
+            "-HERMES_BOOTSTRAP_BACKEND", "http://127.0.0.1:19119",
+            "-HERMES_OPEN", "settings", "-HERMES_PLUGINS_ASKED", "YES",
+            "-HERMES_TIPS", "hide", "-HERMES_WHATS_NEW", "NO", "-push.primeDeclines", "2",
+        ]
+        if setup { app.launchArguments += ["-HERMES_SETTINGS_SETUP", "YES"] }
+        app.launch()
+        return app
+    }
+}
