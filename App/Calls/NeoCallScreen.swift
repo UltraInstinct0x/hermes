@@ -668,8 +668,7 @@ struct NeoTalkCallScreen: View {
     private func sendTyped() {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let chat = session.chat else { return }
-        chat.draft = text
-        chat.send()
+        chat.sendMessage(text)
         typed = ""
     }
 
