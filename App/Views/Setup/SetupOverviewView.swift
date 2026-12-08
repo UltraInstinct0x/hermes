@@ -9,6 +9,7 @@ struct SetupOverviewView: View {
     @State private var device = DeviceSetup.shared
     /// `-HERMES_SETTINGS_SETUP <id>` opens one feature (screenshots).
     @State private var opened: String? = DebugFlags.setupFeature
+    @State private var openedSource: LedgerSource.ID?
     @State private var editing: BotConfiguration?
     @State private var choosingProvider = false
     /// Whether this page is the one in front: a pushed feature page shows a failed fix itself.
@@ -118,7 +119,7 @@ struct SetupOverviewView: View {
             }
             .settingsPage(back: String(localized: "Setup"))
         }
-        .navigationDestination(for: LedgerSource.ID.self) { id in
+        .navigationDestination(item: $openedSource) { id in
             requestSourcePage(id).settingsPage(back: String(localized: "Setup"))
         }
     }
@@ -214,15 +215,27 @@ struct SetupOverviewView: View {
 
     private func requestSourceRow(_ source: LedgerSource) -> some View {
         let status = requestSourceStatus(source)
-        return NavigationLink(value: source.id) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(status.title).foregroundStyle(Theme.primaryText)
-                Text(source.profileID.map { "\(source.gatewayID) · \($0)" } ?? source.gatewayID)
-                    .font(.caption).foregroundStyle(Theme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                if source.state != .live { SetupStateLabel(state: status.state) }
+        return Button {
+            openedSource = source.id
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(status.title).foregroundStyle(Theme.primaryText)
+                    Text(source.profileID.map { "\(source.gatewayID) · \($0)" } ?? source.gatewayID)
+                        .font(.caption).foregroundStyle(Theme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if source.state != .live { SetupStateLabel(state: status.state) }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.tertiaryText)
+                    .accessibilityHidden(true)
             }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isLink)
         .accessibilityIdentifier("setup.source.\(source.gatewayID).\(source.profileID ?? "")")
     }
 

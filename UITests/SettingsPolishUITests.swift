@@ -47,7 +47,7 @@ final class SettingsPolishUITests: XCTestCase {
     @MainActor
     func testSetupGroupsHealthySourcesAndKeepsOfflineDetailsReachable() {
         let app = launch(setup: true)
-        let connected = app.buttons["setup.connectedSources"]
+        let connected = app.buttons.matching(identifier: "setup.connectedSources").firstMatch
         for _ in 0..<10 {
             if connected.isHittable { break }
             app.swipeUp()
