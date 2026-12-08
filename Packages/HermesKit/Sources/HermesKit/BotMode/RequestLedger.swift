@@ -518,8 +518,11 @@ public struct RequestLedgerClient: Sendable {
 
     public struct SessionScan: Sendable {
         public let rows: [LedgerRow]
+        /// The first failed chat's state; nil when every listed chat was checked.
         public let failure: LedgerSource.State?
         public let sessions: [JSONValue]
+        /// How many listed chats couldn't be checked.
+        public var failedSessions = 0
     }
 
     public static func scanLegacyRequests(
@@ -531,6 +534,7 @@ public struct RequestLedgerClient: Sendable {
         ])
         var rows: [LedgerRow] = []
         var failure: LedgerSource.State?
+        var failed = 0
         var sessions: [JSONValue] = []
         for session in listing["sessions"]?.arrayValue ?? [] {
             try Task.checkCancellation()
@@ -545,9 +549,10 @@ public struct RequestLedgerClient: Sendable {
                 throw CancellationError()
             } catch {
                 if failure == nil { failure = state(of: error) }
+                failed += 1
             }
         }
-        return SessionScan(rows: rows, failure: failure, sessions: sessions)
+        return SessionScan(rows: rows, failure: failure, sessions: sessions, failedSessions: failed)
     }
 
     public static func legacyRows(snapshot: JSONValue, sessionID: String, source: LedgerSource.ID) -> [LedgerRow] {

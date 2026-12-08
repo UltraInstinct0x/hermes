@@ -60,6 +60,18 @@ struct CodexLiveEventsTests {
         #expect(content.first?["text"]?.stringValue == "The NAS is at 61%.")
     }
 
+    @Test func aLongResultIsCutToWhatTheVoiceTakes() {
+        let long = String(repeating: "word ", count: 1000)
+        let source: JSONValue = .object([
+            "type": .string("session.commentary.append"), "delegation_id": .string("item_7"), "content": .string(long),
+        ])
+        guard case .array(let content)? = CodexLiveEvents.outgoing(source)?["content"] else {
+            Issue.record("the result has no content list")
+            return
+        }
+        #expect(content.first?["text"]?.stringValue?.count == CodexLiveEvents.resultLimit)
+    }
+
     @Test func progressMuteAndCloseHaveNoCodexEvent() {
         #expect(CodexLiveEvents.outgoing(event(#"{"type":"session.thinking.append","delegation_id":"item_7","content":"Hermes is working"}"#)) == nil)
         #expect(CodexLiveEvents.outgoing(event(#"{"type":"session.input_audio.mute"}"#)) == nil)

@@ -130,11 +130,16 @@ struct NeedsYouHub: View {
                 .surface(radius: Theme.Radius.card)
                 .accessibilityIdentifier("needsYou.caughtUp")
         case .uncheckedSources:
+            // Name what wasn't checked: the same gap can be a sleeping gateway or one chat that
+            // won't open, and only the name tells them apart (docs/neo-requests.md, Needs You).
+            let reason = LedgerCoverage.summary(feed.coverageGaps) { NeoRequestSources.label(for: $0, app: app) }
             let status = SetupStatus.unknown(id: "needs-you.coverage", title: String(localized: "Request sources"),
-                                             reason: String(localized: "Couldn't check some request sources."))
-            SetupNote(status: status, actionTitle: String(localized: "Check again")) {
+                                             reason: String(localized: "Couldn't check everything. \(reason)"))
+            SetupNote(status: status, actionTitle: feed.isChecking ? String(localized: "Checking…") : String(localized: "Check again")) {
                 Task { await app.refreshLedger() }
             }
+            .disabled(feed.isChecking)
+            .accessibilityIdentifier("needsYou.uncheckedSources")
         case .unlinked(let workspace):
             let status = GatewaySetup.needsBotMode(id: "needs-you.\(workspace.id)", title: String(localized: "Needs You"),
                                                    workspace.setup.facts)

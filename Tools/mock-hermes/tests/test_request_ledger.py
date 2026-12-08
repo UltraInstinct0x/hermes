@@ -188,6 +188,26 @@ class ReadOnlyLedger(MockCase):
         self.assertNotIn("outcome", settled)
 
 
+    def test_unreadable_chats_fail_resume_like_unavailable_storage(self):
+        ws, runtime, _ = self.open_chat()
+        self.submit(ws, runtime, "hello")
+        other, runtime, _ = self.open_chat()
+        self.submit(other, runtime, "hello")
+        status, _ = self.call("POST", "/api/mock/ledger-source", {"profile_id": "default", "unreadable_chats": 1})
+        self.assertEqual(status, 200)
+        self.addCleanup(self.call, "POST", "/api/mock/ledger-source", {"profile_id": "default", "unreadable_chats": 0})
+        listed = [row["id"] for row in self.rpc(ws, "session.list", {"profile": "default", "limit": 200, "include_hidden": True})["result"]["sessions"]]
+        broken = sorted(listed)[0]
+        reply = self.rpc(ws, "session.resume", {"session_id": broken, "profile": "default", "omit_messages": True})
+        self.assertEqual(reply["error"]["code"], 5000)
+        others = [key for key in listed if key != broken]
+        self.assertTrue(others)
+        reply = self.rpc(ws, "session.resume", {"session_id": others[0], "profile": "default", "omit_messages": True})
+        self.assertIn("result", reply)
+        status, _ = self.call("POST", "/api/mock/ledger-source", {"profile_id": "nobody", "unreadable_chats": 1})
+        self.assertEqual(status, 400)
+
+
 class LegacyPushAnswer(MockCase):
     relay = "simctl"
 
@@ -206,7 +226,6 @@ class LegacyPushAnswer(MockCase):
         status, snapshot = self.call("GET", "/bff/ledger", headers={"Cookie": f"bff_device={TOKEN}"})
         self.assertEqual(status, 200)
         self.assertIn(frame["id"], [row["request_id"] for row in snapshot["recent"]])
-
 
 class ExperimentalPushAnswer(MockCase):
     relay = "simctl"
