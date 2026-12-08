@@ -141,6 +141,7 @@ struct NeedsYouRows: View {
             actions()
         }
         .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: SidebarMetrics.rowRadius, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: SidebarMetrics.rowRadius, style: .continuous)
