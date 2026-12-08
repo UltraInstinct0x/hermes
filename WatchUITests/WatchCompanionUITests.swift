@@ -113,7 +113,7 @@ final class WatchCompanionUITests: XCTestCase {
         let app = launchRequests()
         let approval = app.buttons["watchRequest-srq-backup"]
         XCTAssertTrue(approval.waitForExistence(timeout: 5))
-        let refresh = app.buttons["watchRequestsRefresh"]
+        let refresh = app.navigationBars["Requests"].buttons.matching(identifier: "watchRequestsRefresh").firstMatch
         XCTAssertTrue(refresh.exists)
         XCTAssertTrue(refresh.isHittable)
         XCTAssertLessThan(refresh.frame.maxY, approval.frame.minY)
