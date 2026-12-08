@@ -10,17 +10,21 @@ struct NeedsYouHub: View {
 
     private enum Item: Identifiable {
         enum ID: Hashable {
-            case pending, caughtUp, uncheckedSources, waiting, history
+            case pending, caughtUp, uncheckedSources, unreadBoards, waiting, history
             case day(RequestHistory.Day)
             case card(LedgerRow.ID)
+            case boardCard(BoardRequest.ID)
+            case boardReceipt(BoardRequest.ID)
             case chat(UUID, String)
             case group(UUID, String)
             case unlinked(UUID)
         }
 
-        case pending(Int), caughtUp, uncheckedSources, waiting, history
+        case pending(Int), caughtUp, uncheckedSources, unreadBoards, waiting, history
         case day(RequestHistory.Day)
         case card(LedgerRow, date: Date, pending: Bool)
+        case boardCard(BoardRequest)
+        case boardReceipt(NeedsYouBoardFeed.Receipt)
         case chat(BotWorkspace, HermesSession)
         case group(BotWorkspace, GroupRoom)
         case unlinked(BotWorkspace)
@@ -30,10 +34,13 @@ struct NeedsYouHub: View {
             case .pending: .pending
             case .caughtUp: .caughtUp
             case .uncheckedSources: .uncheckedSources
+            case .unreadBoards: .unreadBoards
             case .waiting: .waiting
             case .history: .history
             case .day(let day): .day(day)
             case .card(let row, _, _): .card(row.id)
+            case .boardCard(let request): .boardCard(request.id)
+            case .boardReceipt(let receipt): .boardReceipt(receipt.id)
             case .chat(let workspace, let session): .chat(workspace.id, session.stableID)
             case .group(let workspace, let room): .group(workspace.id, room.id)
             case .unlinked(let workspace): .unlinked(workspace.id)
@@ -42,6 +49,7 @@ struct NeedsYouHub: View {
     }
 
     private var feed: NeedsYouFeed { app.needsYou }
+    private var boards: NeedsYouBoardFeed { app.needsYouBoard }
     private var workspaces: [BotWorkspace] { app.bots.compactMap { app.workspaces[$0.id] } }
 
     var body: some View {
@@ -63,6 +71,7 @@ struct NeedsYouHub: View {
                 }
             }
             .animation(reduceMotion ? nil : Theme.cardMotion, value: feed.snapshot?.open.map(\.id))
+            .animation(reduceMotion ? nil : Theme.cardMotion, value: boards.requests.map(\.id))
             .frame(maxWidth: 660, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
@@ -95,13 +104,22 @@ struct NeedsYouHub: View {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }
         let unlinked = workspaces.filter { $0.roster == nil }
-        var items: [Item] = [.pending(pending.count + chats.count)]
+        // Board cards waiting for an answer sit with the other requests (docs/neo-requests.md,
+        // Board questions).
+        let cards = boards.requests.map(Item.boardCard)
+        let unreadBoards = !boards.unreadGateways.isEmpty
+        var items: [Item] = [.pending(pending.count + cards.count + chats.count)]
         if feed.hasUncheckedSources { items.append(.uncheckedSources) }
+        if unreadBoards { items.append(.unreadBoards) }
         items += unlinked.map(Item.unlinked)
         items += pending
-        if pending.isEmpty, chats.isEmpty, unlinked.isEmpty, !feed.hasUncheckedSources { items.append(.caughtUp) }
+        items += cards
+        if pending.isEmpty, cards.isEmpty, chats.isEmpty, unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards {
+            items.append(.caughtUp)
+        }
         if !chats.isEmpty { items += [.waiting] + chats }
         items.append(.history)
+        items += boards.receipts.map(Item.boardReceipt)
         let now = Date.now
         let byDay = Dictionary(grouping: feed.hubHistory) {
             RequestHistory.Day(date: $0.date, now: now, calendar: calendar)
@@ -135,6 +153,14 @@ struct NeedsYouHub: View {
             SetupNote(status: status, actionTitle: String(localized: "Check again")) {
                 Task { await app.refreshLedger() }
             }
+        case .unreadBoards:
+            let names = boards.unreadGateways.map(VisibleText.of).joined(separator: ", ")
+            let status = SetupStatus.unknown(id: "needs-you.boards", title: String(localized: "Board"),
+                                             reason: String(localized: "Couldn't read the Board on \(names). Cards waiting there may be missing."))
+            SetupNote(status: status, actionTitle: String(localized: "Check again")) {
+                Task { await app.refreshLedger() }
+            }
+            .accessibilityIdentifier("needsYou.unreadBoards")
         case .unlinked(let workspace):
             let status = GatewaySetup.needsBotMode(id: "needs-you.\(workspace.id)", title: String(localized: "Needs You"),
                                                    workspace.setup.facts)
@@ -151,7 +177,7 @@ struct NeedsYouHub: View {
                 .font(.title3.weight(.semibold))
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
-            if feed.hubHistory.isEmpty {
+            if feed.hubHistory.isEmpty, boards.receipts.isEmpty {
                 Text("No earlier requests yet.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
@@ -170,6 +196,12 @@ struct NeedsYouHub: View {
                         await feed.loadRequestNames(row)
                     }
                 }
+        case .boardCard(let request):
+            NeedsYouBoardCard(app: app, request: request)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("needsYou.boardPending")
+        case .boardReceipt(let receipt):
+            NeedsYouBoardReceipt(app: app, receipt: receipt)
         case .chat(let workspace, let session):
             waitingChat(session.displayTitle, symbol: "bubble.left", workspace: workspace) {
                 app.select(workspace.id, in: router?.windowID)

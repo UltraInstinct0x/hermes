@@ -45,6 +45,8 @@ public enum WatchCompanion {
             public let gateway: UUID?
             let sessionID: String?
             let profile: String
+            /// Set for a Board card waiting for an answer (`BoardRequest`); nil for chat requests.
+            public var card: BoardRequest.ID? = nil
         }
 
         public struct Question: Identifiable, Codable, Sendable, Equatable {
@@ -77,6 +79,28 @@ public enum WatchCompanion {
             self.source = source
             self.content = content
             self.expiresAt = expiresAt
+        }
+
+        /// A Board card waiting for a typed answer: one question with no choices, so the Watch
+        /// offers its text field and dictation. The ID names the block it was asked on, so an
+        /// answer never lands on a newer question (`docs/watch.md` §3).
+        public init(board request: BoardRequest, source: String) {
+            id = ID(row: nil, requestID: "card-\(request.id.card)-\(request.blockEventID ?? 0)", gateway: request.id.gateway,
+                    sessionID: nil, profile: request.card.assignee ?? "", card: request.id)
+            self.source = source
+            content = .clarify([Question(id: Self.boardAnswerID, prompt: VisibleText.of(request.question), choices: [])])
+            expiresAt = nil
+        }
+
+        static let boardAnswerID = "answer"
+
+        /// The typed answer to a Board card, or nil when this isn't one or the answer is empty.
+        public func boardAnswer(for answer: RequestAnswer) -> String? {
+            guard id.card != nil, case .clarify(let answers) = answer, case .text(let text)? = answers[Self.boardAnswerID] else {
+                return nil
+            }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
         }
 
         public init?(row: LedgerRow, snapshot: JSONValue, gateway: UUID? = nil, source: String, now: Date = .now) {
@@ -278,5 +302,19 @@ public enum WatchCompanion {
         var result = AttributedString(text)
         if !intent.isEmpty { result.inlinePresentationIntent = intent }
         return result
+    }
+}
+
+extension WatchCompanion.Response {
+    /// The Watch's request list with the Board cards waiting for an answer added after the chat
+    /// requests (`docs/watch.md` §3). Cards still show when the chat requests couldn't be read; the
+    /// list is then marked incomplete, as it is when a Board couldn't be read.
+    public static func merging(_ requests: Self, boardCards: [WatchCompanion.RequestCard], boardsIncomplete: Bool) -> Self {
+        switch requests {
+        case .openRequests(let cards, let incomplete):
+            .openRequests(cards + boardCards, incomplete: incomplete || boardsIncomplete)
+        default:
+            boardCards.isEmpty ? requests : .openRequests(boardCards, incomplete: true)
+        }
     }
 }
