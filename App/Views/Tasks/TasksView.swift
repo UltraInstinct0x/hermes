@@ -26,7 +26,11 @@ struct TasksView: View {
     var body: some View {
         content
             .background(Theme.canvas)
+            #if HERMES_NEO
+            .navigationTitle("Routines")
+            #else
             .navigationTitle("Tasks")
+            #endif
             .toolbar {
                 #if os(iOS)
                 // iPad: over the list, after the sidebar button, so the sidebar button keeps the
@@ -196,7 +200,11 @@ struct TasksView: View {
                                               remove: { deleting = $0 })
                 }
             } footer: {
+                #if HERMES_NEO
+                Text("Routines are the gateway's scheduled jobs. Ask Hermes to “check the backups every morning” in any chat to add one.")
+                #else
                 Text("Tasks are the gateway's scheduled jobs. Ask Hermes to “check the backups every morning” in any chat to add one.")
+                #endif
             }
         }
         #if os(iOS)

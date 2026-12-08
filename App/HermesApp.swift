@@ -226,11 +226,17 @@ struct HermesCommands: Commands {
             .keyboardShortcut("2", modifiers: .command)
             .disabled(workspace?.roster == nil)
         Divider()
+        #if HERMES_NEO
+        Button("Routines") { workspace?.selection = .tasks }
+            .keyboardShortcut("1", modifiers: [.command, .shift])
+            .disabled(workspace == nil)
+        #else
         Button("Tasks") {
             workspace?.selection = .tasks
         }
         .keyboardShortcut("1", modifiers: [.command, .shift])
         .disabled(workspace == nil)
+        #endif
         Button("Skills") {
             workspace?.selection = .skills
         }

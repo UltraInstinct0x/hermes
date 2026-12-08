@@ -14,6 +14,20 @@ The toolbar keeps the filter button in both modes. On iPhone the gateway name an
 are inline, with one gateway menu (the server-rack button). The title does not duplicate
 the menu. At accessibility text sizes the status still moves to the first row.
 
+## Sidebar and gateway menu
+
+The gateway's scheduled jobs are **Routines**, as they are inside a Bot. The sidebar row,
+⌘K, the View menu (⇧⌘1), Search's scope, the screen's title and the built-in tool all say
+Routines. The code keeps `SidebarItem.tasks` and the `-HERMES_OPEN tasks` launch flag, so
+links and shortcuts still work. Upstream's [Tasks](tasks.md) covers the screen itself.
+
+The navigation rows are Needs You, then (in Bots mode, on iPad and Mac) New Bot and New
+Group Chat, then Routines. **All Bots** and **Skills** sit at the bottom of the gateway
+menu, below Edit Gateways, on every device. All Bots shows only in Bots mode, where its
+row was: it opens the Bots grid. Skills opens Skills; on the Mac the menu item shows
+⇧⌘2, which the View menu also carries. The place below Routines where Skills was stays
+empty for now. Upstream builds keep their rows ([design-to-swiftui.md](design-to-swiftui.md) §11).
+
 ## Composer
 
 On iPhone and iPad, Photos and Camera slide over the keyboard area. Drag or tap the
