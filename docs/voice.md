@@ -624,6 +624,9 @@ one-time `?ticket=`; a Bot is `?profile=`.
   the engine (`SpokenPlayer`).
 - The reply read is tied to its turn id; a message queued behind a finishing turn no longer
   re-reads the previous reply.
+- A message Hermes queues instead of starting its turn (a Bot Chat the gateway also owns forwards
+  it to the gateway's queue, which sends back only that turn's start and end) is read from the
+  turn it runs in, and never from an older reply the chat loaded after the call began.
 - Every reply in a call is read, not only the first: after a reply was heard to its end the
   player asked for the next sentence only near the start of its queue, so the next reply waited
   there unread.
