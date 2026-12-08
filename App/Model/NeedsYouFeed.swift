@@ -73,6 +73,7 @@ final class NeedsYouFeed {
         let entry: RequestHistory.Entry
         let names: RequestNames?
         let route: Route?
+        let gateway: UUID
         let receipt: String
     }
 
@@ -199,7 +200,12 @@ final class NeedsYouFeed {
         return true
     }
 
-    func forgetGateway(_ id: UUID) {
+    func forgetGateway(_ id: UUID, installID: String?) {
+        let removed = Set(settlements.filter {
+            $0.gateway == id || (installID != nil && $0.names?.installID == installID)
+        }.map(\.entry.id))
+        settlements.removeAll { removed.contains($0.entry.id) }
+        for key in removed { receipts[key] = nil }
         routes.remove(gateway: id)
         historyRoutes.remove(gateway: id)
     }
@@ -209,16 +215,18 @@ final class NeedsYouFeed {
         return LedgerSnapshot(open: open, recent: snapshot.recent, openCount: open.count, sources: snapshot.sources)
     }
 
-    private func settle(_ row: LedgerRow, receipt: String? = nil, names: RequestNames? = nil, route: Route? = nil) {
+    private func settle(_ row: LedgerRow, receipt: String? = nil, names: RequestNames? = nil, route: Route? = nil,
+                        routeGateway: UUID? = nil) {
+        guard let gateway = routes.gateway(for: row.id) ?? routeGateway else { return }
         if let index = settlements.firstIndex(where: { $0.entry.row.representsSameRequest(as: row) }) {
             if let receipt {
                 let previous = settlements[index]
                 settlements[index] = Settlement(entry: previous.entry, names: previous.names ?? names,
-                                                route: previous.route ?? route, receipt: receipt)
+                                                route: previous.route ?? route, gateway: previous.gateway, receipt: receipt)
             }
         } else {
             settlements.append(Settlement(entry: .init(row: row, date: .now), names: requestNames[row.id] ?? names,
-                                          route: routes[row.id] ?? route,
+                                          route: routes[row.id] ?? route, gateway: gateway,
                                           receipt: receipt ?? receipts[row.id] ?? String(localized: "No longer pending")))
         }
         if let snapshot { self.snapshot = removingSettled(from: snapshot) }
@@ -271,7 +279,7 @@ final class NeedsYouFeed {
                           workspace.roster === roster, app.workspaces[gateway] != nil else { continue }
                     let chat = row.sessionID.flatMap { workspace.session(forKey: workspace.unreadKey(forStoredSession: $0)) }
                     settle(row, receipt: receipt, names: RequestNames(installID: installID, bot: roster.bot(named: profile)?.title,
-                                                                     chat: chat?.title, approval: nil), route: route)
+                                                                     chat: chat?.title, approval: nil), route: route, routeGateway: gateway)
                 }
             }
             return

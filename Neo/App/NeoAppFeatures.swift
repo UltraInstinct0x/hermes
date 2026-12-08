@@ -26,8 +26,8 @@ final class NeoAppFeatures {
         #endif
     }
 
-    func gatewayRemoved(_ id: UUID) {
-        needsYou.forgetGateway(id)
+    func gatewayRemoved(_ id: UUID, installID: String?) {
+        needsYou.forgetGateway(id, installID: installID)
         #if os(iOS)
         watchRelay.gatewayRemoved()
         #endif
