@@ -36,7 +36,7 @@ enum SidebarMetrics {
     static let previewFont = Font.footnote
     static let gatewayFont = Font.title3.weight(.semibold)
     static let sectionFont = Font.footnote.weight(.semibold)
-    static let glyphColor = Theme.primaryText
+    static let glyphColor = Theme.secondaryText
     #endif
     /// The rows' inset from the sidebar's edges; the highlight sits inside it.
     static let listInset: CGFloat = 8

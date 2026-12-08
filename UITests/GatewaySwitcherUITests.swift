@@ -12,6 +12,21 @@ final class GatewaySwitcherUITests: XCTestCase {
     }
 
     @MainActor
+    func testGatewayHeadingSharesTheToolbarWithSettings() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPad keeps the gateway in the sidebar header")
+        let app = launch()
+        let settings = app.buttons["Settings"].firstMatch
+        let heading = app.navigationBars.staticTexts[first].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 15), "no Settings button in the root toolbar")
+        XCTAssertTrue(heading.waitForExistence(timeout: 5), "no gateway heading")
+        // The gateway identifies the workspace, not the page's content. Its heading belongs
+        // beside the toolbar controls rather than in a second, large-title row below them.
+        XCTAssertLessThanOrEqual(heading.frame.midY, settings.frame.maxY, "the gateway heading crowds the list below the toolbar")
+        XCTAssertTrue(app.buttons["sidebar.gatewayMenu"].firstMatch.isHittable, "the compact heading lost its gateway switcher")
+        attach("compact-gateway-heading")
+    }
+
+    @MainActor
     func testTheToolbarMenuSwitchesGatewaysAtRest() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPad keeps the switcher in the sidebar header")
         let app = launch()

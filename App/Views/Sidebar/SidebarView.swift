@@ -4,8 +4,8 @@ import SwiftUI
 
 /// The split view's sidebar: the gateway, Chats | Bots, search, the navigation rows, then the
 /// history or the roster (Elyx `blocks/sidebar.elyx`). On iPad and Mac it carries its own header
-/// and the connection footer. On iPhone it is the first screen: the gateway is the large title
-/// (its menu switches gateways), the connection its subtitle (from AX1 up the list's first row),
+/// and the connection footer. On iPhone it is the first screen: the gateway is the inline title,
+/// the leading menu switches gateways, and the connection is its subtitle (from AX1 up the list's first row),
 /// Settings top right, and the filter,
 /// search and compose sit in the bottom bar (`docs/design-to-swiftui.md` §6).
 struct SidebarView: View {
@@ -35,7 +35,7 @@ struct SidebarView: View {
         botRoster == nil && !isSearching && workspace.inboxFilter == .needsYou
     }
 
-    /// iPhone's connection status: the subtitle under the large title, or from AX1 up the list's
+    /// iPhone's connection status: the subtitle under the inline title, or from AX1 up the list's
     /// first row, where it wraps instead of being cut off (`docs/design-to-swiftui.md` §6).
     private var statusPlacement: ConnectionStatusPlacement {
         ConnectionStatusPlacement(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, isSearching: isSearching)
@@ -198,7 +198,7 @@ struct SidebarView: View {
     @ViewBuilder
     private func rowContent(roster botRoster: BotRoster?, searching isSearching: Bool) -> some View {
         if isCompact, statusPlacement.showsRow {
-            // The connection under the large title at the accessibility sizes, above the Chats /
+            // The connection below the toolbar at the accessibility sizes, above the Chats /
             // Bots switch, or above Tasks without Bot Mode. It isn't a button.
             ConnectionStatusLabel(workspace: workspace)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,7 +206,7 @@ struct SidebarView: View {
                 .modifier(SidebarRowInsets())
         }
         if isCompact, !isSearching, workspace.roster != nil {
-            // Chats | Bots under the large title, scrolling with the list.
+            // Chats | Bots below the compact toolbar, scrolling with the list.
             SidebarModeSwitcher(mode: $workspace.sidebarMode, unread: workspace.unread)
                 .padding(.bottom, 8)
                 .modifier(SidebarRowInsets())
@@ -765,7 +765,7 @@ struct GatewayMenuContent: View {
 }
 
 #if os(iOS)
-/// iPhone's list screen: the gateway as the large title, the connection under it (from AX1 up the
+/// iPhone's list screen: the gateway as the inline title, the connection under it (from AX1 up the
 /// list's first row says it instead, `ConnectionStatusPlacement`), the gateway menu
 /// leading the top bar, search in the bottom bar, and the unread count on the back button of what
 /// is pushed over it (`docs/design-to-swiftui.md` §6).
@@ -780,16 +780,15 @@ private struct CompactListChrome: ViewModifier {
         if isCompact {
             content
                 .navigationTitle(workspace.bot.name)
-                .navigationBarTitleDisplayMode(.large)
+                .navigationBarTitleDisplayMode(.inline)
                 // The system draws the subtitle on one line, so at the accessibility sizes it would
                 // stop mid-word: it stays empty there and the list's first row says it in full.
                 .navigationSubtitle(statusPlacement.showsSubtitle ? ConnectionStatus(workspace).line : "")
-                // A large title shows no menu mark and opens nothing until it collapses, so the
-                // switcher is a button of its own; the collapsed title opens the same menu.
+                // One persistent switcher, beside the compact title: no duplicate title menu or
+                // large heading between the toolbar and the list's content.
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { GatewayToolbarMenu(workspace: workspace) }
                 }
-                .toolbarTitleMenu { GatewayMenuContent(workspace: workspace) }
                 .searchable(text: $workspace.searchText, prompt: prompt)
                 .searchFocused(searchFocused)
                 .background {
