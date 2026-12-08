@@ -342,9 +342,6 @@ A call with Hermes or a Bot (`talk.elyx`). Code: `App/Model/TalkCenter.swift` (t
   and End as `LiveActivityIntent`s. It shows the face, the state and length, and the last words
   (updated at most every 4 s, the newest shown once the budget allows; the state and Mute at
   once, from the app, the Island or an AirPods stem). AirPods mute through `AVAudioApplication`.
-  The Lock Screen puts the face, title and timer above the status and last words, with a
-  44 pt round Mute control and a red **End** pill below. The expanded Island has 44 pt
-  minimum-height Mute and End button labels.
   A call ends with the app that ran it, but its Live Activity doesn't: one left by a crash or by
   the app being stopped mid-call is ended at the next launch (`TalkActivity.endLeftovers`).
 - **LiveCommunicationKit isn't used.** Apple presents it for calls between people (handles,
@@ -543,8 +540,7 @@ else asks it for a role and gets an `AudioLease`, whose events say when to pause
 stop.
 
 - **Roles, in priority order:** Talk > recording a voice message > Dictation > Listen > playing
-  a voice message > Hey Hermes listening (§4.6). Hermes Neo adds a call from a Bot above Talk
-  (`.call`, rung through CallKit; its session is CallKit's to activate: `docs/neo-calls.md` §1).
+  a voice message > Hey Hermes listening (§4.6).
 - **A higher role pauses or stops a lower one** (`AudioRole.whenPreempted(by:)`):
   - Listen and playback pause for a recording or dictation, and carry on after; they stop when a
     call starts;

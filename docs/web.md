@@ -51,9 +51,8 @@ Code: `VaultSource`, `VaultItem`, `VaultOrigin`, `VaultDraft`, `VaultClient`, `V
 
 ## 2. Where it lives
 
-- **iPhone and iPad:** Settings → Hermes on <gateway> → **Passwords**, after Memory ("Manage logins
-  and password managers" when connected). Source and login counts remain on the destination page,
-  which has two columns when it's at least 760 points wide (an iPad
+- **iPhone and iPad:** Settings → Hermes on <gateway> → **Passwords**, after Memory ("Hermes vault
+  and 1Password · 50 logins"). The page has two columns when it's at least 760 points wide (an iPad
   in landscape, `ipadPasswords`); otherwise a login pushes its own page.
 - **Mac:** a **Passwords** tab in Settings, between Apps & Tools and Memory
   (`macSettingsPasswords`): search, sources, logins, then cards and addresses on the left, the chosen

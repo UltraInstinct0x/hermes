@@ -99,14 +99,6 @@ Buttons are verbs in title case: Turn On, Install…, Check Again, Learn More.
   when the page or the row appears and again when Bot Mode connects or drops; each read lands as it
   comes back and gives up after 20 s, and a status waiting on a read says Checking… the first time
   round.
-  Within each group, exceptions precede ready features, preserving their original order among
-  peers. Ready rows omit the repeated visual Ready label, but keep their detail, destination and
-  full VoiceOver state. Feature pages still show the state explicitly.
-  **Request Sources** is a separate group: unavailable sources stay visible and connected sources
-  collapse under one count. A source uses a local Bot/gateway name only when the gateway identity
-  matches; otherwise it is labelled Request source rather than guessing a remote Bot's name.
-  Gateway/profile IDs are secondary text and remain selectable in Source Details alongside the
-  full status, fallback, setup steps and Check Again. Source statuses still count in Setup's summary.
 - **Check Again** reads everything again: a toolbar button on iPhone and iPad (glass, beside Done on
   iPad), a button beside the count on the Mac, with ⌘R. ⌘R is the Chat menu's Reload Conversation,
   so while Setup is the Settings tab shown, the list or a feature's page, that item reads Check
@@ -273,11 +265,6 @@ Where `can_apply` (a git checkout), Update Hermes… updates it from the app, af
 
 `HermesUpdateStart`, `HermesUpdateStatus.outcome(actionID:)` and `HermesUpdateRun` (HermesKit)
 hold these rules; `SetupCenter.updateHermes()` runs it.
-
-**Needs You** checks each source separately. A source with a working box ledger is Ready; without
-the box read view, available chat snapshots show open requests without history. Not authorized means
-signing in with access to that profile; an offline or failed source is Can't check. Check Again
-refreshes these states without answering or opening any request.
 
 ### 4.2a Long jobs: their lines as they run
 
@@ -547,8 +534,8 @@ iPad (`AVCaptureDevice.authorizationStatus`), adding to Photos on iPhone and iPa
 (`PHPhotoLibrary.authorizationStatus(for: .addOnly)`), and Face ID, Touch ID or the passcode
 (`LAContext`), which confirms widget approvals. Not asked yet is Ready ("Hermes asks the first
 time…"): the app asks where the feature starts, never from Setup. Denied: Not set up, what it
-stops and what still works, Open Settings (Settings → Apps → Neo on iPhone and iPad, the privacy
-pane on the Mac). Face ID turned off for Neo: Partly set up, the passcode stands in. No passcode: Not
+stops and what still works, Open Settings (the app's page on iPhone and iPad, the privacy pane on
+the Mac). Face ID turned off for Hermes: Partly set up, the passcode stands in. No passcode: Not
 set up.
 
 Where they're used: the microphone alert has Open Settings on every platform and covers voice

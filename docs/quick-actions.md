@@ -1,10 +1,5 @@
 # Quick actions: approvals and other requests from Hermes
 
-On iPhone, when Neo is paired with the box on a gateway’s host, Needs You and Watch
-Requests try that box’s ledger with the device credential, then the configured gateway’s
-ledger if the box ledger is unavailable. On Watch, native approvals and
-clarifications are listed after checking that they are still pending; answer them in Neo.
-
 Mid-turn, Hermes can stop and ask the person for something: permission to run a command, an
 answer to a question, a key, a password, a code, a sign-in. The app answers each request with a
 card of buttons and small inputs so the person rarely has to type. This document covers where the
@@ -146,10 +141,6 @@ the design's component names, used in code comments.
   or key for it is not sent, and the chat says "Not sent · already answered on another device".
   Questions, approvals, secrets, sudo and the vault prompts all work this way. The mock settles one
   as another device would with `POST /api/mock/answer-elsewhere {"method"}`.
-- Native approval and clarify cards opened from Needs You or a Lock Screen link are checked
-  against the session's `prompts` snapshot, not `open_requests`. While one is shown and the chat
-  moves on, `session.resume` with `omit_messages` refreshes that snapshot. If the exact prompt and
-  generation are no longer listed, the card leaves with "No longer waiting".
 
 ## 2. Request to card
 

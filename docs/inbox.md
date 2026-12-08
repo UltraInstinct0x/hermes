@@ -378,54 +378,12 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
 
 ## 5. Lists: filters, menus, swipes, counts
 
-- **Filters** (Chats and Bots): one filter button (`inboxFilterMenu`; `InboxFilterButton`) with a
+- **Filters** (Chats mode): one filter button (`inboxFilterMenu`; `InboxFilterButton`) with a
   menu: a Show section, then Only Unread n, Only Needs You n, Only Running n (one at a time;
   turning the one that's on off shows everything again), then Mark All as Read. On iPhone it
   leads the root's bottom toolbar, on iPad it sits in the sidebar's toolbar, on the Mac in the
   source list's titlebar and as View ▸ Filter. For anything but This App with no Only the button
   fills, and VoiceOver reads both choices ("This App", "Other Platforms, Unread").
-  Bots has the same Only choices, without Show. Each tab keeps its own Only choice. Bots filters
-  include visible Bots and group chats on this gateway, not hidden Bots; counts and Mark All as
-  Read cover that same scope. A waiting approval, question or key belongs to Needs You, not
-  Running; routines belong to Running. Group chats use the same locally known waiting request and
-  working members as their roster rows; closed rooms do not gain a new live activity subscription.
-  Bots search narrows these results further, and keyboard navigation follows their filtered order.
-  In either tab, the active filter has a heading, its scope and Clear filter. Matching rows keep
-  their faces, previews, badges and actions inside the existing rounded surface and hairline;
-  Increase Contrast strengthens the edge. Clearing the filter restores the plain list.
-- **Needs You** shows open requests across connected profiles and gateways, including chats not
-  open on this device. It refreshes on connect, when the app returns or the network comes back,
-  on request frames, native approval/question events and session changes, and every 30 seconds
-  while visible. Settled notification links still open the owning chat without showing answer controls.
-  Live and unsupported ledger sources are scanned through session snapshots, including
-  native `prompts`, without opening a chat. Successfully checked sessions replace stale box
-  requests; an unreachable session never counts as an empty one. Chat answers immediately
-  remove the same request from the feed, and stale box copies cannot bring it back.
-  The box ledger is read-only. To answer
-  an approval, Hermes attaches to its owning session and verifies the raw request ID in its
-  live snapshot. Allow Once appears only when the whole command is shown, including long scripts.
-  Canonical native prompts don't require legacy `tool_name` or `smart_denied` fields to be
-  reviewed in the app. Flagged commands show the safety warning and **Run Once Anyway**, never
-  a plain Approve action; notifications and the Lock Screen retain their stricter restrictions.
-  Edits, memory saves, payments and requests Hermes can't verify open their chat instead.
-  Requests show the Bot and chat
-  when known; a chat already represented by its request doesn't repeat below the ledger.
-  Pending cards start collapsed. Tap their summary to reveal **Approve** (once), **Reject**,
-  or single-choice question rows matching the chat card, plus **Type an answer** to open the
-  owning chat. The full verified command or question stays above its actions; a collapsed card
-  never sends an answer. Multi-select and multi-question requests open their chat instead.
-  The same cards appear in Bots → Needs You for the selected gateway's visible, search-matching
-  profiles, without repeating the represented Bot row. Groups and unrepresented waiting Bots
-  keep their existing rows. Responses recheck the exact request and use its owning profile;
-  stale requests settle without sending. Earlier entries are receipts, not expandable controls.
-  Open requests and waiting chats precede **Earlier**, which pages older settlements; the box
-  doesn't report outcomes or answerers. "Answer
-  sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
-  Per-profile connection diagnostics stay out of this feed; setup details live in Settings.
-  Without the box, available chat snapshots
-  show open requests without history.
-  With no requests or matching chats, the empty message is a self-sizing list row above
-  **Earlier**, not an overlay; its full text and history scroll together at every text size.
 - **Show** picks which chats the list holds, by the session's `source`
   ([sessions-and-models.md](sessions-and-models.md) §1; `SessionOrigin`, `InboxShow`):
   - **This App**, the default: chats started here, in Hermes Desktop or another API client (no
@@ -459,8 +417,8 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   the list where it was left. With one list for both modes every switch replaced each row, and
   AppKit compared and measured the whole list again, which held up the window for a quarter of a
   second or more. While Bots shows, the chats list keeps what it showed before the switch, with
-  no search results in it (entering Bots clears the search). The filter button stays in the
-  toolbar in both modes, so a switch doesn't build it again. iPhone and iPad
+  no search results in it (entering Bots clears the search). Bots mode hides the toolbar's filter
+  button instead of taking it out, so a switch doesn't build the toolbar again. iPhone and iPad
   keep one list for every mode.
 - **Empty lists** (`CaughtUpState`): an Only with nothing in it shows "You're all caught up". A
   Show that holds nothing, once every page is in, says so, with or without an Only: "No chats
