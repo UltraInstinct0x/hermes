@@ -509,9 +509,7 @@ struct SidebarView: View {
     @ViewBuilder
     private var stateView: some View {
         if let roster = botRoster {
-            if workspace.botInboxFilter == .all || !roster.hasLoaded {
-                botsState(roster)
-            }
+            botsState(roster)
         } else if isSearching {
             if workspace.search.isEmpty {
                 SearchEmptyState(search: workspace.search)
@@ -585,7 +583,11 @@ struct SidebarView: View {
         case .failed:
             EmptyView()
         case .online:
-            if roster.hasLiveList, roster.profiles.isEmpty {
+            if workspace.botInboxFilter != .all {
+                // Filtered empty results live below their heading, but sign-in and connection
+                // recovery above must remain reachable whichever filter is selected.
+                EmptyView()
+            } else if roster.hasLiveList, roster.profiles.isEmpty {
                 SidebarState(
                     symbol: "face.smiling",
                     title: String(localized: "No Bots yet"),

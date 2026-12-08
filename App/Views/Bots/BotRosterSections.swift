@@ -30,7 +30,7 @@ struct BotRosterSections: View {
                     botRow(bot)
                 }
             }
-            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, roster.hasLoaded {
+            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, roster.state.isOnline {
                 Group {
                     if query.isEmpty {
                         CaughtUpState(filter: workspace.botInboxFilter, bots: true)
