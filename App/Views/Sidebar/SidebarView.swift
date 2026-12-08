@@ -113,8 +113,10 @@ struct SidebarView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .overlay {
-                stateView
-                    .padding(.top, isSearching ? 0 : navigationHeight)
+                if !showsNeedsYou {
+                    stateView
+                        .padding(.top, isSearching ? 0 : navigationHeight)
+                }
             }
             .toolbar { toolbar }
             #if os(iOS)
@@ -223,6 +225,14 @@ struct SidebarView: View {
             // What was said, not only titles (`docs/search.md`).
             SearchResultsSection(workspace: workspace)
         } else if showsNeedsYou {
+            if let ledger = app.needsYou.snapshot, ledger.open.isEmpty, ledger.recent.isEmpty,
+               ledger.sources?.allSatisfy({ $0.state == .live }) != false, workspace.inboxSessions.isEmpty {
+                // History shares the list with this message, so both grow and scroll together.
+                CaughtUpState(filter: .needsYou)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(SidebarRowInsets())
+                    .accessibilityIdentifier("needsYou.empty")
+            }
             NeedsYouRows(app: app, windowID: router?.windowID)
             sessionSections
         } else {
@@ -502,12 +512,6 @@ struct SidebarView: View {
         } else if isSearching {
             if workspace.search.isEmpty {
                 SearchEmptyState(search: workspace.search)
-            }
-        } else if showsNeedsYou {
-            if let ledger = app.needsYou.snapshot, ledger.open.isEmpty, ledger.recent.isEmpty,
-               ledger.sources?.allSatisfy({ $0.state == .live }) != false, workspace.inboxSessions.isEmpty {
-                CaughtUpState(filter: .needsYou)
-                    .allowsHitTesting(false)
             }
         } else if workspace.showHoldsNothing {
             // The gateway has chats, none of them from where Show looks (`docs/inbox.md` §5), so

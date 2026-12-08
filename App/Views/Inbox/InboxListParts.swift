@@ -288,6 +288,7 @@ struct CaughtUpState: View {
             Text(title)
                 .font(.headline)
                 .foregroundStyle(Theme.primaryText)
+                .multilineTextAlignment(.center)
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)

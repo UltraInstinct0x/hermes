@@ -39,6 +39,22 @@ class RequestLedger(MockCase):
     def answer_payload(ledger_id, choice, profile="default"):
         return {"id": ledger_id, "profile": profile, "result": {"choice": choice}}
 
+    def test_empty_state_fixture_clears_only_settled_requests(self):
+        chat, _, request = self.approval()
+        device = self.device("fixture")
+        ledger_id = request["params"]["ledger_id"]
+        status, _ = self.call("POST", "/api/mock/ledger-source", {"clear_settled": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.box("/bff/ledger")[1]["open_count"], 1)
+        self.rpc(device, "request.answer", self.answer_payload(ledger_id, "deny"))
+        self.until_event(chat, "request.resolved")
+        self.assertEqual(len(self.box("/bff/ledger")[1]["recent"]), 1)
+        status, _ = self.call("POST", "/api/mock/ledger-source", {"clear_settled": True})
+        self.assertEqual(status, 200)
+        snapshot = self.box("/bff/ledger")[1]
+        self.assertEqual(snapshot["open"], [])
+        self.assertEqual(snapshot["recent"], [])
+
     def test_two_identical_prompts_race_exactly_one_wins_without_attached_chat(self):
         chat, first_session, first = self.approval()
         _, second_session, second = self.approval()

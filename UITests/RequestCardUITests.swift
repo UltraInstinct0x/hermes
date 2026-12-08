@@ -26,6 +26,44 @@ final class RequestCardUITests: XCTestCase {
     }
 
     @MainActor
+    func testNeedsYouEmptyStateKeepsHistoryBelowAtAccessibilitySizes() async throws {
+        let stopped = try await mock("stop-turns", [:])
+        XCTAssertEqual(stopped, 200)
+        let cleared = try await mock("ledger-source", ["clear_settled": true])
+        XCTAssertEqual(cleared, 200)
+        let ledger = try await federatedLedger()
+        XCTAssertEqual(ledger["open"]?.count, 0)
+        XCTAssertEqual(ledger["recent"]?.count, 0)
+
+        for size in ["AccessibilityMedium", "AccessibilityLarge", "AccessibilityExtraLarge",
+                     "AccessibilityExtraExtraLarge", "AccessibilityExtraExtraExtraLarge"] {
+            for appearance in ["light", "dark"] {
+                let app = try await showNeedsYou([
+                    "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)",
+                    "-appearance", appearance,
+                ])
+                let empty = app.descendants(matching: .any)["needsYou.empty"].firstMatch
+                XCTAssertTrue(empty.waitForExistence(timeout: 20))
+                XCTAssertTrue(empty.label.contains("Nothing needs you"))
+                XCTAssertTrue(empty.label.contains("Hermes isn’t waiting on you in any chat."))
+                let history = app.buttons["Load Earlier"]
+                for _ in 0..<8 where !history.isHittable { app.swipeUp() }
+                XCTAssertTrue(history.isHittable, "History must remain reachable at \(size)")
+                XCTAssertLessThanOrEqual(empty.frame.maxY, history.frame.minY,
+                                         "Empty message must not overlap history at \(size)")
+                let earlier = app.staticTexts["Earlier"]
+                XCTAssertTrue(earlier.exists)
+                XCTAssertLessThanOrEqual(empty.frame.maxY, earlier.frame.minY)
+                attachScreenshot("needs-you-empty-\(size)-\(appearance)")
+                history.tap()
+                XCTAssertTrue(history.waitForNonExistence(timeout: 10), "Empty history should finish paging")
+                XCTAssertTrue(empty.exists)
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
     func testNeedsYouAcrossChatsBeforeAnswering() async throws {
         _ = try await seedNeedsYouApprovals()
         for appearance in ["light", "dark"] {
@@ -429,7 +467,7 @@ final class RequestCardUITests: XCTestCase {
     }
 
     /// `POST /api/mock/<path>` on the mock backend, with the dashboard's session token; its status.
-    private func mock(_ path: String, _ body: [String: String]) async throws -> Int? {
+    private func mock(_ path: String, _ body: [String: Any]) async throws -> Int? {
         let (backend, token) = try await mockBackend()
         var request = URLRequest(url: backend.appending(path: "api/mock/\(path)"))
         request.httpMethod = "POST"
