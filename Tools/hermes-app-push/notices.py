@@ -427,9 +427,6 @@ def apns_request(device: dict, notice: Notice, gateway: dict, open_count: int, r
         aps["sound"] = "default"
     content = notice.content(gateway, open_count, resolved, read)
     _fit(aps, content)
-    if notice.kind == "approval" and content.get("command") != notice.extra.get("command"):
-        content["command_is_exact"] = False
-        aps["category"] = OPEN
     request = {
         "token": device["token"], "environment": device.get("environment", "production"), "topic": device["topic"],
         "push_type": "alert", "priority": 10 if level in ("time-sensitive", "active") else 5,
@@ -472,6 +469,9 @@ def _fit(aps: dict, content: dict) -> None:
         if size <= MIN_TEXT:
             break
         holder[key] = cut(holder[key], max(MIN_TEXT, size // 2))
+        if key == "command" and content["kind"] == "approval":
+            content["command_is_exact"] = False
+            aps["category"] = OPEN
     if payload_size(aps, content) > MAX_PAYLOAD:
         # Only the ids are left to give: the requests answered lately, then the extra questions.
         content.pop("resolved", None)

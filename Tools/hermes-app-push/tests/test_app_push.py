@@ -2080,6 +2080,26 @@ def test_a_long_non_ascii_approval_or_question_fits_the_relay(hermes):
     assert len(content["questions"]) >= 1 and all(q["question"] for q in content["questions"])
 
 
+def test_clipping_an_open_only_approval_accounts_for_final_metadata(hermes, monkeypatch):
+    notices = sys.modules[_core_module().__name__.rsplit(".", 1)[0] + ".notices"]
+    key = _device_key()
+    device = {"token": "ab" * 32, "topic": "co.caffeinatedcode.hermes", "public_key": _public_key(key)}
+    gateway = {"id": "inst_test", "name": "Test Mac"}
+    monkeypatch.setattr(notices.time, "time", lambda: 1800000000.0)
+    approval = notices.approval(request_id="request", session_id="chat", chat="c" * 425,
+                                gateway_name=gateway["name"], command="echo " + "x" * 595, description="d" * 200,
+                                choices=["once", "session", "always", "deny"], expires_at=1800000300, smart_denied=True)
+    approval.extra.update({"answer": {"via": "socket", "session_id": "chat"}, "answerable": True,
+                           "ledger_id": "l" * 32, "gateway_id": "g" * 32, "profile_id": "p" * 16,
+                           "deadline": 1800000300})
+    assert approval.extra["command_is_exact"] is True
+    request = notices.apns_request(device, approval, gateway, 3, [f"{i:032x}" for i in range(20)])
+    assert len(json.dumps(request["payload"], ensure_ascii=False, separators=(",", ":")).encode()) <= 4096
+    content = opened(key, request)
+    assert request["payload"]["aps"]["category"] == "OPEN"
+    assert content["command"].endswith("…") and content["command_is_exact"] is False
+
+
 def test_read_and_presence_check_their_ids(copies, tmp_path):
     core = copies("app_push_ids")
     push = core.Push(store=core.Store(tmp_path), later=Later())
