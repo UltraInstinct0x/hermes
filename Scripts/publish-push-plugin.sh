@@ -18,7 +18,8 @@ if git diff --cached --quiet; then
   echo "nothing to publish"
   exit 0
 fi
-command git commit -q -m "$MESSAGE"
+# Public plugin commits use the fork owner's GitHub noreply email.
+command git -c user.email="UltraInstinct0x@users.noreply.github.com" commit -q -m "$MESSAGE"
 git push -q origin HEAD:refs/heads/main
 echo "published $(git rev-parse --short HEAD) to $REPO"
 # The app installs a pinned commit (AppPlugin.push in HermesKit, docs/plugins.md §7).
