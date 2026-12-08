@@ -307,11 +307,7 @@ public final class PushRegistrar {
             }
         } catch BFFError.envelope(_, _, 401), BFFError.envelope(_, _, 403),
                 BFFError.unexpectedStatus(401), BFFError.unexpectedStatus(403) {
-            let before = pushTokensEnabled
-            pairingRefused = true
-            setServerEnabled(nil)
-            update { $0.lastError = "Your box did not accept this phone. Check again to reconnect." }
-            notifyGate(before)
+            markPairingRefused()
         } catch {
             update { $0.lastError = "Could not reach your box to read the push status." }
         }
@@ -379,15 +375,28 @@ public final class PushRegistrar {
     }
 
     private func send(_ registration: APNsRegistration) async {
-        guard !isForgetting, let api else { return }
+        guard !isForgetting, !pairingRefused, let api else { return }
         var registration = registration
         registration.topic = topic
         do {
             try await api.apnsRegister(registration)
-            update { $0.lastError = nil }
+            if !pairingRefused { update { $0.lastError = nil } }
+        } catch BFFError.envelope(_, _, 401), BFFError.envelope(_, _, 403),
+                BFFError.unexpectedStatus(401), BFFError.unexpectedStatus(403) {
+            markPairingRefused()
         } catch {
-            update { $0.lastError = "Could not tell your box about this phone's push tokens. Reopen the app to retry." }
+            if !pairingRefused {
+                update { $0.lastError = "Could not tell your box about this phone's push tokens. Reopen the app to retry." }
+            }
         }
+    }
+
+    private func markPairingRefused() {
+        let before = pushTokensEnabled
+        pairingRefused = true
+        setServerEnabled(nil)
+        update { $0.lastError = "Your box did not accept this phone. Check again to reconnect." }
+        notifyGate(before)
     }
 
     private func setServerEnabled(_ value: Bool?) {

@@ -11,6 +11,7 @@ private final class FakeBox: PushServing, @unchecked Sendable {
     private var _unregistrations: [APNsUnregistration] = []
     var status: APNsStatus?
     var statusFailure: BFFError?
+    var registrationFailure: BFFError?
     var failRegister = false
     var failUnregister = false
     var afterUnregister: (@MainActor @Sendable () async -> Void)?
@@ -25,6 +26,7 @@ private final class FakeBox: PushServing, @unchecked Sendable {
     }
 
     func apnsRegister(_ registration: APNsRegistration) async throws {
+        if let registrationFailure { throw registrationFailure }
         if failRegister { throw BFFError.unreachable(detail: "down") }
         lock.withLock { _registrations.append(registration) }
     }
@@ -214,6 +216,31 @@ struct PushRegistrarTests {
         await rig.registrar.start(preferences: .suggested)
         #expect(!rig.registrar.pairingRefused && rig.registrar.pushTokensEnabled)
         #expect(rig.box.registrations.count == registrations.count + 1)
+    }
+
+    @Test(arguments: [
+        BFFError.envelope(code: "unauthorized", message: "Requires device", status: 401),
+        BFFError.unexpectedStatus(403),
+    ])
+    func aRegistrationRefusalInvalidatesAnEnabledPairing(failure: BFFError) async {
+        let rig = Rig()
+        await rig.registrar.start(preferences: .suggested)
+        #expect(rig.state.serverEnabled == true)
+        let registrations = rig.box.registrations.count
+
+        rig.box.registrationFailure = failure
+        await rig.registrar.preferencesChanged(.suggested)
+        #expect(rig.registrar.pairingRefused && !rig.registrar.pushTokensEnabled)
+        #expect(rig.state.serverEnabled == nil)
+        #expect(rig.registrar.diagnostics.lastError == "Your box did not accept this phone. Check again to reconnect.")
+        await rig.registrar.handle(.pushToStart(kind: .requests, token: "r1"))
+        #expect(rig.box.registrations.count == registrations)
+
+        rig.box.registrationFailure = nil
+        rig.registrar.attach(rig.box)
+        await rig.registrar.start(preferences: .suggested)
+        #expect(!rig.registrar.pairingRefused && rig.registrar.pushTokensEnabled)
+        #expect(rig.box.registrations.last?.pushToStartTokens == ["requests": "r1"])
     }
 
     @Test func tokensAreSentWithTheirKindAndTheDeviceTokenOnlyWhenAlertsAreOn() async {
