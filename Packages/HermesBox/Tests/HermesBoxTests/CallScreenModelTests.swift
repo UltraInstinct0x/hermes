@@ -73,6 +73,21 @@ struct CallScreenModelTests {
         #expect(lines.first?.isLive == false)
     }
 
+    @Test func talkLinesIncludeLiveRealtimeSayingWhenPresent() {
+        let lines = CallTranscriptLine.fromTalk(
+            lines: [],
+            heard: "",
+            saying: "Sure, looking at that now.",
+            botName: "Hermes"
+        )
+        #expect(lines.count == 1)
+        #expect(lines.first?.id == "live-saying")
+        #expect(lines.first?.isPerson == false)
+        #expect(lines.first?.speaker == "Hermes")
+        #expect(lines.first?.text == "Sure, looking at that now.")
+        #expect(lines.first?.isLive == true)
+    }
+
     @Test func talkCardWrapsMarkdownUnlessEmptyOrDismissed() {
         #expect(CallDisplayItem.talkCard(nil, speaker: "Hermes", dismissed: nil).isEmpty)
         #expect(CallDisplayItem.talkCard("", speaker: "Hermes", dismissed: nil).isEmpty)

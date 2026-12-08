@@ -41,10 +41,11 @@ public struct CallTranscriptLine: Sendable, Equatable, Identifiable {
         return result
     }
 
-    /// Talk's transcript lines plus any in-flight `heard` speech, shaped like a box call's transcript.
+    /// Talk's transcript lines plus any in-flight `heard` or `saying` speech, shaped like a box call's transcript.
     public static func fromTalk(
         lines: [(id: String, isUser: Bool, text: String)],
         heard: String,
+        saying: String = "",
         botName: String
     ) -> [CallTranscriptLine] {
         let bot = botName.isEmpty ? "Bot" : botName
@@ -58,6 +59,9 @@ public struct CallTranscriptLine: Sendable, Equatable, Identifiable {
         }
         if !heard.isEmpty {
             result.append(CallTranscriptLine(id: "partial", isPerson: true, speaker: personName, text: heard, isLive: true))
+        }
+        if !saying.isEmpty {
+            result.append(CallTranscriptLine(id: "live-saying", isPerson: false, speaker: bot, text: saying, isLive: true))
         }
         return result
     }

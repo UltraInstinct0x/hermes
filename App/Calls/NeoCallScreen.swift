@@ -403,9 +403,13 @@ struct NeoTalkCallScreen: View {
     }
 
     private var transcriptLines: [CallTranscriptLine] {
-        CallTranscriptLine.fromTalk(
+        let realtime = (session as? TalkSession)?.realtime
+        let liveHeard = realtime.flatMap { $0.heard.isEmpty ? nil : $0.heard } ?? session.heard
+        let liveSaying = realtime?.saying ?? ""
+        return CallTranscriptLine.fromTalk(
             lines: session.transcriptLines.map { (id: $0.id, isUser: $0.isUser, text: $0.text) },
-            heard: session.heard,
+            heard: liveHeard,
+            saying: liveSaying,
             botName: session.speakerName
         )
     }
