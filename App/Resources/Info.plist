@@ -21,7 +21,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>$(HERMES_URL_SCHEME)</string>
-				<string>hermesneo</string>
 			</array>
 		</dict>
 	</array>
@@ -51,9 +50,6 @@
 		<string>audio</string>
 		<string>remote-notification</string>
 		<string>fetch</string>
-		<!-- Hermes Neo: calls from your bots (App/Calls). A PushKit VoIP push wakes the app and is
-		     reported to CallKit at once; iOS requires both for this mode. -->
-		<string>voip</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
@@ -71,8 +67,6 @@
 	<string>$(HERMES_ICLOUD_KEY_VALUE_SYNC)</string>
 	<key>HermesAppGroup</key>
 	<string>$(HERMES_APP_GROUP)</string>
-	<key>HermesAPNsEnvironment</key>
-	<string>$(HERMES_APS_ENVIRONMENT)</string>
 	<key>HermesKeychainGroup</key>
 	<string>$(HERMES_KEYCHAIN_PREFIX)$(HERMES_KEYCHAIN_GROUP)</string>
 </dict>

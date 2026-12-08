@@ -7,18 +7,18 @@ import Testing
 /// prompt's own call with exactly four keys and refuses anything else; older gateways keep the
 /// calls they always took.
 struct NotificationAnswerTests {
-    private static let stored = "20260101_120000_ab12cd"
+    static let stored = "20260101_120000_ab12cd"
     private static let runtime = "rt-7f3a"
 
     /// A 0.23 `session.resume` snapshot: the live session id, its generation and the prompts it waits on.
-    private static func snapshot(prompts: [JSONValue], openRequests: [JSONValue] = []) -> JSONValue {
+    static func snapshot(prompts: [JSONValue], openRequests: [JSONValue] = []) -> JSONValue {
         .object([
             "session_id": .string(runtime), "execution_generation": .number(3),
             "prompts": .array(prompts), "open_requests": .array(openRequests),
         ])
     }
 
-    private static func approvalPrompt(_ id: String, command: String = "rm -rf build", choices: [String] = ["once", "deny", "session", "always"]) -> JSONValue {
+    static func approvalPrompt(_ id: String, command: String = "rm -rf build", choices: [String] = ["once", "deny", "session", "always"]) -> JSONValue {
         .object([
             "kind": .string("approval"), "prompt_id": .string(id), "execution_generation": .number(3),
             "command": .string(command), "description": .string("recursive delete"),
@@ -26,7 +26,7 @@ struct NotificationAnswerTests {
         ])
     }
 
-    private static func clarifyPrompt(_ id: String, question: String, choices: [String] = []) -> JSONValue {
+    static func clarifyPrompt(_ id: String, question: String, choices: [String] = []) -> JSONValue {
         .object([
             "kind": .string("clarify"), "prompt_id": .string(id), "execution_generation": .number(3),
             "question": .string(question), "choices": .array(choices.map(JSONValue.string)), "multi_select": .bool(false),
@@ -47,7 +47,7 @@ struct NotificationAnswerTests {
         ])])
     }
 
-    private func call(_ answer: NotificationAnswer) throws -> SessionPromptCall {
+    func call(_ answer: NotificationAnswer) throws -> SessionPromptCall {
         guard case .prompt(let call) = answer else {
             Issue.record("expected the prompt's own call, got \(answer)")
             throw CancellationError()
@@ -140,18 +140,6 @@ struct NotificationAnswerTests {
         #expect(Set(call.params.keys) == ["session_id", "execution_generation", "prompt_id", "answer"])
         #expect(call.params["prompt_id"] == .string("clr_a"))
         #expect(call.params["answer"] == .string("the release one"))
-    }
-
-    @Test func aSecondaryBotNotificationAnswerCarriesItsProfile() throws {
-        let approvalSnapshot = Self.snapshot(prompts: [Self.approvalPrompt("apr_1")])
-        let approvalCall = try call(NotificationAnswer.approval(requestID: "apr_1", choice: .once, sessionID: Self.stored,
-                                                                profile: "writer", snapshot: approvalSnapshot))
-        #expect(approvalCall.params["profile"] == .string("writer"))
-
-        let questionSnapshot = Self.snapshot(prompts: [Self.clarifyPrompt("clr_a", question: "Ship it?", choices: ["Yes", "No"])])
-        let questionCall = try call(NotificationAnswer.question(wanted: "Ship it?", answer: "Yes", sessionID: Self.stored,
-                                                                profile: "writer", snapshot: questionSnapshot))
-        #expect(questionCall.params["profile"] == .string("writer"))
     }
 
     @Test func anOlderGatewayGetsTheOlderRequestAnswer() {

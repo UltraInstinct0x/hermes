@@ -228,17 +228,7 @@ struct SidebarView: View {
             // What was said, not only titles (`docs/search.md`).
             SearchResultsSection(workspace: workspace)
         } else if showsNeedsYou {
-            if let ledger = app.needsYou.snapshot, ledger.open.isEmpty, ledger.recent.isEmpty,
-               ledger.sources?.allSatisfy({ $0.state == .live }) != false, workspace.inboxSessions.isEmpty {
-                // History shares the list with this message, so both grow and scroll together.
-                CaughtUpState(filter: .needsYou)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(SidebarRowInsets())
-                    .accessibilityIdentifier("needsYou.empty")
-            }
-            NeedsYouRows(app: app, windowID: router?.windowID)
-            sessionSections
-            NeedsYouRows(app: app, windowID: router?.windowID, history: true)
+            NeedsYouSection(app: app, workspace: workspace, windowID: router?.windowID) { sessionSections }
         } else {
             sessionSections
         }

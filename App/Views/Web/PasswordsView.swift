@@ -15,7 +15,7 @@ struct PasswordsSettingsRow: View {
                 GlyphTile(symbol: "key.fill", ink: true, size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Passwords").foregroundStyle(Theme.primaryText)
-                    Text(model?.settingsSummary ?? String(localized: "Logins Hermes can use"))
+                    Text(model?.summary ?? String(localized: "Logins Hermes can use"))
                         .font(.caption)
                         .foregroundStyle(Theme.secondaryText)
                 }

@@ -1,5 +1,4 @@
 import Foundation
-import HermesActivityKit
 import HermesKit
 import Observation
 import SwiftUI
@@ -775,7 +774,7 @@ final class ConversationModel: Identifiable {
 
     /// The socket that carries this chat over the gateway protocol: the Bot's roster, or for a
     /// normal chat the gateway's Bot Mode backend (`nil` without one).
-    private var gatewayRoster: BotRoster? { roster ?? workspace?.roster }
+    var gatewayRoster: BotRoster? { roster ?? workspace?.roster }
     /// The socket helper calls go over (`HelperStore`).
     var gatewayRosterForHelpers: BotRoster? { gatewayRoster }
 
@@ -964,12 +963,9 @@ final class ConversationModel: Identifiable {
     }
 
     /// The profile gateway calls are scoped to: the Bot, or the gateway's own profile.
-    private var gatewayProfile: String? { botName ?? ledgerProfile ?? workspace?.bot.profileName }
-    private var ledgerProfile: String?
+    var gatewayProfile: String? { botName ?? ledgerProfile ?? workspace?.bot.profileName }
+    var ledgerProfile: String?
 
-    func scopeToLedgerProfile(_ profile: String) {
-        ledgerProfile = profile
-    }
     /// The profile whose config Turn On Checkpoints writes.
     var gatewayProfileForCheckpoints: String? { gatewayProfile }
     /// The backend this chat's audio goes to (the Bot's voice, Realtime), with its profile.
@@ -1086,7 +1082,7 @@ final class ConversationModel: Identifiable {
     /// The cards above the composer (requests, approvals) come and go animated: they rise out of
     /// the composer and sink back into it. The change carries the animation; one the bar added
     /// itself missed changes made by a tap in the card, which then vanished in a frame.
-    private func moveCards(_ change: () -> Void) {
+    func moveCards(_ change: () -> Void) {
         withAnimation(Theme.cardMotion, change)
     }
 
@@ -5961,7 +5957,7 @@ extension ConversationModel {
         }
         // Hermes tells no one else when a device answers a request: while a card is up and the
         // chat moves on, ask which requests it still waits on (`RequestSync`).
-        if (!shownRequestCards.isEmpty || ledgerApproval != nil || ledgerClarification != nil),
+        if (!shownRequestCards.isEmpty || hasLedgerCards),
            !["request.cancel", "connection.request", "connection.update"].contains(event.type) {
             scheduleRequestSync()
         }
@@ -6515,7 +6511,7 @@ extension ConversationModel {
 
     /// Takes down the cards for requests Hermes no longer waits on: answered on another device,
     /// or past their deadline (`docs/quick-actions.md` §1).
-    private func takeDownEndedRequests(open: Set<String>) {
+    func takeDownEndedRequests(open: Set<String>) {
         let ended = RequestSync.ended(shown: shownRequestCards, open: open, answeredHere: Set(answers.entries.map(\.id)))
         for (id, ending) in ended {
             let isApproval = pendingApproval?.gatewayRequestID == id || waitingApprovals.contains { $0.gatewayRequestID == id }
@@ -6530,47 +6526,13 @@ extension ConversationModel {
         requestSyncTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard let self else { return }
-            if self.ledgerApproval != nil || self.ledgerClarification != nil {
+            if self.hasLedgerCards {
                 await self.syncLedgerCards()
             } else if let open = await self.openRequestIDs() {
                 self.takeDownEndedRequests(open: open)
             }
             self.requestSyncTask = nil
         }
-    }
-
-    private func syncLedgerCards() async {
-        guard let roster = gatewayRoster, let runtime = runtimeSessionID, !Task.isCancelled else { return }
-        let approval = ledgerApproval?.reference
-        let clarification = ledgerClarification?.reference
-        guard let owner = approval?.sessionId ?? clarification?.sessionId else { return }
-        var params: [String: JSONValue] = ["session_id": .string(owner), "omit_messages": .bool(true)]
-        if let profile = gatewayProfile { params["profile"] = .string(profile) }
-        // Unlike events.since, resume on the attached chat includes the canonical prompts.
-        guard let snapshot = try? await roster.request("session.resume", params, timeout: .seconds(10)),
-              runtime == runtimeSessionID, !Task.isCancelled else { return }
-        if snapshot["session_id"]?.stringValue == runtime, let open = RequestSync.openIDs(snapshot["open_requests"]) {
-            takeDownEndedRequests(open: open)
-        }
-        if ledgerApproval?.reference == approval, ledgerClarification?.reference == clarification {
-            takeDownEndedLedgerCards(in: snapshot)
-        }
-    }
-
-    private func takeDownEndedLedgerCards(in snapshot: JSONValue) {
-        func ended(_ reference: RequestReference?, kind: String) -> Bool {
-            guard let reference, let generation = reference.executionGeneration, !reference.isFrame else { return false }
-            return RequestSync.nativePromptEnded(in: snapshot, sessionID: reference.sessionId, promptID: reference.requestId,
-                                                 generation: generation, kind: kind)
-        }
-        let approvalEnded = ended(ledgerApproval?.reference, kind: "approval")
-        let clarificationEnded = ended(ledgerClarification?.reference, kind: "clarify")
-        guard approvalEnded || clarificationEnded else { return }
-        moveCards {
-            if approvalEnded { ledgerApproval = nil }
-            if clarificationEnded { ledgerClarification = nil }
-        }
-        recordRequestOutcome(.noLongerWaiting)
     }
 
     /// The requests Hermes still waits on in this chat (`session.events.since` lists them; it only
@@ -6633,14 +6595,10 @@ extension ConversationModel {
 
     /// `question` is the question the receipt settled: it shows as the settled item, in the reply
     /// of its turn, rather than as a line.
-    private func addReceipt(_ text: String, symbol: String, question: SettledQuestion? = nil) {
+    func addReceipt(_ text: String, symbol: String, question: SettledQuestion? = nil) {
         var notice = Notice(id: "receipt-\(UUID().uuidString)", kind: "receipt:\(symbol)", text: text)
         notice.question = question
         addReceipt(notice)
-    }
-
-    func recordRequestOutcome(_ outcome: RequestActivityAttributes.ContentState.Outcome) {
-        addReceipt(RequestActivityPresentation.finalLine(outcome, answeredBy: nil), symbol: "checkmark.circle")
     }
 
     private func addReceipt(_ notice: Notice) {
@@ -7242,22 +7200,7 @@ extension ConversationModel {
         }
     }
 
-    private func settleNeedsYouRequest(_ id: String) {
-        // The composer can answer the attached session card while a ledger deep link is up.
-        if ledgerApproval?.reference.requestId == id { ledgerApproval = nil }
-        if ledgerClarification?.reference.requestId == id { ledgerClarification = nil }
-        guard let workspace else { return }
-        workspace.app?.needsYou.settleRequest(id,
-            sessionIDs: Set([runtimeSessionID, sessionID].compactMap { $0 }),
-            profile: gatewayProfile, workspace: workspace)
-    }
-
-    /// A ledger deep link and the attached session can both represent the same prompt.
-    /// Closing only the deep-link card would reveal its still-actionable session copy.
-    func finishLedgerRequest(_ reference: RequestReference, outcome: RequestActivityAttributes.ContentState.Outcome) {
-        let id = reference.requestId
-        if ledgerApproval?.reference == reference { ledgerApproval = nil }
-        if ledgerClarification?.reference == reference { ledgerClarification = nil }
+    func clearAttachedRequest(_ id: String) {
         sessionPrompts.settle(id)
         answers.forget(id)
         moveCards {
@@ -7267,8 +7210,6 @@ extension ConversationModel {
         if let approval = pendingApproval, approval.gatewayRequestID == id {
             apply(.approvalResolved(requestID: approval.requestID))
         }
-        recordRequestOutcome(outcome)
-        settleNeedsYouRequest(id)
     }
 
     /// Hermes listed the requests still open on attaching (`open_requests`): answers it never got

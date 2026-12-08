@@ -55,8 +55,8 @@ public enum HermesError: Error, Sendable, Equatable, LocalizedError {
             case .tls: "A secure connection to \(host) couldn't be established. Check its TLS certificate."
             case .nameNotFound: "This device can't find \(host)."
             case .cannotConnect, .other: "Can't reach Hermes at \(host)."
-            case .mobileDataOff: "Mobile Data is off for Neo."
-            case .wifiOff: "Wi-Fi is off for Neo."
+            case .mobileDataOff: "Mobile Data is off for Hermes."
+            case .wifiOff: "Wi-Fi is off for Hermes."
             case .localNetworkDenied: "Hermes isn't allowed on your local network."
             }
         case .invalidResponse(let detail):
@@ -124,11 +124,11 @@ public enum HermesError: Error, Sendable, Equatable, LocalizedError {
                 ? "Tailscale can't look up tailnet names on this device. In the Tailscale menu, turn Use Tailscale DNS settings off and on again, or reconnect Tailscale."
                 : "Check the spelling of the address, and that this device's network can look up names."
         case .unreachable(_, .mobileDataOff):
-            "Turn on Mobile Data for Neo in Settings, or join Wi-Fi."
+            "Turn on Mobile Data for Hermes in Settings, or join Wi-Fi."
         case .unreachable(_, .wifiOff):
-            "Allow Wi-Fi for Neo in Settings, or use Mobile Data."
+            "Allow Wi-Fi for Hermes in Settings, or use Mobile Data."
         case .unreachable(let host, .localNetworkDenied):
-            "\(host) is on your local network. Turn on Local Network for Neo in Settings → Privacy & Security → Local Network."
+            "\(host) is on your local network. Turn on Local Network for Hermes in Settings → Privacy & Security → Local Network."
         case .unauthorized:
             "Profile URLs (/p/<name>) need that profile's own key."
         case .missingAPIKey:

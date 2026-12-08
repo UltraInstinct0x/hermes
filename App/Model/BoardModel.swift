@@ -590,7 +590,7 @@ final class BoardModel {
     /// Stop: the run ends and the card goes back to Ready.
     func stop(_ card: BoardCard) async {
         await perform(String(localized: "Couldn't stop it.")) { client, slug in
-            try await client.stopBoardCard(card.id, board: slug, reason: "Stopped from Neo")
+            try await client.stopBoardCard(card.id, board: slug, reason: "Stopped from the Hermes app")
         }
         refreshCards([card.id])
     }

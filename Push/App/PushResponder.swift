@@ -44,7 +44,7 @@ enum PushResponder {
 
     /// The bodies the plugin sends before the service extension fills in the notice (the relay
     /// allows only these), so seeing one means the person never saw the command.
-    nonisolated static let fallbackBodies: Set<String> = ["Open Hermes to answer.", "Open Hermes to see it.", "Open Neo to answer."]
+    nonisolated static let fallbackBodies: Set<String> = ["Open Hermes to answer.", "Open Hermes to see it."]
 
     @MainActor
     static func handle(_ response: Response, center: PushCenter) async {
@@ -71,7 +71,7 @@ enum PushResponder {
             // run). Those open the chat, where the card shows it whole (and asks for Face ID).
             if notice.smartDenied || notice.isPaymentFill || (allows && (
                 !(notice.isMemorySave ? notice.savesInBanner : notice.answersInBanner)
-                || Self.fallbackBodies.contains(response.shownBody)
+                || Self.fallbackBodies.contains(response.shownBody) || response.shownBody == Self.legacyNeoFallbackBody
                 || !showed(notice, body: response.shownBody, center: center))) {
                 center.open(notice)
                 return
@@ -79,7 +79,8 @@ enum PushResponder {
             await answer(notice, center: center, identifier: response.identifier) {
                 let choice: ApprovalChoice = allows ? .once : .deny
                 if let ledgerID = notice.ledgerID {
-                    try await approveLedger(notice, ledgerID: ledgerID, choice: choice, center: center)
+                    let (workspace, _) = try gateway(for: notice, center: center)
+                    try await approveLedger(notice, ledgerID: ledgerID, choice: choice, workspace: workspace)
                 } else {
                     try await approve(notice, choice: choice, center: center)
                 }
@@ -144,18 +145,6 @@ enum PushResponder {
     // MARK: - Approvals
 
     @MainActor
-    private static func approveLedger(_ notice: PushNotice, ledgerID: String, choice: ApprovalChoice, center: PushCenter) async throws {
-        guard !ledgerID.isEmpty, !notice.isExpired() else { throw Failure.expired }
-        let (workspace, _) = try gateway(for: notice, center: center)
-        try await withLedgerSocket(notice, workspace: workspace) { request in
-            let client = RequestLedgerClient(transport: request)
-            let answer = try await client.answer(ledgerID: ledgerID, profile: notice.profileID ?? notice.profile,
-                                                 result: ["choice": .string(choice.rawValue)])
-            if case .noLongerPending = answer { throw Failure.expired }
-        }
-    }
-
-    @MainActor
     static func approve(_ notice: PushNotice, choice: ApprovalChoice, center: PushCenter) async throws {
         guard let requestID = notice.requestID else { throw Failure.expired }
         if notice.isExpired() { throw Failure.expired }
@@ -211,62 +200,8 @@ enum PushResponder {
         }
     }
 
-    // MARK: - Questions
-
-    /// A `clarify` answer uses the exact request's question ids, never its displayed text.
-    @MainActor
-    static func answerQuestion(_ notice: PushNotice, with text: String, center: PushCenter) async throws {
-        guard !notice.isExpired(), let id = notice.ledgerID ?? notice.requestID, !id.isEmpty else {
-            throw Failure.expired
-        }
-        let (workspace, _) = try gateway(for: notice, center: center)
-        let ledger: LedgerSnapshot?
-        if notice.ledgerID != nil {
-            ledger = try await workspace.roster?.backendClient.federatedLedger()
-        } else {
-            ledger = nil
-        }
-        try await withLedgerSocket(notice, workspace: workspace) { request in
-            let client = RequestLedgerClient(transport: request)
-            let profile = notice.profileID ?? notice.profile
-            let exact: GatewayServerRequest
-            if notice.ledgerID != nil {
-                guard let ledger, let questions = ExactClarifyAnswer.questions(in: ledger, ledgerID: id),
-                      questions.allSatisfy({ $0["qid"]?.stringValue?.isEmpty == false }) else { throw Failure.expired }
-                exact = GatewayServerRequest(id: id, method: "clarify", params: .object(["questions": .array(questions)]))
-            } else {
-                guard let session = notice.answer?.sessionID ?? notice.chatID, !session.isEmpty else { throw Failure.expired }
-                let snapshot = try await request("session.resume", resumeParams(notice, session: session))
-                let prompts = snapshot["prompts"]?.arrayValue ?? []
-                let matches = prompts.filter { $0["prompt_id"]?.stringValue == id && $0["kind"]?.stringValue == "clarify" }
-                if !matches.isEmpty {
-                    guard matches.count == 1 else { throw Failure.expired }
-                    guard matches[0]["multi_select"]?.boolValue != true else { throw Failure.answerInApp }
-                    var book = SessionPrompts()
-                    _ = book.list(.array(matches))
-                    let result: JSONValue = .object(["answers": .object([id: .string(text)])])
-                    guard let call = book.answer(id, result: result, sessionID: snapshot["session_id"]?.stringValue ?? session,
-                                                 profile: profile) else {
-                        throw Failure.expired
-                    }
-                    try await send(.prompt(call), request)
-                    return
-                }
-                guard let legacy = ExactClarifyAnswer.request(in: snapshot, requestID: id) else { throw Failure.expired }
-                exact = legacy
-            }
-            guard let target = HermesRequest.parse(exact), case .clarify(let items) = target.kind else {
-                throw Failure.expired
-            }
-            guard items.count == 1, !items[0].multiSelect else { throw Failure.answerInApp }
-            let answer = try await client.answer(ledgerID: id, profile: notice.ledgerID == nil ? nil : profile,
-                                                 result: ["answers": .object([items[0].id: .string(text)])])
-            if case .noLongerPending = answer { throw Failure.expired }
-        }
-    }
-
     /// `session.resume` for the notice's chat, in the profile it ran in.
-    private static func resumeParams(_ notice: PushNotice, session: String) -> [String: JSONValue] {
+    static func resumeParams(_ notice: PushNotice, session: String) -> [String: JSONValue] {
         var resume: [String: JSONValue] = ["session_id": .string(session), "omit_messages": .bool(true)]
         if let profile = notice.profileID ?? notice.profile { resume["profile"] = .string(profile) }
         return resume
@@ -274,7 +209,7 @@ enum PushResponder {
 
     /// Sends the answer and throws unless Hermes took it.
     @MainActor
-    private static func send(_ answer: NotificationAnswer, _ request: Request) async throws {
+    static func send(_ answer: NotificationAnswer, _ request: Request) async throws {
         let outcome: SessionPromptOutcome
         switch answer {
         case .gone:
@@ -356,7 +291,7 @@ enum PushResponder {
     // MARK: - Connections
 
     @MainActor
-    private static func gateway(for notice: PushNotice, center: PushCenter) throws -> (BotWorkspace, String?) {
+    static func gateway(for notice: PushNotice, center: PushCenter) throws -> (BotWorkspace, String?) {
         guard let model = center.model,
               let appID = center.shared.gateway(notice.gateway?.id)?.appID,
               let workspace = model.workspaces[appID]
@@ -367,23 +302,6 @@ enum PushResponder {
     typealias Request = RequestLedgerClient.Transport
     /// `prompt.submit` with the params the socket carrying it takes (`PromptSubmitContract`).
     typealias Submit = (_ submit: PromptSubmitContract) async throws -> JSONValue
-
-    @MainActor
-    private static func withLedgerSocket<Result>(
-        _ notice: PushNotice, workspace: BotWorkspace, _ body: @MainActor (@escaping Request) async throws -> Result
-    ) async throws -> Result {
-        guard notice.ledgerID != nil, let alias = notice.gatewayID else {
-            return try await withSocket(workspace, body)
-        }
-        guard let link = workspace.bot.backend else { throw Failure.noBackend }
-        let backend = workspace.roster?.backendClient ?? BackendClient(
-            baseURL: link.url, credential: PushCenter.shared.model?.backendCredential(for: workspace.bot)
-        )
-        let socket = try await backend.ledgerSocket(gatewayID: alias, identity: .hermesApp)
-        defer { Task { await socket.close() } }
-        try await socket.connect()
-        return try await body { method, params in try await socket.request(method, params, timeout: .seconds(20)) }
-    }
 
     /// The gateway's backend socket: the live one if it's up, else a fresh one just for this.
     @MainActor
@@ -443,7 +361,7 @@ enum PushResponder {
             content.title = String(localized: "Already answered")
             content.body = String(localized: "That request on \(name) was answered elsewhere or timed out.")
         } else if case Failure.answerInApp? = error as? Failure {
-            content.title = String(localized: "Answer in Neo")
+            content.title = String(localized: "Answer in Hermes")
             content.body = String(localized: "This one is answered on its card in the chat.")
         } else if case Failure.stoppedWaiting? = error as? Failure {
             content.title = String(localized: "Hermes stopped waiting")
@@ -453,7 +371,7 @@ enum PushResponder {
             content.body = words
         } else {
             content.title = String(localized: "Couldn't reach \(name)")
-            content.body = notice.kind.needsYou ? String(localized: "Open Neo to answer.") : String(localized: "Open Neo to send it.")
+            content.body = notice.kind.needsYou ? String(localized: "Open Hermes to answer.") : String(localized: "Open Hermes to send it.")
         }
         content.threadIdentifier = notice.thread
         content.categoryIdentifier = NotificationCatalog.Category.open.rawValue

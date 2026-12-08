@@ -10,7 +10,7 @@ struct BotChatApprovalTests {
         GatewayEvent(type: type, sessionID: "a1b2c3d4", seq: 7, payload: try #require(JSONValue.parse(payload)))
     }
 
-    private func askedApproval(_ id: String = "ap-1", generation: Int = 3, timeout: String = "") throws -> RunPrompt {
+    func askedApproval(_ id: String = "ap-1", generation: Int = 3, timeout: String = "") throws -> RunPrompt {
         let frame = try event("approval.request", #"{"kind":"approval","prompt_id":"\#(id)","execution_generation":\#(generation),"command":"rm -rf build","description":"Delete build","choices":["once","deny","session","always"]\#(timeout)}"#)
         guard case .asked(let prompt)? = SessionPromptEvent(frame) else {
             Issue.record("approval.request didn't decode")
@@ -19,7 +19,7 @@ struct BotChatApprovalTests {
         return prompt
     }
 
-    private func askedQuestion() throws -> RunPrompt {
+    func askedQuestion() throws -> RunPrompt {
         let frame = try event("clarify.request", #"{"kind":"clarify","prompt_id":"cl-1","execution_generation":3,"question":"Which region?","choices":["Europe","US East"],"multi_select":false}"#)
         guard case .asked(let prompt)? = SessionPromptEvent(frame) else {
             Issue.record("clarify.request didn't decode")
@@ -113,33 +113,6 @@ struct BotChatApprovalTests {
         #expect(call.method == "clarify.respond")
         #expect(Set(call.params.keys) == ["session_id", "execution_generation", "prompt_id", "answer"])
         #expect(call.params["answer"] == .string("Europe"))
-    }
-
-    @Test func aSecondaryBotPromptCarriesItsProfile() throws {
-        var approvals = SessionPrompts()
-        _ = approvals.ask(try askedApproval())
-        let answeredApproval = approvals.answer("ap-1", result: .object(["choice": .string("once")]),
-                                                sessionID: "a1b2c3d4", profile: "writer")
-        let approvalCall = try #require(answeredApproval)
-        #expect(approvalCall.method == "approval.respond")
-        #expect(Set(approvalCall.params.keys) == ["session_id", "execution_generation", "prompt_id", "choice", "profile"])
-        #expect(approvalCall.params["profile"] == .string("writer"))
-
-        var questions = SessionPrompts()
-        _ = questions.ask(try askedQuestion())
-        let answeredQuestion = questions.answer("cl-1", result: .object(["answers": .object(["cl-1": .string("Europe")])]),
-                                                sessionID: "a1b2c3d4", profile: "writer")
-        let questionCall = try #require(answeredQuestion)
-        #expect(questionCall.method == "clarify.respond")
-        #expect(Set(questionCall.params.keys) == ["session_id", "execution_generation", "prompt_id", "answer", "profile"])
-        #expect(questionCall.params["profile"] == .string("writer"))
-
-        var emptyProfile = SessionPrompts()
-        _ = emptyProfile.ask(try askedQuestion())
-        let answeredPlain = emptyProfile.answer("cl-1", result: .object(["answers": .object(["cl-1": .string("Europe")])]),
-                                                sessionID: "a1b2c3d4", profile: "")
-        let plainCall = try #require(answeredPlain)
-        #expect(plainCall.params["profile"] == nil)
     }
 
     @Test func anOlderServerRequestIsNotAnsweredAsASessionPrompt() throws {

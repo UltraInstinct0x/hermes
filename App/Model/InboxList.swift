@@ -11,23 +11,6 @@ extension InboxFilter {
         case .running: String(localized: "Running")
         }
     }
-
-    var symbol: String {
-        switch self {
-        case .all: "tray"
-        case .unread: "envelope.badge"
-        case .needsYou: "hand.raised"
-        case .running: "bolt"
-        }
-    }
-}
-
-extension BotProfile {
-    func matchesInboxQuery(_ query: String) -> Bool {
-        query.isEmpty || title.localizedCaseInsensitiveContains(query)
-            || handle.localizedCaseInsensitiveContains(query)
-            || (role?.localizedCaseInsensitiveContains(query) ?? false)
-    }
 }
 
 /// Show's choices, as the filter menu names them (`inboxFilterMenu`, `docs/inbox.md` §5).
@@ -107,45 +90,12 @@ extension BotWorkspace {
     }
 
     func matches(_ filter: InboxFilter, key: String) -> Bool {
-        filter.matches(unread: unread.badge(for: key).isUnread, activity: activity.line(for: key))
-    }
-
-    var filtersBots: Bool { sidebarMode == .bots && roster != nil }
-
-    /// Each tab keeps its own choice; Show only belongs to Chats.
-    var sidebarFilter: InboxFilter {
-        get { filtersBots ? botInboxFilter : inboxFilter }
-        set {
-            if filtersBots { botInboxFilter = newValue } else { inboxFilter = newValue }
+        switch filter {
+        case .all: true
+        case .unread: unread.badge(for: key).isUnread
+        case .needsYou: activity.line(for: key)?.needsYou == true
+        case .running: activity.line(for: key).map { $0.isLive && !$0.needsYou } ?? false
         }
-    }
-
-    func matches(_ filter: InboxFilter, room: GroupRoom) -> Bool {
-        guard let roster else { return false }
-        return filter.matches(unread: unread.badge(for: UnreadStore.groupKey(room.id)).isUnread,
-                              needsYou: roster.groupRooms.summary(for: room.id).needsYou,
-                              running: !roster.groupRooms.workingMembers(room.id).isEmpty)
-    }
-
-    var inboxBots: [BotProfile] {
-        roster?.visibleBots.filter { matches(botInboxFilter, key: UnreadStore.botKey($0.name)) } ?? []
-    }
-
-    var inboxGroups: [GroupRoom] {
-        roster?.groupRooms.rooms.filter { matches(botInboxFilter, room: $0) } ?? []
-    }
-
-    func sidebarCount(for filter: InboxFilter) -> Int {
-        guard filtersBots, let roster else { return count(for: filter) }
-        return roster.visibleBots.filter { matches(filter, key: UnreadStore.botKey($0.name)) }.count
-            + roster.groupRooms.rooms.filter { matches(filter, room: $0) }.count
-    }
-
-    var sidebarUnreadKeys: [String] {
-        guard filtersBots, let roster else { return unreadChatKeys }
-        let keys = roster.visibleBots.map { UnreadStore.botKey($0.name) }
-            + roster.groupRooms.rooms.map { UnreadStore.groupKey($0.id) }
-        return keys.filter { unread.badge(for: $0).isUnread }
     }
 
     /// How many of the chats Show holds a filter would show.

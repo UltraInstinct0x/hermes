@@ -1,0 +1,151 @@
+include:
+  - project.yml
+
+options:
+  bundleIdPrefix: dev.supersaiyan
+  deploymentTarget:
+    watchOS: "26.0"
+
+settings:
+  configs:
+    Debug:
+      HERMES_APP_BUNDLE_ID: dev.supersaiyan.hermesneo
+      HERMES_APP_GROUP: group.dev.supersaiyan.hermesneo
+      HERMES_KEYCHAIN_GROUP: dev.supersaiyan.hermesneo.push
+    Release:
+      HERMES_APP_BUNDLE_ID: dev.supersaiyan.hermesneo
+      HERMES_APP_GROUP: group.dev.supersaiyan.hermesneo
+      HERMES_KEYCHAIN_GROUP: dev.supersaiyan.hermesneo.push
+  base:
+    DEVELOPMENT_TEAM: GM3SRSD642
+    HERMES_KEYCHAIN_PREFIX: GM3SRSD642.
+
+packages:
+  HermesBox:
+    path: Packages/HermesBox
+  HermesAvatar:
+    path: Packages/HermesAvatar
+  HermesActivityKit:
+    path: Packages/HermesActivityKit
+
+targets:
+  Hermes:
+    sources:REPLACE:
+      - path: App
+        excludes: ["Resources/Info.plist"]
+      - path: Push/App
+        excludes: ["*.plist", "*.entitlements"]
+      - path: Push/Shared
+      - path: Neo/Shared
+      - path: Neo/App
+    dependencies:
+      - package: HermesBox
+        product: HermesBox
+        destinationFilters: [iOS]
+      - package: HermesAvatar
+        product: HermesAvatarUI
+        destinationFilters: [iOS]
+      - package: HermesActivityKit
+        product: HermesActivityKit
+      - target: HermesWatch
+        destinationFilters: [iOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.supersaiyan.hermesneo
+        INFOPLIST_FILE: Neo/Info.plist
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": Neo/Hermes-iOS.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: Neo
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 supersaiyan.dev. Built on Hermes by Caffeinated Code (MIT)."
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.supersaiyan.hermesneo
+          INFOPLIST_KEY_CFBundleDisplayName: Neo
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.supersaiyan.hermesneo
+          INFOPLIST_KEY_CFBundleDisplayName: Neo
+          "CODE_SIGN_STYLE[sdk=iphoneos*]": Automatic
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": ""
+          "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": ""
+
+  HermesWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+      - path: App/Resources/Assets.xcassets
+    dependencies:
+      - package: HermesKit
+        product: HermesKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HERMES_APP_BUNDLE_ID).watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Neo
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(HERMES_APP_BUNDLE_ID)
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  HermesWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources: [WatchUITests]
+    dependencies:
+      - target: HermesWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.caffeinatedcode.hermes.watchuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: HermesWatch
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+
+  HermesNotificationService:
+    settings:
+      base:
+        INFOPLIST_KEY_CFBundleDisplayName: Neo Notifications
+      configs:REPLACE: {}
+
+  HermesNotificationContent:
+    sources:
+      - path: Neo/Activities/NeoActivityMark.swift
+      - path: Neo/Activities/NeoActivityAssets.xcassets
+      - path: Neo/Activities/NeoNotificationDetail.swift
+    dependencies:
+      - package: HermesBox
+        product: HermesBox
+      - package: HermesActivityKit
+        product: HermesActivityKit
+    settings:
+      base:
+        INFOPLIST_KEY_CFBundleDisplayName: Neo Requests
+      configs:REPLACE: {}
+
+  HermesWidgets:
+    sources:
+      - path: Neo/Activities
+        excludes: [NeoNotificationDetail.swift]
+      - path: Neo/Shared
+    dependencies:
+      - package: HermesActivityKit
+        product: HermesActivityKit
+    settings:
+      base:
+        INFOPLIST_KEY_CFBundleDisplayName: Neo
+      configs:REPLACE: {}
+
+  HermesUITests:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HERMES_APP_BUNDLE_ID).uitests
+
+schemes:
+  HermesWatch:
+    build:
+      targets:
+        HermesWatch: all
+        HermesWatchUITests: [test]
+    test:
+      config: Debug
+      targets: [HermesWatchUITests]

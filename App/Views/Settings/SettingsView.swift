@@ -492,7 +492,7 @@ private struct AboutSection: View {
         } header: {
             Text("About")
         } footer: {
-            Text("Neo is an independent app for Hermes Agent, the open-source agent by Nous Research, built on the open-source Hermes app by Caffeinated Code. Not affiliated with Nous Research.")
+            Text("An independent app by Caffeinated Code for Hermes Agent, the open-source agent by Nous Research. Not affiliated with Nous Research.")
         }
     }
 }

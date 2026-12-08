@@ -10,7 +10,7 @@ import WidgetKit
 struct TalkActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TalkActivityAttributes.self) { context in
-            TalkLockScreen(attributes: context.attributes, state: context.state)
+            NeoTalkLockScreen(attributes: context.attributes, state: context.state)
                 .padding(16)
                 .activityBackgroundTint(nil)
         } dynamicIsland: { context in
@@ -86,74 +86,21 @@ struct TalkActivityWidget: Widget {
     }
 }
 
-/// `liveActivityTalk`: the face, name and elapsed time, then the status, last words, Mute and End.
-struct TalkLockScreen: View {
-    let attributes: TalkActivityAttributes
-    let state: TalkActivityAttributes.ContentState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                TalkFace(attributes: attributes, state: state, size: 28)
-                Text(attributes.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(attributes.startedAt, style: .timer)
-                    .font(.headline.monospacedDigit())
-                    .multilineTextAlignment(.trailing)
-            }
-            TalkStatusLine(attributes: attributes, state: state, showsElapsed: false)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if let line = state.line {
-                Text("“\(line)”")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            HStack(spacing: 12) {
-                Button(intent: TalkMuteIntent()) {
-                    Image(systemName: state.isMuted ? "mic.slash.fill" : "mic.fill")
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.circle)
-                .tint(state.isMuted ? Color.primary : Color.secondary.opacity(0.35))
-                .foregroundStyle(state.isMuted ? Color(uiColor: .systemBackground) : Color.primary)
-                .accessibilityLabel(state.isMuted ? "Unmute" : "Mute")
-                Button(intent: TalkEndIntent()) {
-                    Label("End", systemImage: "phone.down.fill")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(Palette.danger)
-                .accessibilityLabel("End call")
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// The call state, with the elapsed time where it isn't shown separately.
+/// "Listening · 2:14": the state and the call's length, counting by itself.
 struct TalkStatusLine: View {
     let attributes: TalkActivityAttributes
     let state: TalkActivityAttributes.ContentState
-    var showsElapsed = true
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(showsElapsed ? phase + " · " : phase)
-            if showsElapsed {
-                Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
-                    .monospacedDigit()
-            }
+            Text(phase + " · ")
+            Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
+                .monospacedDigit()
         }
         .lineLimit(1)
     }
 
-    private var phase: String {
+    var phase: String {
         if state.isMuted, state.phase == .listening { return String(localized: "Muted") }
         return switch state.phase {
         case .connecting: String(localized: "Connecting")

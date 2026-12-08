@@ -236,7 +236,7 @@ private struct GeneralPane: View {
                         .foregroundStyle(Theme.primaryText)
                 }
             } footer: {
-                Text("Neo is an independent app for Hermes Agent, the open-source agent by Nous Research, built on the open-source Hermes app by Caffeinated Code. Not affiliated with Nous Research.")
+                Text("An independent app by Caffeinated Code for Hermes Agent, the open-source agent by Nous Research. Not affiliated with Nous Research.")
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 6)

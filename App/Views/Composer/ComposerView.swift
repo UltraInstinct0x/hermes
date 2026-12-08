@@ -25,8 +25,7 @@ struct ComposerView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var inlineMedia: InlineMediaKind?
-    @State private var inlineMediaSelection: InlineMediaSelection?
+    @State private var inlineMedia = NeoComposerMedia()
     #else
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var showsPhotoPicker = false
@@ -161,13 +160,7 @@ struct ComposerView: View {
             }
         }
         #else
-        .fullScreenCover(item: $inlineMedia, onDismiss: attachInlineMedia) { kind in
-            InlineMediaPicker(kind: kind, onClose: { inlineMedia = nil }) { selection in
-                inlineMediaSelection = selection
-                inlineMedia = nil
-            }
-            .presentationBackground(.clear)
-        }
+        .modifier(NeoComposerMedia.Presentation(media: inlineMedia, conversation: conversation, error: $attachError))
         #endif
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
@@ -209,7 +202,7 @@ struct ComposerView: View {
             if let failure { recordingFailure = failure }
         }
         // `docs/setup.md` §4.15: the way to the setting on every platform.
-        .alert("Microphone is off for Neo", isPresented: $showsMicrophoneDenied) {
+        .alert("Microphone is off for Hermes", isPresented: $showsMicrophoneDenied) {
             Button("Open Settings") { DeviceSetup.openSettings(.microphone) }
             Button("OK", role: .cancel) {}
         } message: {
@@ -312,10 +305,7 @@ struct ComposerView: View {
             peek = nil
             skillPeek = nil
             attachError = nil
-            #if os(iOS)
-            inlineMediaSelection = nil
-            inlineMedia = nil
-            #else
+            #if os(macOS)
             photoSelection = []
             #endif
         }
@@ -886,32 +876,6 @@ struct ComposerView: View {
         }
     }
 
-    #if os(iOS)
-    private func openInlineMedia(_ kind: InlineMediaKind) {
-        focused.wrappedValue = false
-        inlineMedia = kind
-    }
-
-    private func attachInlineMedia() {
-        guard let selection = inlineMediaSelection else { return }
-        inlineMediaSelection = nil
-        let target = conversation
-        Task {
-            var failures = false
-            await selection.load { data in
-                if let data, let attachment = await ImageAttachment.make(from: data) {
-                    target.attachments.append(attachment)
-                } else {
-                    failures = true
-                }
-            }
-            if failures, target.id == conversation.id {
-                attachError = String(localized: "A photo couldn't be opened. Try picking it again.")
-            }
-        }
-    }
-    #endif
-
     // MARK: Files
 
     /// Images become image attachments; anything else goes as a file. The API server can only
@@ -1089,10 +1053,7 @@ struct ComposerView: View {
         Menu {
             Section {
                 #if os(iOS)
-                Button("Photos", systemImage: "photo.on.rectangle") { openInlineMedia(.photos) }
-                    .disabled(!conversation.supportsImages)
-                Button("Camera", systemImage: "camera") { openInlineMedia(.camera) }
-                    .disabled(!conversation.supportsImages)
+                inlineMedia.buttons(focused: focused, supportsImages: conversation.supportsImages)
                 #else
                 Button("Photos", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
                     .disabled(!conversation.supportsImages)
