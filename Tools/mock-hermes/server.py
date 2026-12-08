@@ -519,6 +519,17 @@ def seed():
     add_message("api_old_1", "user", "Plan 3 days in Lisbon", timestamp=NOW - 12 * DAY)
     add_message("api_old_1", "assistant", "**Day 1** Alfama and the castle. **Day 2** Belém. **Day 3** Sintra.", timestamp=NOW - 12 * DAY + 30)
 
+    # The owner's own local chats after a peer refresh (gateway/session_policy.py STORED_AS_LOCAL): stored as `local`,
+    # the creating surface kept in `created_source`, which only the dashboard's rows carry (docs/inbox.md §5).
+    session_row("local_desk_1", "Packing list", "local", NOW - 6 * DAY, NOW - 6 * DAY, "What should I pack for Oslo?")
+    SESSIONS["local_desk_1"]["_created_source"] = "desktop"
+    add_message("local_desk_1", "user", "What should I pack for Oslo?", timestamp=NOW - 6 * DAY)
+    add_message("local_desk_1", "assistant", "Layers, a rain shell and good shoes.", timestamp=NOW - 6 * DAY + 30)
+    session_row("local_tui_1", "Log rotation", "local", NOW - 7 * DAY, NOW - 7 * DAY, "Rotate the nginx logs")
+    SESSIONS["local_tui_1"]["_created_source"] = "tui"
+    add_message("local_tui_1", "user", "Rotate the nginx logs", timestamp=NOW - 7 * DAY)
+    add_message("local_tui_1", "assistant", "Done: logrotate runs daily now.", timestamp=NOW - 7 * DAY + 30)
+
     session_row("api_old_2", "Kubernetes ingress debugging", "api_server", NOW - 45 * DAY, NOW - 45 * DAY, "Why does my ingress 404?")
     add_message("api_old_2", "user", "Why does my ingress 404?", timestamp=NOW - 45 * DAY)
     add_message("api_old_2", "assistant", "Your `pathType` is `Exact`; switch it to `Prefix`.", timestamp=NOW - 45 * DAY + 30)

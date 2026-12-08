@@ -76,6 +76,8 @@ def list_sessions(query, body):
 def dashboard_row(s, now):
     """hermes_state_sessions.py's row plus what the router adds; `unread` is session_unread()."""
     row = {k: v for k, v in s.items() if not k.startswith("_")}
+    # The dashboard sends the stored cells, `created_source` among them; the API server's rows leave it out.
+    row["created_source"] = s.get("_created_source") or s["source"]
     read = s.get("_last_read_at")
     last = s["_last"]
     row.update({

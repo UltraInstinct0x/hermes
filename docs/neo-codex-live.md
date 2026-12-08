@@ -38,7 +38,9 @@ is there. If the lane can't connect, the call carries on as Hermes Voice, as it 
 - On this lane Talk sends a result once, whole, when Hermes is done (`RealtimeLane.wantsWholeResult`):
   one `delegation.context.append`, at most 3,500 characters, as the plugin's desktop half does. The
   first live calls sent pieces as the reply streamed, and the voice left some of them unspoken while
-  they showed in the transcript.
+  they showed in the transcript. It is the finished turn's spoken script, never pieces taken while it
+  streamed (`DelegatedSpeech`): Hermes clears narration it streamed before a tool, so early
+  sentences can be words the answer no longer has.
 - Barge-in is the client's job on this lane: while the voice speaks for more than 600 ms, three
   100 ms ticks of input level above 0.11 send `codexlive/interrupt {turnId, threadId}`, once per
   voice turn (the values the plugin's desktop half uses). The level must also clear the gate Talk
