@@ -58,6 +58,11 @@ struct InlineMediaPicker: View {
             let height = min(large, max(compact, (expanded ? large : compact) - dragOffset))
             ZStack(alignment: .bottom) {
                 Color.clear
+                    .background {
+                        Color(uiColor: .systemGray4)
+                            .opacity(expanded ? 1 : 0)
+                            .ignoresSafeArea()
+                    }
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onClose)
                     .accessibilityHidden(true)
