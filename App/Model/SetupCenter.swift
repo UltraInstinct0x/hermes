@@ -155,8 +155,11 @@ final class SetupCenter {
             GatewaySetup.botReplies(facts),
             GatewaySetup.botScreen(facts),
             GatewaySetup.learned(facts),
-        ].compactMap { $0 }.map(shown) + (workspace?.ledgerSources.map(\.setupStatus) ?? [])
+        ].compactMap { $0 }.map(shown)
     }
+
+    /// Request coverage is grouped separately, but still participates in the setup count.
+    var requestSourceStatuses: [SetupStatus] { workspace?.ledgerSources.map(\.setupStatus) ?? [] }
 
     /// The app's plugins and push: what reaches this device.
     var deviceReachStatuses: [SetupStatus] {
@@ -165,7 +168,7 @@ final class SetupCenter {
 
     /// Everything on the page, for the Settings row's count.
     var allStatuses: [SetupStatus] {
-        hermesStatuses + featureStatuses + deviceReachStatuses + (workspace?.voiceSetup.setupStatuses ?? []) + DeviceSetup.shared.statuses
+        hermesStatuses + featureStatuses + requestSourceStatuses + deviceReachStatuses + (workspace?.voiceSetup.setupStatuses ?? []) + DeviceSetup.shared.statuses
     }
 
     /// "2 things to set up", from the same list as the page's rows, so the overview and the

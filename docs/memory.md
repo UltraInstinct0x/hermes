@@ -33,8 +33,8 @@ and `hermes_cli/web_routers/status.py` (`/api/learning/*`) and `ops.py` (`/api/m
 
 Entry points:
 
-- Settings → the gateway's section → **Memory**. The row's summary reads "6 things about you · 14
-  notes · 2 to review".
+- Settings → the gateway's section → **Memory**. The row leads with "2 to review" when saves wait,
+  otherwise "What Hermes remembers about you". Inventory counts remain on the Memory page.
 - Edit Bot → **What <Bot> Remembers** (that Bot's own memory).
 - Tapping a memory note in a chat.
 - A memory tapped on the map in What Hermes Learned ([learned.md](learned.md)).

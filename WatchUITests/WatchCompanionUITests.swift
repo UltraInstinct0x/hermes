@@ -109,6 +109,21 @@ final class WatchCompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testRefreshKeepsPendingRequestsAndRemainsAToolbarAction() {
+        let app = launchRequests()
+        let approval = app.buttons["watchRequest-srq-backup"]
+        XCTAssertTrue(approval.waitForExistence(timeout: 5))
+        let refresh = app.navigationBars["Requests"].buttons.matching(identifier: "watchRequestsRefresh").firstMatch
+        XCTAssertTrue(refresh.exists)
+        XCTAssertTrue(refresh.isHittable)
+        XCTAssertLessThan(refresh.frame.maxY, approval.frame.minY)
+        refresh.tap()
+        XCTAssertTrue(approval.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["watchRequest-srq-report"].exists)
+        capture("watch-requests-refreshed", in: app)
+    }
+
+    @MainActor
     private func launchRequests(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-HERMES_WATCH_FIXTURE", "YES"] + extraArguments

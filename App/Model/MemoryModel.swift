@@ -151,7 +151,14 @@ final class MemoryModel {
 
     var totalCount: Int { (list?.about.count ?? 0) + (list?.notes.count ?? 0) }
 
-    /// "6 things about you · 14 notes · 2 to review": the Settings row.
+    var settingsSummary: String {
+        guard isOnline else { return String(localized: "Needs \(gatewayName) online") }
+        guard list != nil else { return summary }
+        if !pending.isEmpty { return String(localized: "\(pending.count) to review") }
+        return String(localized: "What Hermes remembers about you")
+    }
+
+    /// Inventory for the Memory page; Settings uses the review state instead.
     var summary: String {
         guard let list else { return isOnline ? String(localized: "What Hermes knows about you") : String(localized: "Needs \(gatewayName) online") }
         var parts = [MemoryCopy.aboutCount(list.about.count), MemoryCopy.notesCount(list.notes.count)]

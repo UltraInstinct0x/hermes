@@ -261,12 +261,12 @@ private struct SettingsSplitView: View {
                         .settingsSidebarRow(SettingsPane.apps, selection: pane)
                     SettingsRowLabel(
                         symbol: "brain", title: "Memory",
-                        summary: pages?.memory.summary ?? String(localized: "What Hermes knows about you"), compact: true)
+                        summary: pages?.memory.settingsSummary ?? String(localized: "What Hermes knows about you"), compact: true)
                         .accessibilityHint("What Hermes remembers about you and your setup")
                         .settingsSidebarRow(SettingsPane.memory, selection: pane)
                     SettingsRowLabel(
                         symbol: "key.fill", title: "Passwords",
-                        summary: pages?.passwords.summary ?? String(localized: "Logins Hermes can use"), compact: true)
+                        summary: pages?.passwords.settingsSummary ?? String(localized: "Logins Hermes can use"), compact: true)
                         .accessibilityHint("Where Hermes finds logins, cards and addresses")
                         .settingsSidebarRow(SettingsPane.passwords, selection: pane)
                     SettingsRowLabel(
@@ -721,7 +721,7 @@ struct MemorySettingsRow: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(Theme.primaryText)
-                    Text(model?.summary ?? String(localized: "What Hermes knows about you"))
+                    Text(model?.settingsSummary ?? String(localized: "What Hermes knows about you"))
                         .font(.caption)
                         .foregroundStyle(Theme.secondaryText)
                         .contentTransition(.numericText())
@@ -774,12 +774,9 @@ struct AppsAndToolsSettingsRow: View {
 
     private var summary: String { Self.summary(model) }
 
-    /// "4 apps · 4 MCP servers · 2 suggested": a suggestion is plain text, never a badge or ink
-    /// (`docs/plugins.md` §3.2).
+    /// Connection counts and plugin suggestions remain on the destination page.
     static func summary(_ model: AppsAndToolsModel) -> String {
-        let suggested = model.workspace?.pluginHub.suggestedCount ?? 0
-        guard model.hasLoaded, suggested > 0 else { return model.summary }
-        return model.summary + " · " + String(localized: "\(suggested) suggested")
+        model.settingsSummary
     }
 }
 

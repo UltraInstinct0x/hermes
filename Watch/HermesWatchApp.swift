@@ -238,7 +238,6 @@ private struct WatchRequestList: View {
                     }
                     .accessibilityIdentifier("watchRequest-\(card.id.requestID)")
                 }
-                Button("Refresh") { retry += 1 }
             case nil, .checkingRequests:
                 Text("Checking requests…").foregroundStyle(.secondary)
             default:
@@ -251,6 +250,14 @@ private struct WatchRequestList: View {
             }
         }
         .navigationTitle("Requests")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Refresh", systemImage: "arrow.clockwise") { retry += 1 }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("watchRequestsRefresh")
+                    .disabled(response == nil)
+            }
+        }
         .task(id: readTrigger) { [trigger = readTrigger] in
             guard trigger.active else { return }
             let revision = trigger.requestsRevision

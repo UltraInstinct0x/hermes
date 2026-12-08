@@ -9,6 +9,7 @@ struct SetupOverviewView: View {
     @State private var device = DeviceSetup.shared
     /// `-HERMES_SETTINGS_SETUP <id>` opens one feature (screenshots).
     @State private var opened: String? = DebugFlags.setupFeature
+    @State private var openedSource: LedgerSource.ID?
     @State private var editing: BotConfiguration?
     @State private var choosingProvider = false
     /// Whether this page is the one in front: a pushed feature page shows a failed fix itself.
@@ -34,7 +35,7 @@ struct SetupOverviewView: View {
             }
             #endif
             Section {
-                ForEach(setup.hermesStatuses) { row($0) }
+                ForEach(SetupSummary.exceptionsFirst(setup.hermesStatuses)) { row($0) }
             } header: {
                 Text("Hermes on \(workspace.bot.name)")
             }
@@ -46,18 +47,21 @@ struct SetupOverviewView: View {
                     }
                     .listRowBackground(Theme.warningTint)
                 }
-                ForEach(setup.featureStatuses) { row($0) }
+                ForEach(SetupSummary.exceptionsFirst(setup.featureStatuses)) { row($0) }
+            }
+            if !workspace.ledgerSources.isEmpty {
+                requestSources
             }
             Section {
-                ForEach(setup.deviceReachStatuses) { row($0) }
+                ForEach(SetupSummary.exceptionsFirst(setup.deviceReachStatuses)) { row($0) }
             } header: {
                 Text("Reaching You")
             }
             Section("Voice & Audio") {
-                ForEach(workspace.voiceSetup.setupStatuses) { row($0) }
+                ForEach(SetupSummary.exceptionsFirst(workspace.voiceSetup.setupStatuses)) { row($0) }
             }
             Section {
-                ForEach(device.statuses) { row($0) }
+                ForEach(SetupSummary.exceptionsFirst(device.statuses)) { row($0) }
             } header: {
                 Text("On This Device")
             } footer: {
@@ -115,6 +119,9 @@ struct SetupOverviewView: View {
             }
             .settingsPage(back: String(localized: "Setup"))
         }
+        .navigationDestination(item: $openedSource) { id in
+            requestSourcePage(id).settingsPage(back: String(localized: "Setup"))
+        }
     }
 
     /// Check Again on a stopped Bot Mode: one more try, which lifts the stop, then the rows.
@@ -158,10 +165,94 @@ struct SetupOverviewView: View {
     private func row(_ status: SetupStatus) -> some View {
         SetupRow(
             status, symbol: Self.symbol(for: status.id), fix: rowFix(for: status),
-            confirm: fixes.confirmation(for: status), open: { opened = status.id }
+            confirm: fixes.confirmation(for: status), showsReadyState: false, open: { opened = status.id }
         ) {
             destination(status)
         }
+        .accessibilityIdentifier("setup.\(status.id)")
+    }
+
+    private var requestSources: some View {
+        Section {
+            ForEach(workspace.ledgerSources.filter { $0.state != .live }) { source in
+                requestSourceRow(source)
+            }
+            let connected = workspace.ledgerSources.filter { $0.state == .live }
+            if !connected.isEmpty {
+                DisclosureGroup {
+                    ForEach(connected) { requestSourceRow($0) }
+                } label: {
+                    Label("\(connected.count) connected", systemImage: "checkmark.circle")
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                .accessibilityIdentifier("setup.connectedSources")
+            }
+        } header: {
+            Text("Request Sources")
+        } footer: {
+            Text("Where Needs You checks for requests. Expand connected sources for details.")
+        }
+    }
+
+    private func requestSourceStatus(_ source: LedgerSource) -> SetupStatus {
+        var status = source.setupStatus
+        // Only use a local Bot's name when the gateway identity matches. A profile name alone
+        // isn't enough to identify a Bot in a federated ledger.
+        let local = workspace.app?.workspaces.values.first { $0.id.uuidString == source.gatewayID }
+        status.title = source.profileID.flatMap { local?.roster?.bot(named: $0)?.title }
+            ?? local?.bot.name ?? String(localized: "Request source")
+        switch source.state {
+        case .live: status.detail = String(localized: "Connected")
+        case .offline: status.detail = String(localized: "Offline. Requests may be missing.")
+        case .error: status.detail = String(localized: "Couldn't check requests.")
+        case .notAuthorized: status.detail = String(localized: "Sign in to check requests.")
+        case .unsupported:
+            status.detail = nil
+            status.fallback = String(localized: "Open chats still show their requests.")
+        }
+        return status
+    }
+
+    private func requestSourceRow(_ source: LedgerSource) -> some View {
+        let status = requestSourceStatus(source)
+        return Button {
+            openedSource = source.id
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(status.title).foregroundStyle(Theme.primaryText)
+                    Text(source.profileID.map { "\(source.gatewayID) · \($0)" } ?? source.gatewayID)
+                        .font(.caption).foregroundStyle(Theme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if source.state != .live { SetupStateLabel(state: status.state) }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.tertiaryText)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isLink)
+        .accessibilityIdentifier("setup.source.\(source.gatewayID).\(source.profileID ?? "")")
+    }
+
+    private func requestSourcePage(_ id: LedgerSource.ID) -> some View {
+        let status = workspace.ledgerSources.first { $0.id == id }.map(requestSourceStatus)
+            ?? SetupStatus.unknown(id: "missing-source", title: String(localized: "Request source"),
+                                   reason: String(localized: "This source is no longer listed. Check again to update coverage."))
+        return Form {
+            SetupSection(status, showsTitle: false, check: { await setup.check() })
+            Section("Source Details") {
+                LabeledContent("Gateway", value: id.gatewayID)
+                if let profile = id.profileID { LabeledContent("Profile", value: profile) }
+            }
+            .textSelection(.enabled)
+        }
+        .formStyle(.grouped)
+        .navigationTitle(status.title)
     }
 
     /// The fix a row offers: the one the app makes itself, or, where the feature's own page

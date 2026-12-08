@@ -70,7 +70,12 @@ final class PasswordsModel {
     var addresses: [VaultItem] { matching(.address) }
     var loginCount: Int { items.count { $0.kind == .login } }
 
-    /// "Hermes vault and 1Password · 50 logins": the Settings row.
+    var settingsSummary: String {
+        guard hasLoaded, isOnline, !needsBotMode, !needsNewerHermes, loadError == nil else { return summary }
+        return String(localized: "Manage logins and password managers")
+    }
+
+    /// Inventory for the Passwords page.
     var summary: String {
         guard !needsBotMode else { return String(localized: "Needs Bot Mode") }
         guard isOnline else { return String(localized: "Needs \(gatewayName) online") }

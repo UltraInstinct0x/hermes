@@ -79,8 +79,8 @@ keeps them.
 ## 2. Where it lives
 
 - **iPhone and iPad:** Settings → "Hermes on <gateway>" → **Apps and Tools**. The row's subtitle
-  is a count ("4 apps · 4 MCP servers"), plus "1 needs you" when an app's sign-in expired or an
-  MCP server that's on couldn't connect. The page pushes inside the Settings sheet and has a
+  says "1 needs attention" when an app's sign-in expired or an enabled MCP server couldn't connect,
+  otherwise "Manage connections and tools". Inventory counts remain on the destination page, which has a
   segmented picker: Apps, MCP, Plugins, Built-in. The tab is "MCP"; headings, rows and buttons say
   "MCP server", never "Servers" alone (gateways are servers too). A line at the top says which
   gateway it applies to. Pull to refresh.
@@ -198,7 +198,7 @@ What stays here:
 - **The Mac:** Suggested heads the Plugins list (`macPluginsSuggested`); a suggestion's review opens
   in the pane with Install on <gateway> as its default button (`macPluginReview`). Add… offers
   Browse the Plugin Catalog… and Install from a Git Link….
-- **The Settings row** reads "4 apps · 4 MCP servers · 2 suggested": plain text, never a badge.
+- **The Settings row** prioritizes connection problems; suggested plugins remain on the Plugins tab.
 
 ## 6. Built-in
 

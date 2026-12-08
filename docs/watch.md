@@ -45,6 +45,10 @@ pick an offered choice (or several when allowed), or use the Watch text field, i
 dictation, when the question accepts words. A multi-question request sends one answer after the
 last question.
 
+Refresh is the labelled, icon-only toolbar action above the request list, not another request-like
+row. It is disabled while a read runs. Empty and partial results keep the same action; a failed or
+unreachable read keeps its explicit Retry button.
+
 The iPhone uses the same request feed and owning-session attach as [Needs You](inbox.md).
 The Watch shows **Checking requests…** while the iPhone reads the ledger and checks each owner.
 If some owners can't be checked, the list still shows the requests it could verify. If a read

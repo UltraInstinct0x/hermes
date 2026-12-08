@@ -298,6 +298,8 @@ struct SetupRow<Destination: View>: View {
     let symbol: String
     var fix: (() -> Void)?
     var confirm: SetupConfirmation?
+    /// The overview keeps ready rows quiet; feature pages still spell out every state.
+    var showsReadyState: Bool
     /// Opens the page on the Mac, where a button can't sit inside a NavigationLink's label.
     var open: () -> Void
     @ViewBuilder var destination: Destination
@@ -309,6 +311,7 @@ struct SetupRow<Destination: View>: View {
         symbol: String,
         fix: (() -> Void)? = nil,
         confirm: SetupConfirmation? = nil,
+        showsReadyState: Bool = true,
         open: @escaping () -> Void,
         @ViewBuilder destination: () -> Destination
     ) {
@@ -316,6 +319,7 @@ struct SetupRow<Destination: View>: View {
         self.symbol = symbol
         self.fix = status.offersFix ? fix : nil
         self.confirm = confirm
+        self.showsReadyState = showsReadyState
         self.open = open
         self.destination = destination()
     }
@@ -327,7 +331,7 @@ struct SetupRow<Destination: View>: View {
                 HStack(spacing: 12) {
                     content
                     Spacer(minLength: 8)
-                    if !typeSize.isAccessibilitySize {
+                    if !typeSize.isAccessibilitySize, showsState {
                         SetupStateLabel(state: status.state)
                     }
                 }
@@ -352,7 +356,7 @@ struct SetupRow<Destination: View>: View {
             HStack(spacing: 12) {
                 content
                 Spacer(minLength: 8)
-                if !typeSize.isAccessibilitySize {
+                if !typeSize.isAccessibilitySize, showsState {
                     SetupStateLabel(state: status.state)
                 }
             }
@@ -388,12 +392,14 @@ struct SetupRow<Destination: View>: View {
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 }
                 // Large text: the state under the name, so neither is squeezed.
-                if typeSize.isAccessibilitySize {
+                if typeSize.isAccessibilitySize, showsState {
                     SetupStateLabel(state: status.state)
                 }
             }
         }
     }
+
+    private var showsState: Bool { showsReadyState || status.state != .ready }
 
     /// The fix as the row's capsule. A fix that asks first hangs its dialog off the button.
     private func fixButton(_ title: String, _ fix: @escaping () -> Void) -> some View {
