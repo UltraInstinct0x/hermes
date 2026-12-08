@@ -32,6 +32,7 @@ final class MacNotifier {
         var notice = baseNotice(.approval, id: approval.id, conversation: conversation, workspace: workspace)
         notice.requestID = approval.id
         notice.command = command
+        notice.commandIsExact = command == approval.command
         notice.detail = approval.description
         // A flagged command isn't offered Allow on the banner (`PushNotice.answersInBanner`).
         notice.smartDenied = approval.smartDenied

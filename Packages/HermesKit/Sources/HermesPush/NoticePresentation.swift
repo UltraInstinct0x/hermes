@@ -232,11 +232,10 @@ extension PushNotice {
         #endif
     }
 
-    /// The command (or memory entry) arrived whole. The push plugin clips it at 600 characters and
-    /// ends the cut with "…", and sends none when its redactor couldn't run: Allow then would
-    /// approve text the person never saw (security scan F7).
+    /// The plugin attests that redaction and clipping left the original command or entry unchanged.
     var carriesWholeCommand: Bool {
-        guard let command = command?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else { return false }
+        guard commandIsExact == true,
+              let command = command?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else { return false }
         return !command.hasSuffix("…")
     }
 

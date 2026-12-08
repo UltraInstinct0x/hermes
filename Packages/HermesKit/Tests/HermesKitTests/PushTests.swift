@@ -132,7 +132,9 @@ import Testing
 
     @Test func presentationUsesTheAppsGatewayNameAndHidesDetails() throws {
         let key = try PushDeviceKey(rawRepresentation: Self.privateKey)
-        let notice = try key.open(PushNotice.self, from: Self.envelope)
+        var notice = try key.open(PushNotice.self, from: Self.envelope)
+        #expect(!notice.answersInBanner)
+        notice.commandIsExact = true
         let shown = NoticePresentation(notice, gatewayName: "Home Server", slot: 2, showDetails: .always)
         #expect(shown.title == "Hermes needs your OK")
         #expect(shown.subtitle == "Disk cleanup on the NAS")
@@ -222,7 +224,7 @@ import Testing
     @Test func memorySavesHaveTheirOwnCategory() throws {
         let json = """
         {"v": 1, "kind": "approval", "id": "r1", "title": "Hermes wants to remember something", "body": "Vegetarian.",
-         "category": "MEMORY", "command": "Vegetarian; avoids flights after 21:00.",
+         "category": "MEMORY", "command": "Vegetarian; avoids flights after 21:00.", "command_is_exact": true,
          "description": "Save to memory: add to user profile", "choices": ["once", "session", "deny"]}
         """
         let notice = try JSONDecoder().decode(PushNotice.self, from: Data(json.utf8))
@@ -251,6 +253,11 @@ import Testing
         var notice = PushNotice(kind: .approval, id: "r1", title: "Hermes needs your OK", body: "Open Hermes to answer.")
         notice.requestID = "r1"
         notice.command = "rm -rf ./build/cache"
+        #expect(!notice.answersInBanner)
+        notice.commandIsExact = false
+        #expect(!notice.answersInBanner)
+        #expect(NoticePresentation.category(for: notice) == .open)
+        notice.commandIsExact = true
         #expect(notice.answersInBanner)
         #expect(NoticePresentation.category(for: notice) == .approval)
         notice.command = String(repeating: "a", count: 590) + "…"

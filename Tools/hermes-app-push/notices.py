@@ -255,7 +255,9 @@ def short_hash(value: str) -> str:
 def approval(*, request_id: str, session_id: str, chat: str, gateway_name: str, command: str,
              description: str, choices: list[str], expires_at: float | None, smart_denied: bool = False,
              surface: str = "", bot: str = "") -> Notice:
-    command = clip(redact(command), MAX_COMMAND)
+    preview = clip(redact(command), MAX_COMMAND)
+    command_is_exact = bool(preview) and preview == command
+    command = preview
     description = clip(redact(description), 200)
     # A card fill also goes out flagged: app builds from before card fills knew only `smart_denied`,
     # and refuse Allow from a banner and the Lock Screen for it.
@@ -267,15 +269,16 @@ def approval(*, request_id: str, session_id: str, chat: str, gateway_name: str, 
             summary=chat, title=f"{bot} wants to remember something" if bot else "Hermes wants to remember something",
             subtitle=chat, body=clip(command, 240), hidden=f"Wants to remember something on {gateway_name}",
             expires_at=expires_at,
-            extra={"command": command, "description": description, "choices": [c for c in choices if c != "always"],
+            extra={"command": command, "command_is_exact": command_is_exact, "description": description,
+                   "choices": [c for c in choices if c != "always"],
                    "memory": True, "surface": surface, **({"bot": bot} if bot else {})})
     shown = clip(command, 80) or "a command"
     return Notice(
         kind="approval", id=request_id, request_id=request_id, session_id=session_id, thread=session_id,
         summary=chat, title=f"{bot} needs your OK" if bot else "Hermes needs your OK", subtitle=chat,
         body=f"Run {shown} on {gateway_name}?", hidden=f"Needs your OK on {gateway_name}", expires_at=expires_at,
-        extra={"command": command, "description": description, "choices": choices, "smart_denied": smart_denied,
-               "surface": surface, **({"bot": bot} if bot else {})})
+        extra={"command": command, "command_is_exact": command_is_exact, "description": description,
+               "choices": choices, "smart_denied": smart_denied, "surface": surface, **({"bot": bot} if bot else {})})
 
 
 def question(*, request_id: str, session_id: str, chat: str, gateway_name: str, questions: list[dict],
@@ -409,7 +412,7 @@ def apns_request(device: dict, notice: Notice, gateway: dict, open_count: int, r
         category, level, fallback = MEMORY, "active", "Hermes wants to remember something"
     if notice.kind == "widget" and notice.extra.get("widget_type") != "approval":
         level, relevance = "active", 0.8  # a question or a form waits; only approvals are time sensitive
-    if opens_only(notice):
+    if opens_only(notice) or (notice.kind == "approval" and not notice.extra.get("command_is_exact")):
         # Answered on its card in the app, never from a banner: even the fallback notification (before
         # the app's extension runs) offers no Allow.
         category = OPEN
@@ -421,6 +424,9 @@ def apns_request(device: dict, notice: Notice, gateway: dict, open_count: int, r
         aps["sound"] = "default"
     content = notice.content(gateway, open_count, resolved, read)
     _fit(aps, content)
+    if notice.kind == "approval" and content.get("command") != notice.extra.get("command"):
+        content["command_is_exact"] = False
+        aps["category"] = OPEN
     request = {
         "token": device["token"], "environment": device.get("environment", "production"), "topic": device["topic"],
         "push_type": "alert", "priority": 10 if level in ("time-sensitive", "active") else 5,

@@ -233,7 +233,8 @@ def test_approval_notifies_with_request_id_and_withdraws_when_answered(hermes):
     content = opened(key, push)
     assert content["kind"] == "approval" and content["request_id"] == pending[0]["request_id"]
     assert push["collapse_id"] == content["request_id"]
-    assert push["payload"]["aps"]["category"] == "APPROVAL"
+    assert push["payload"]["aps"]["category"] == "OPEN"
+    assert content["command_is_exact"] is False
     assert push["payload"]["aps"]["interruption-level"] == "time-sensitive"
     assert push["expiration"] >= time.time()
     assert content["choices"][0] == "once" and "deny" in content["choices"]
@@ -249,6 +250,28 @@ def test_approval_notifies_with_request_id_and_withdraws_when_answered(hermes):
     body = opened(key, withdraw)
     assert body["kind"] == "withdraw" and content["request_id"] in body["ids"]
     assert withdraw["payload"]["aps"] == {"content-available": 1}
+
+
+def test_plain_approval_keeps_its_original_command_and_action_category(hermes):
+    _, handler = hermes
+    key, token = make_device(handler, "plain-approval")
+    from tools import approval
+    from tools.approval_gateway_wait import _await_gateway_decision
+
+    for index, (command, exact) in enumerate([("git status", True), ("git  status", False)]):
+        session = f"20261014_plain_approval_{index}"
+        worker = threading.Thread(target=_await_gateway_decision,
+                                  args=(session, lambda data: None, {"command": command, "description": "Repository status",
+                                         "pattern_key": "git_status", "pattern_keys": ["git_status"]}))
+        worker.start()
+        push = wait_for(lambda: next((p for p in pushes_for(token, "alert")
+                                      if opened(key, p)["session_id"] == session), None))
+        content = opened(key, push)
+        assert content["command"] == "git status"
+        assert content["command_is_exact"] is exact
+        assert push["payload"]["aps"]["category"] == ("APPROVAL" if exact else "OPEN")
+        approval.resolve_gateway_approval(session, "deny", request_id=content["request_id"])
+        worker.join(5)
 
 
 def test_a_memory_save_request_has_its_own_category(hermes):

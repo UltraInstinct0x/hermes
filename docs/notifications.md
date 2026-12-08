@@ -569,7 +569,8 @@ answered from the Lock Screen.
   on iPhone and iPad the long-press view shows the command the notice carries; on the Mac, which
   has no expanded view, only a single line of at most 80 characters. The plugin clips a command at
   600 characters, ending the cut with "…", and sends none when its redactor can't run, so a notice
-  whose command is cut or empty is never answered from the notification either. Nor is a command
+  whose command is cut, redacted, or otherwise changed opens the chat instead. Older plugin
+  versions that cannot certify the preview also open the chat. Nor is a command
   Hermes's safety check flagged, or a card fill. Those open the chat, where the card shows the whole
   command; the plugin sends both as `OPEN` even in the fallback notification, with no request id in
   the Live Activity (`notices.opens_only`; a card fill since plugin 1.4.3). From 1.4.4 a card fill
