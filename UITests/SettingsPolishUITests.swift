@@ -21,8 +21,8 @@ final class SettingsPolishUITests: XCTestCase {
         try await setSource("live")
         app.buttons["Check Again"].tap()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["mock-gateway"].exists)
-        XCTAssertTrue(app.staticTexts["ops"].exists)
+        XCTAssertTrue(detailField("Gateway", value: "mock-gateway", in: app).exists)
+        XCTAssertTrue(detailField("Profile", value: "ops", in: app).exists)
     }
 
     @MainActor
@@ -47,23 +47,32 @@ final class SettingsPolishUITests: XCTestCase {
     @MainActor
     func testSetupGroupsHealthySourcesAndKeepsOfflineDetailsReachable() {
         let app = launch(setup: true)
-        let connected = app.buttons.matching(identifier: "setup.connectedSources").firstMatch
+        let connected = app.buttons["4 connected"]
         for _ in 0..<10 {
             if connected.isHittable { break }
             app.swipeUp()
         }
         XCTAssertTrue(connected.isHittable)
-        let live = app.buttons["setup.source.mock-gateway.default"]
+        let live = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "mock-gateway · default")).firstMatch
         XCTAssertFalse(live.exists)
         connected.tap()
         XCTAssertTrue(live.waitForExistence(timeout: 5))
         connected.tap()
+        XCTAssertTrue(live.waitForNonExistence(timeout: 5))
         let offline = app.buttons["setup.source.mock-offline."]
         XCTAssertTrue(offline.exists)
         offline.tap()
-        XCTAssertTrue(app.staticTexts["mock-offline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(detailField("Gateway", value: "mock-offline", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Offline. Requests may be missing."].exists)
         XCTAssertTrue(app.buttons["Check Again"].exists)
+    }
+
+    @MainActor
+    private func detailField(_ name: String, value: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "(label CONTAINS %@ AND label CONTAINS %@) OR (label == %@ AND value == %@)",
+            name, value, name, value
+        )).firstMatch
     }
 
     @MainActor
