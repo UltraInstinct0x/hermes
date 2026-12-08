@@ -123,6 +123,25 @@ final class WatchCompanionUITests: XCTestCase {
         capture("watch-requests-refreshed", in: app)
     }
 
+    /// A Board card is a typed question; typing itself goes through watchOS's input sheet, which
+    /// UI tests can't drive, so the answer path is covered in `BoardRequestTests`.
+    @MainActor
+    func testShowsABoardCardAsATypedQuestion() {
+        let app = launchRequests()
+        let card = app.buttons["watchRequest-card-t_8f31c4e8-7"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("Which App Store category"))
+        XCTAssertTrue(card.label.contains("Ada · Write the App Store listing"))
+        capture("watch-board-card-list", in: app)
+        card.tap()
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Which App Store category: Developer Tools or Productivity?"].exists)
+        let send = app.buttons["Send"]
+        if !send.isHittable { app.swipeUp() }
+        XCTAssertFalse(send.isEnabled, "Send waits for a typed answer")
+        capture("watch-board-card-question", in: app)
+    }
+
     @MainActor
     private func launchRequests(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()

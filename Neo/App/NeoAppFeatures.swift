@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 final class NeoAppFeatures {
     let needsYou = NeedsYouFeed()
+    let needsYouBoard = NeedsYouBoardFeed()
     private var ledgerRefresh: Task<Void, Never>?
     #if os(iOS)
     private let watchRelay = WatchPhoneRelay()
@@ -48,9 +49,14 @@ final class NeoAppFeatures {
 
 extension AppModel {
     var needsYou: NeedsYouFeed { neo.needsYou }
+    var needsYouBoard: NeedsYouBoardFeed { neo.needsYouBoard }
 
+    /// Reads the request ledger and the Boards' waiting cards together (`docs/neo-requests.md`).
     func refreshLedger() async {
-        await needsYou.refresh(bots.compactMap { workspaces[$0.id] })
+        let gateways = bots.compactMap { workspaces[$0.id] }
+        async let cards: Void = needsYouBoard.refresh(gateways)
+        await needsYou.refresh(gateways)
+        await cards
     }
 
     func invalidateLedger() {

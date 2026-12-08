@@ -83,7 +83,15 @@ final class WatchLink: NSObject, WCSessionDelegate {
             .init(requestID: "srq-backup", source: "Ops · Backups",
                   content: .approval(command: "tar -czf backup.tar.gz reports/", decisions: [.once, .deny])),
             .init(requestID: "srq-report", source: "Research Buddy",
-                  content: .clarify([.init(id: "format", prompt: "Which format for the report?", choices: ["PDF", "Markdown"])]))
+                  content: .clarify([.init(id: "format", prompt: "Which format for the report?", choices: ["PDF", "Markdown"])])),
+            .init(board: BoardRequest(id: .init(gateway: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)),
+                                                board: "hermes-app", card: "t_8f31c4e8"),
+                                      boardName: "Hermes app",
+                                      card: BoardCard(id: "t_8f31c4e8", title: "Write the App Store listing", column: "blocked",
+                                                      assignee: "writer", blockKind: "needs_input"),
+                                      question: "Which App Store category: Developer Tools or Productivity?",
+                                      blockEventID: 7, askedAt: nil),
+                  source: "Ada · Write the App Store listing"),
         ]
     }
 

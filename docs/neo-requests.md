@@ -50,6 +50,38 @@ Per-profile connection diagnostics stay out of this feed; setup details live in 
 Without the box, available chat snapshots show open requests and the hub keeps settlements
 seen by this app run, but older gateway history isn't available.
 
+## Board questions
+
+A Bot that needs a decision and can wait for it blocks its Board card instead of holding a chat
+open (S35 Phase 1). Those cards are Needs You's durable requests: they stay until someone
+answers, survive gateway restarts and have no timeout. Needs You reads them from the cards
+themselves on every connected gateway, on every board, each time it reads the request ledger;
+there is no second inbox and nothing about them is kept on the device.
+
+- **Which cards.** A card in Blocked whose block waits on a person (`needs_input`, `capability`
+  or an untyped block). A `transient` block clears on its own and a run that gave up shows on the
+  Board only. A card blocked twice for the same reason moves to Triage
+  (`block_loop_detected`) and leaves Needs You; answer it on the Board.
+- **What it shows.** The card's title, its question (the latest `blocked` event's reason, else
+  its latest summary, as the Board shows it), the Bot it's assigned to, the board and gateway,
+  and when it was asked. Cards count in "Waiting for you" next to approvals and questions, newest
+  first, and keep "All caught up" away while any waits.
+- **Answering.** Expand the card, type an answer and choose **Reply and Continue**, the Board's
+  words for the same action. Neo reads the card again first and sends only while it still waits
+  on the same block; otherwise the card leaves with "No longer waiting". The answer is added as
+  a comment (`POST /tasks/{id}/comments`, author `dashboard`), then the card moves to Ready
+  (`PATCH {status: "ready"}`), which unblocks it: the gateway puts it back in Ready, Review or
+  To Do, wherever it left off, and the dispatcher picks it up. If the move fails after the
+  comment went through, trying again doesn't post the comment twice. A refusal shows the
+  gateway's reason in the Board's words.
+- **After answering.** The card moves to Earlier with your answer and where the card went.
+  Those receipts last for this app run; the answer itself stays on the card as its comment.
+- **Fixed choices.** Cards carry no machine-readable options yet (the S35 card contract has
+  `type` and `subject_ref` only), so every answer is typed.
+- **Can't read a Board.** A gateway without the Board (no kanban plugin, or it's turned off) has
+  nothing to check. A Board that answers with an error is named in a note with Check Again,
+  separately from request sources.
+
 ## Request Sources in Setup
 
 Unavailable sources stay visible; connected sources collapse into one count. A source shows

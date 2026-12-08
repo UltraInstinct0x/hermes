@@ -63,3 +63,10 @@ tells you it is no longer pending. If the phone can't confirm the send, refresh 
 trying again. Existing notifications and their actions are unchanged.
 Removing a gateway on the iPhone invalidates its Watch requests and refreshes the list when the
 Watch receives the change.
+
+Board cards waiting for an answer ([Neo requests](neo-requests.md), Board questions) are listed
+with the other requests. A card shows its question, with its Bot and title as the source, and
+takes a typed or dictated answer. Sending adds the answer to the card as a comment and moves the
+card back to Ready, after the iPhone checks that the card still waits on the same question. If
+the card was answered elsewhere, moved or asked something new, the Watch says it is no longer
+pending. A Board the iPhone couldn't read marks the list as partly checked.

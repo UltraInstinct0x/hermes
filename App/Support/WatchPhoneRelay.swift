@@ -16,6 +16,7 @@ final class WatchPhoneRelay: NSObject, WCSessionDelegate {
         guard WCSession.isSupported() else { return }
         self.model = model
         model.needsYou.watchRequestsDidChange = { [weak self] in self?.notifyRequestsChanged(published: true) }
+        model.needsYouBoard.requestsDidChange = { [weak self] in self?.notifyRequestsChanged(published: false) }
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
@@ -62,6 +63,9 @@ final class WatchPhoneRelay: NSObject, WCSessionDelegate {
         switch request {
         case .openRequests(let id):
             return checkRequests(id, model: model)
+        case .answer(let card, let answer) where card.id.card != nil:
+            let workspaces = model.bots.compactMap { model.workspaces[$0.id] }
+            return .answer(await model.needsYouBoard.answerFromWatch(card, answer: answer, workspaces: workspaces))
         case .answer(let card, let answer):
             return .answer(await model.needsYou.answerFromWatch(card, answer: answer))
         case .roster:
@@ -123,7 +127,10 @@ final class WatchPhoneRelay: NSObject, WCSessionDelegate {
             requestCheck = Task { [weak self, weak model] in
                 guard let model else { return }
                 let workspaces = model.bots.compactMap { model.workspaces[$0.id] }
-                let result = await model.needsYou.watchRequests(workspaces, usePublished: usePublished)
+                async let boards = model.needsYouBoard.watchCards(workspaces)
+                let requests = await model.needsYou.watchRequests(workspaces, usePublished: usePublished)
+                let board = await boards
+                let result = WatchCompanion.Response.merging(requests, boardCards: board.cards, boardsIncomplete: board.incomplete)
                 guard !Task.isCancelled, let self else { return }
                 finishRequestCheck(result)
             }
