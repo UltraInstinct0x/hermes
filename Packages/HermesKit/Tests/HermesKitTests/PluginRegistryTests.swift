@@ -83,10 +83,17 @@ struct PluginRegistryTests {
     /// Push 1.4.9 runs on a Windows gateway host with 1.4.8's access, so the pin moved to it quietly.
     @Test func push149KeepsTheSameAccess() throws {
         let push = AppPlugin.push
-        #expect(push.version == "1.4.9" && push.minimumVersion == "1.4.9")
         let older = try #require(push.capabilities["1.4.8"]), newer = try #require(push.capabilities["1.4.9"])
         #expect(!newer.widens(older))
         #expect(newer == older)
+    }
+
+    @Test func neoPush1411KeepsTheSameAccess() throws {
+        let push = AppPlugin.push
+        #expect(push.version == "1.4.11" && push.minimumVersion == "1.4.11")
+        let newer = try #require(push.capabilities["1.4.11"])
+        #expect(newer == push.capabilities["1.4.9"])
+        #expect(newer == push.capabilities["1.4.10"])
     }
 
     /// Widgets 1.6.0 adds the `client` command, which uses the `pre_llm_call` hook 1.5.0 already has:
