@@ -70,9 +70,11 @@ box.
 ## 5. Captions
 
 - Talk's big captions show the sentence being said, as they do for Hermes Voice: the one still coming in, with the
-  one before it while it's under three words, at most 160 characters (`RealtimeCaption`). They used to show the
+  one before it while it's under three words, at most 160 characters (`RealtimeCaption`). Sentences and words split by
+  the language's rules (`NLTokenizer`), so "Dr." doesn't end one and "。" does. They used to show the
   last 160 characters of the whole reply, so it ran on into one long block.
 - A pause of the voice's words over 3.5 s starts a new reply (the old one never carries on); a shorter pause (between
-  sentences, when the level drops) keeps the caption up for 2 s instead of blanking it.
+  sentences, when the level drops) keeps the caption up for 2 s instead of blanking it, and it clears at that deadline
+  by itself even when nothing else changes (`RealtimeTalk.holdsLastWords`).
 - Debug builds write the lane's events by shape (time, type, turn role, text length, whether the voice is heard),
   never their words, to the app's `Library/Caches/codex-events.log`, to trace caption timing on a device.

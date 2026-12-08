@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Hermes Neo: what Talk's big captions show while GPT-Live speaks (`docs/neo-codex-live.md` §5).
 ///
@@ -24,21 +25,16 @@ public enum RealtimeCaption {
         return String(tail[tail.index(after: space)...])
     }
 
-    /// The text's sentences, each ending at `.`, `!`, `?` or `…` followed by a space, trimmed; the last may be unfinished.
+    /// The text's sentences, by the language's own rules (`NLTokenizer`, as spoken text splits them): "Dr." doesn't end
+    /// one and "。" does. Trimmed; the last may be unfinished.
     static func sentences(_ text: String) -> [String] {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
         var sentences: [String] = []
-        var current = ""
-        var previous: Character?
-        for character in text {
-            if character.isWhitespace, let previous, ".!?…".contains(previous) {
-                append(&sentences, current)
-                current = ""
-            } else {
-                current.append(character)
-            }
-            previous = character
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            append(&sentences, String(text[range]))
+            return true
         }
-        append(&sentences, current)
         return sentences
     }
 
@@ -47,7 +43,10 @@ public enum RealtimeCaption {
         if !trimmed.isEmpty { sentences.append(trimmed) }
     }
 
+    /// Words by the language's rules, so a sentence in a language written without spaces isn't one "word".
     private static func words(_ sentence: String) -> Int {
-        sentence.split(whereSeparator: \.isWhitespace).count
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = sentence
+        return tokenizer.tokens(for: sentence.startIndex..<sentence.endIndex).count
     }
 }

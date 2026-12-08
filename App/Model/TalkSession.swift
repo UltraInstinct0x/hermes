@@ -210,7 +210,7 @@ final class TalkSession: Identifiable, TalkDisplay {
             }
             if let realtime {
                 // Hermes Neo: between two of the voice's sentences its caption stays up (`RealtimeCaption`).
-                if realtime.heard.isEmpty, Date.now.timeIntervalSince(realtime.lastSaidAt) < 2 {
+                if realtime.heard.isEmpty, realtime.holdsLastWords {
                     let said = RealtimeCaption.current(realtime.saying)
                     return said.isEmpty ? nil : (said, "")
                 }
