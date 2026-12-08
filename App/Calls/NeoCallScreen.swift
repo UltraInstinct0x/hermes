@@ -376,7 +376,8 @@ struct NeoRoutePicker: UIViewRepresentable {
 struct NeoTalkCallScreen: View {
     let session: any TalkDisplay
 
-    @State private var pane: CallContentPane = .transcript
+    /// Opened by what the Bot showed (`NeoTalkScreen.showsScreen`): it starts on the screen page.
+    @State private var pane: CallContentPane = NeoTalkScreen.shared.display.isEmpty ? .transcript : .screen
     @AppStorage("neo.call.transcriptStyle") private var transcriptStyle = NeoCallTranscript.Style.chat.rawValue
     @State private var isTyping = false
     @State private var typed = ""
@@ -415,8 +416,9 @@ struct NeoTalkCallScreen: View {
         )
     }
 
+    /// What the Bot showed through the box (`NeoTalkScreen`, newest first), then the reply's card.
     private var displayItems: [CallDisplayItem] {
-        CallDisplayItem.talkCard(session.card, speaker: session.speakerName, dismissed: dismissedCard)
+        NeoTalkScreen.shared.display.items + CallDisplayItem.talkCard(session.card, speaker: session.speakerName, dismissed: dismissedCard)
     }
 
     var body: some View {
@@ -561,7 +563,10 @@ struct NeoTalkCallScreen: View {
                 }
             }
             .tag(CallContentPane.transcript)
-            NeoCallDisplayArea(items: displayItems, onClear: { dismissedCard = session.card })
+            NeoCallDisplayArea(items: displayItems, onClear: {
+                dismissedCard = session.card
+                NeoTalkScreen.shared.clear()
+            })
                 .environment(\.openURL, OpenURLAction { WebLink.opensFromChat($0) ? .systemAction : .discarded })
                 .tag(CallContentPane.screen)
         }

@@ -109,6 +109,32 @@ struct PairingServiceTests {
         #expect(try service.load() == nil)
     }
 
+    /// Replacing a pairing in place (`NeoBox.keepAddress`): a request that fails leaves the saved token as it was, and
+    /// a new token is stored only when kept.
+    @Test func aFailedReplacementKeepsTheSavedPairing() async throws {
+        let box = StubURLProtocol.box { _ in .json(#"{"ok":false,"error":{"code":"unreachable","message":"no gateway"}}"#, status: 502) }
+        let secrets = InMemorySecretStore()
+        try secrets.write(box.baseURL.absoluteString, account: SecretAccount.boxBaseURL)
+        try secrets.write("TEST-ONLY-saved-token", account: SecretAccount.deviceToken)
+        let service = PairingService(transport: box.transport, secrets: secrets, deviceLabel: "HermesNeo")
+        await #expect(throws: BFFError.self) {
+            _ = try await service.requestGatewayPairing(baseURL: box.baseURL, credentialHeaders: ["Cookie": "hermes_session_at=a"])
+        }
+        #expect(service.deviceToken() == "TEST-ONLY-saved-token")
+        #expect(try service.load() == PairedBox(baseURL: box.baseURL, hasDeviceToken: true))
+    }
+
+    @Test func aRequestedTokenIsStoredOnlyWhenKept() async throws {
+        let box = StubURLProtocol.box { _ in .json(#"{"ok":true,"deviceToken":"TEST-ONLY-new-token","device":{"id":"d-8","label":"HermesNeo"}}"#) }
+        let secrets = InMemorySecretStore()
+        try secrets.write("TEST-ONLY-saved-token", account: SecretAccount.deviceToken)
+        let service = PairingService(transport: box.transport, secrets: secrets, deviceLabel: "HermesNeo")
+        let token = try await service.requestGatewayPairing(baseURL: box.baseURL, credentialHeaders: ["Cookie": "hermes_session_at=a"])
+        #expect(service.deviceToken() == "TEST-ONLY-saved-token")
+        _ = try service.keep(token, baseURL: box.baseURL)
+        #expect(service.deviceToken() == "TEST-ONLY-new-token")
+    }
+
     @Test func anAnswerWithoutADeviceTokenIsAFailure() async throws {
         let box = StubURLProtocol.box { _ in .json(#"{"ok":true,"device":{"id":"d-7","label":"HermesNeo"}}"#) }
         let secrets = InMemorySecretStore()

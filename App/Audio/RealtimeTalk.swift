@@ -18,9 +18,26 @@ import os
 /// barge-in would stop for a TV.
 /// WebRTC's Mac SDK has no custom audio device: there it uses its own Core Audio module and echo
 /// canceller, and the levels come from its statistics.
+/// Hermes Neo: GPT-Live brokered by something other than the gateway's own Realtime (`Neo/App/CodexLiveLane.swift`).
+/// It trades the SDP and maps the events both ways; nil from a mapping drops the event.
+@MainActor
+protocol RealtimeLane: AnyObject {
+    func answer(offer: String, for talk: RealtimeTalk) async throws -> String
+    func incoming(_ event: JSONValue) -> JSONValue?
+    func outgoing(_ event: JSONValue) -> JSONValue?
+    func ended()
+    /// The voice reads a result once, whole, when Hermes is done (the Codex lane): pieces sent as the reply streams
+    /// go unspoken.
+    var wantsWholeResult: Bool { get }
+}
+
 @MainActor
 @Observable
 final class RealtimeTalk: NSObject {
+    /// Hermes Neo: the lane for a Bot whose gateway has no Realtime of its own, if any.
+    static var alternateLane: ((BackendClient, String?) async -> (any RealtimeLane)?)?
+    @ObservationIgnored var lane: (any RealtimeLane)?
+
     enum State: Equatable {
         case idle
         case connecting
@@ -50,9 +67,10 @@ final class RealtimeTalk: NSObject {
     var isLoudRoom: Bool { false }
     #endif
 
-    /// The person asked for something: the delegation's id, what they said last and the recent
-    /// spoken exchange (`voice_context`).
-    var onDelegation: ((String, String, String) -> Void)?
+    /// The person asked for something: the delegation's id, what they said last, the recent
+    /// spoken exchange (`voice_context`) and, when nothing was heard and a lane's handoff carries it,
+    /// the task in the voice's own words (Hermes Neo).
+    var onDelegation: ((String, String, String, String?) -> Void)?
     /// The session ended or failed (its reason).
     var onEnded: ((String) -> Void)?
 
@@ -61,6 +79,19 @@ final class RealtimeTalk: NSObject {
     @ObservationIgnored private var channel: RTCDataChannel?
     @ObservationIgnored private var iceGathered: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var fragments: [(isUser: Bool, text: String, at: Date)] = []
+    /// Hermes Neo: when the last handoff was made, so words heard before it aren't taken for the next one.
+    @ObservationIgnored private var lastDelegationAt = Date.distantPast
+    /// Hermes Neo: when the voice's words last came. A pause longer than `newReplyGap` starts a new reply, so the
+    /// caption never carries an old one on, and a shorter one (between sentences) keeps the caption up.
+    @ObservationIgnored private(set) var lastSaidAt = Date.distantPast
+    static let newReplyGap: TimeInterval = 3.5
+    /// Hermes Neo: the voice's words came under `captionHold` ago, so its caption stays up between sentences. It
+    /// turns off at the deadline by itself (`holdExpiry`), so the caption clears in a quiet call too.
+    private(set) var holdsLastWords = false
+    static let captionHold: Duration = .seconds(2)
+    @ObservationIgnored private var holdExpiry: Task<Void, Never>?
+    /// Hermes Neo: a result held until it's whole, by delegation, for a lane that reads it once (`wantsWholeResult`).
+    @ObservationIgnored private var wholeResults: [String: String] = [:]
     @ObservationIgnored private var eventNumber = 0
     @ObservationIgnored private var speakingSince: Date?
     @ObservationIgnored private var levelWatch: Task<Void, Never>?
@@ -130,10 +161,10 @@ final class RealtimeTalk: NSObject {
             self.loopback = loopback
             answer = try await loopback.answer(sdp)
         } else {
-            answer = try await backend.voiceLiveSession(offer: sdp, history: history, profile: profile)
+            answer = try await negotiate(sdp, backend: backend, history: history, profile: profile)
         }
         #else
-        answer = try await backend.voiceLiveSession(offer: sdp, history: history, profile: profile)
+        answer = try await negotiate(sdp, backend: backend, history: history, profile: profile)
         #endif
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             connection.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: answer)) { error in
@@ -164,8 +195,18 @@ final class RealtimeTalk: NSObject {
         ]))
     }
 
-    /// A result for the voice to say (it paraphrases).
-    func speak(_ delegation: String, _ text: String) {
+    /// A result for the voice to say (it paraphrases). `final` is its last piece.
+    func speak(_ delegation: String, _ text: String, final: Bool = false) {
+        if lane?.wantsWholeResult == true {
+            wholeResults[delegation, default: ""] += text
+            guard final, let whole = wholeResults.removeValue(forKey: delegation), !whole.isEmpty else { return }
+            send(.object([
+                "type": .string("session.commentary.append"), "delegation_id": .string(delegation),
+                "event_id": .string(nextEventID("say")), "content": .string(whole),
+            ]))
+            return
+        }
+        guard !text.isEmpty else { return }
         for chunk in Self.chunks(text) {
             send(.object([
                 "type": .string("session.commentary.append"), "delegation_id": .string(delegation),
@@ -213,6 +254,11 @@ final class RealtimeTalk: NSObject {
         var errorDescription: String? { String(localized: "Realtime couldn't connect.") }
     }
 
+    private func negotiate(_ sdp: String, backend: BackendClient, history: [JSONValue], profile: String?) async throws -> String {
+        if let lane { return try await lane.answer(offer: sdp, for: self) }
+        return try await backend.voiceLiveSession(offer: sdp, history: history, profile: profile)
+    }
+
     private func nextEventID(_ prefix: String) -> String {
         eventNumber += 1
         return "\(prefix)_\(eventNumber)"
@@ -220,6 +266,7 @@ final class RealtimeTalk: NSObject {
 
     @discardableResult
     private func send(_ event: JSONValue) -> Bool {
+        guard let event = lane == nil ? event : lane?.outgoing(event) else { return false }
         guard let channel, channel.readyState == .open, let data = try? JSONEncoder().encode(event) else { return false }
         return channel.sendData(RTCDataBuffer(data: data, isBinary: false))
     }
@@ -264,6 +311,9 @@ final class RealtimeTalk: NSObject {
     }
 
     #if os(iOS)
+    /// Hermes Neo: the quietest level (0…1, as `inputLevel`) the gate takes for the person while GPT-Live speaks.
+    var nearSpeechLevel: Float { AudioLevel.normalised(decibels: ears.nearThreshold) }
+
     /// The microphone's 20 ms levels: the ears learn the room and the person, and the gate gets
     /// their threshold.
     private func hear(_ levels: [Float], from start: TimeInterval) {
@@ -318,7 +368,8 @@ final class RealtimeTalk: NSObject {
     #endif
 
     private func handle(_ text: String) {
-        guard let event = JSONValue.parse(Data(text.utf8)), let type = event["type"]?.stringValue else { return }
+        guard let parsed = JSONValue.parse(Data(text.utf8)), let event = lane == nil ? parsed : lane?.incoming(parsed),
+              let type = event["type"]?.stringValue else { return }
         switch type {
         case "session.started":
             state = .live
@@ -327,7 +378,8 @@ final class RealtimeTalk: NSObject {
             let delta = event["delta"]?.stringValue ?? ""
             fragments.append((isUser, delta, .now))
             if fragments.count > 2000 { fragments.removeFirst(500) }
-            if isUser { heard += delta; saying = "" } else { saying += delta; heard = "" }
+            if !isUser, Date.now.timeIntervalSince(lastSaidAt) > Self.newReplyGap { saying = "" }
+            if isUser { heard += delta; saying = "" } else { saying += delta; heard = ""; lastSaidAt = .now; holdLastWords() }
             #if os(iOS)
             if isUser {
                 personSpoke = true
@@ -336,9 +388,13 @@ final class RealtimeTalk: NSObject {
             #endif
         case "session.delegation.created":
             guard let id = event["delegation"]?["id"]?.stringValue else { return }
-            let (prompt, context) = delegationPrompt()
+            let (prompt, context, said) = delegationPrompt()
+            // Hermes Neo: a lane's handoff text (`CodexLiveEvents`) stands in only when nothing was heard: the
+            // voice's summary of the person's words can lose their start or be a stray word (Conduit's finding).
+            let task = said ? nil : event["delegation"]?["prompt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             heard = ""
-            onDelegation?(id, prompt, context)
+            lastDelegationAt = .now
+            onDelegation?(id, prompt, context, task)
         case "error":
             let code = event["error"]?["code"]?.stringValue ?? ""
             // Late appends after our own close are expected.
@@ -353,7 +409,7 @@ final class RealtimeTalk: NSObject {
 
     /// What the person said last (the turn's text) and the spoken exchange of the last 5
     /// minutes, at most 80 fragments (Hermes Desktop's `delegationPrompt`).
-    private func delegationPrompt() -> (String, String) {
+    private func delegationPrompt() -> (String, String, said: Bool) {
         let recent = fragments.filter { Date.now.timeIntervalSince($0.at) < 300 }.suffix(80)
         var turns: [(isUser: Bool, text: String)] = []
         for fragment in recent {
@@ -365,12 +421,28 @@ final class RealtimeTalk: NSObject {
         }
         let prompt = (turns.last(where: \.isUser)?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let context = VoiceTurn.context(turns)
-        return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context)
+        // Only words heard since the last handoff are this one's: an older request must not stand in for it.
+        let fresh = recent.contains { $0.isUser && $0.at > lastDelegationAt }
+        return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context, !prompt.isEmpty && fresh)
+    }
+
+    /// Keeps the voice's caption up for `captionHold` from now, rearmed by each of its words.
+    private func holdLastWords() {
+        holdsLastWords = true
+        holdExpiry?.cancel()
+        holdExpiry = Task { [weak self] in
+            try? await Task.sleep(for: Self.captionHold)
+            guard !Task.isCancelled else { return }
+            self?.holdsLastWords = false
+        }
     }
 
     private func finish(_ reason: String) {
         guard state != .ended(reason), state != .idle || connection != nil else { return }
         levelWatch?.cancel()
+        holdExpiry?.cancel()
+        holdsLastWords = false
+        lane?.ended()
         channel?.close()
         connection?.close()
         channel = nil

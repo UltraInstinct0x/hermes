@@ -22,6 +22,7 @@ final class NeoAppFeatures {
     }
 
     func start(model: AppModel) {
+        RealtimeTalk.alternateLane = CodexLiveLane.make
         #if os(iOS)
         watchRelay.start(model: model)
         #endif
