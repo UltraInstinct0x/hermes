@@ -69,7 +69,7 @@ final class NeoPhone {
         guard sharing.sharesAnything else { return }
         Task {
             await NeoBox.shared.ensurePaired(quietly: true)
-            await NeoBox.shared.push.setDeviceTokenWanted(true)
+            await NeoBox.shared.push.setDeviceTokenWanted(true, phoneDevice: deviceID)
             await sync()
         }
     }
@@ -127,7 +127,7 @@ final class NeoPhone {
         if next.sharesAnything {
             // Quietly: without a box the plugin is still reached through Bot Mode; only the wake waits for pairing.
             if !wasSharing { await NeoBox.shared.ensurePaired(quietly: true) }
-            await NeoBox.shared.push.setDeviceTokenWanted(true)
+            await NeoBox.shared.push.setDeviceTokenWanted(true, phoneDevice: deviceID)
             await sync()
         } else {
             await NeoBox.shared.push.setDeviceTokenWanted(false)

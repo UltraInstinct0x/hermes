@@ -163,10 +163,17 @@ public final class PushRegistrar {
     /// The device token goes to the box: for requests, or for a feature that set `deviceTokenWanted`.
     private var wantsDeviceToken: Bool { preferences.wantsPush || deviceTokenWanted }
 
-    /// Turns the other feature's need for the device token on or off, and tells the box.
-    public func setDeviceTokenWanted(_ wanted: Bool) async {
-        guard deviceTokenWanted != wanted else { return }
+    /// The id "Phone for your Bots" shares under while it wants the device token; every registration carries it
+    /// (`""` once it stops), so the box sends a phone change only to this phone.
+    @ObservationIgnored public private(set) var phoneDevice: String?
+
+    /// Turns the other feature's need for the device token on or off, and tells the box. `phoneDevice` is the id the
+    /// feature shares under; it is dropped when the token is no longer wanted.
+    public func setDeviceTokenWanted(_ wanted: Bool, phoneDevice: String? = nil) async {
+        let device = wanted ? phoneDevice : nil
+        guard deviceTokenWanted != wanted || self.phoneDevice != device else { return }
         deviceTokenWanted = wanted
+        self.phoneDevice = device
         guard !isForgetting else { return }
         if wantsDeviceToken {
             state.pendingOptOut = false
@@ -412,6 +419,7 @@ public final class PushRegistrar {
         let generation = pairingGeneration
         var registration = registration
         registration.topic = topic
+        registration.phoneDevice = phoneDevice ?? ""
         do {
             try await api.apnsRegister(registration)
             guard generation == pairingGeneration, !pairingRefused else { return }

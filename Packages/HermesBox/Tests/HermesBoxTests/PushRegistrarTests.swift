@@ -114,6 +114,20 @@ struct PushRegistrarTests {
         #expect(rig.box.unregistrations.contains(APNsUnregistration(all: true)))
     }
 
+    @Test func phoneSharingTellsTheBoxWhichPhoneItIsAndForgetsItWhenOff() async {
+        let rig = Rig()
+        await rig.registrar.start(preferences: .suggested)
+        await rig.registrar.setDeviceTokenWanted(true, phoneDevice: "ph-0123456789abcdef")
+        await rig.registrar.deviceTokenReceived("abcd")
+        #expect(rig.box.registrations.last?.phoneDevice == "ph-0123456789abcdef", "a phone change is pushed to this phone only")
+
+        // Sharing off with Requests still on: the token stays, the box forgets the phone's id.
+        await rig.registrar.setDeviceTokenWanted(false)
+        #expect(rig.box.registrations.last?.phoneDevice == "")
+        #expect(rig.box.registrations.last?.deviceToken == "abcd")
+        #expect(!rig.box.unregistrations.contains(APNsUnregistration(all: true)))
+    }
+
     @Test func nothingIsRegisteredBeforeTheOwnerOptedIn() async {
         let rig = Rig()
         await rig.registrar.start(preferences: .allOff)

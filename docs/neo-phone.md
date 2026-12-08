@@ -69,7 +69,7 @@ The plugin's routes (`/api/plugins/hermes-bot-phone/`), in `PhoneLink` (HermesBo
 | `POST /sync {device, sharing, datasets}` → `{ok, changes}` | Settings opens, a choice changes, the app comes to the foreground (once a minute at most), pull to refresh |
 | `GET /changes?device=` → `{ok, changes}` | a push woke the app, an answer from a cold start |
 | `POST /outcome {device_id, change_id, outcome, note?, result?, item_id?}` | after each change |
-| `POST /forget {device_id}` | everything turned off |
+| `POST /forget {device_id}` | everything turned off; the box deletes this phone's copies and its change history |
 | `GET /info` → `{ok, version, wake}` | the setup row |
 
 Paired with the box on the same host, Neo calls them through the BFF with its device token (the BFF
@@ -79,11 +79,19 @@ passes `/api/*` to Bot Mode); otherwise straight to Bot Mode with its sign-in. B
 The device id is random (`ph-` and 24 hex characters), made once; never the device's own.
 
 The wake: the plugin posts `phone.changes` to the BFF's push intake (through `hermes-bot-push`); the BFF
-sends it to the Neo device tokens it holds. An add the box marked `auto` goes as a background push
-(`content-available`), anything else as an alert with the approval category. Either brings
-`{neoPhone: {changeId, kind, deviceId}}` to `PushAppDelegate`, and Neo fetches `/changes`. The device
-token reaches the box while anything is shared, even with Requests off
-(`PushRegistrar.setDeviceTokenWanted`).
+sends it to the one Neo registration that shares under the change's device id. An add the box marked `auto`
+goes as a background push (`content-available`), anything else as an alert with the approval category.
+Either brings `{neoPhone: {changeId, kind, deviceId}}` to `PushAppDelegate`, and Neo fetches `/changes`.
+
+The device token reaches the box while anything is shared, even with Requests off
+(`PushRegistrar.setDeviceTokenWanted(_:phoneDevice:)`). Every APNs registration carries `phoneDevice`, this
+phone's device id, or `""` once nothing is shared. The alert names the event or Shortcut, so the box sends it
+only to the registration with that id: the person's other phones, iPad or Mac never show it, and a phone that
+stopped sharing gets no more changes even with Requests on. The push expires with the change on the box (an
+hour for a Shortcut run, at most a day for the rest).
+
+A change past its `expires_at` isn't started (the table in §2). An outcome for a change Neo had already
+fetched still counts on the box after the deadline, so a run that started in time is reported as it went.
 
 ## 4. Notifications
 
@@ -115,8 +123,8 @@ Settings → Setup, to keep Neo's changes out of upstream's Setup code.
 shaped like the plugin, refusals included (`invalid` 400, `too_many_devices` 409, `not_found` 404, 401
 without a sign-in). Mock-only:
 
-- `POST /api/mock/phone/change {kind, fields, target?, summary, reason?, auto?}` queues a change as a
-  Bot's tool would, for the device seen last;
+- `POST /api/mock/phone/change {kind, fields, target?, summary, reason?, auto?, expires_in?}` queues a
+  change as a Bot's tool would, for the device seen last (`expires_in`, seconds, to try a deadline);
 - `GET /api/mock/phone/state` lists the devices, what they sent and every change's state;
 - `POST /api/mock/phone/plugin {installed?, wake?}` takes the plugin away (Hermes's 404) or changes
   `/info`'s wake state.
