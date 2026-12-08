@@ -761,6 +761,9 @@ def answer_native_prompt(params, kind):
         raise RPCError(4001, reason, {"reason": reason})
 
     field = "choice" if kind == "approval" else "answer"
+    wanted = params.get("profile") or "default"
+    if wanted not in PROFILES:
+        refuse("profile_mismatch")
     if set(params) - {"profile"} != {"session_id", "execution_generation", "prompt_id", field}:
         refuse("invalid_params")
     if not isinstance(params["prompt_id"], str) or not isinstance(params[field], str):
@@ -769,7 +772,7 @@ def answer_native_prompt(params, kind):
         session = params["session_id"]
         sid = next((key for key, runtime in RUNTIME.items()
                     if not runtime.get("dead") and runtime["stored"] == session), None)
-        if sid is None:
+        if sid is None or RUNTIME[sid]["profile"] != wanted:
             refuse("not_found")
         runtime = RUNTIME[sid]
         if getattr(CURRENT, "peer", None) not in runtime["peers"]:
@@ -879,6 +882,7 @@ def authority_respond(params, kind):
     if any(r.get("neo_native_prompt") and not r.get("dead") and r["stored"] == session_id for r in RUNTIME.values()):
         return answer_native_prompt(params, kind)
     field = "choice" if kind == "approval" else "answer"
+    wanted = params.get("profile") or "default"
     params = {k: v for k, v in params.items() if k != "profile"}  # _PROFILE_IMPLICIT: our own home
     keys = {"session_id", "execution_generation", "prompt_id", field}
     stamp = time.strftime("%H:%M:%S", time.gmtime())
@@ -887,6 +891,8 @@ def authority_respond(params, kind):
     def refuse(reason, **data):
         print(f"[backend] {kind}.respond refused {reason}", flush=True)
         raise RPCError(4001, reason, {"reason": reason, **data})
+    if wanted not in PROFILES:
+        refuse("profile_mismatch")
     if set(params) != keys:
         if kind == "clarify":
             # clarify.respond has a canonical contract: unknown and missing keys are named.
@@ -898,6 +904,8 @@ def authority_respond(params, kind):
     if forced:
         refuse(forced)
     sid, runtime = runtime_for(params)
+    if wanted != runtime["profile"]:
+        refuse("not_found")
     if getattr(CURRENT, "peer", None) not in runtime["peers"]:
         refuse("permission_denied")
     generation = params["execution_generation"]

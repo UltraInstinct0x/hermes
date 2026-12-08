@@ -180,7 +180,8 @@ enum PushResponder {
             } catch let refusal as GatewayRPCError where refusal.refusalReason == nil {
                 snapshot = nil
             }
-            try await send(.approval(requestID: requestID, choice: choice, sessionID: session, snapshot: snapshot), request)
+            try await send(.approval(requestID: requestID, choice: choice, sessionID: session,
+                                     profile: notice.profileID ?? notice.profile, snapshot: snapshot), request)
         }
     }
 
@@ -244,7 +245,8 @@ enum PushResponder {
                     var book = SessionPrompts()
                     _ = book.list(.array(matches))
                     let result: JSONValue = .object(["answers": .object([id: .string(text)])])
-                    guard let call = book.answer(id, result: result, sessionID: snapshot["session_id"]?.stringValue ?? session) else {
+                    guard let call = book.answer(id, result: result, sessionID: snapshot["session_id"]?.stringValue ?? session,
+                                                 profile: profile) else {
                         throw Failure.expired
                     }
                     try await send(.prompt(call), request)
