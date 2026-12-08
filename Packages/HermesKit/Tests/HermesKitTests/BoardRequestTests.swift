@@ -55,6 +55,32 @@ struct BoardRequestTests {
         #expect(!request.isStillAsked(by: detail(status: "ready", events: [blocked(9, "Which category?")])))
     }
 
+    @Test func eachBlockIsItsOwnQuestion() throws {
+        let first = try #require(BoardRequest(gateway: gateway, board: board, detail: detail(events: [blocked(9, "Which category?")])))
+        let reread = try #require(BoardRequest(gateway: gateway, board: board, detail: detail(events: [blocked(9, "Which category?")])))
+        #expect(first.questionID == reread.questionID, "A refresh of the same block keeps the draft and the receipt")
+        let next = try #require(BoardRequest(gateway: gateway, board: board, detail: detail(events: [
+            blocked(9, "Which category?"), BoardEvent(id: 10, kind: "unblocked"), blocked(12, "Which price?"),
+        ])))
+        #expect(next.id == first.id)
+        #expect(next.questionID != first.questionID, "A new block starts a new answer and keeps the earlier receipt")
+    }
+
+    @Test func aCardMovedToBlockedByHandIsANewQuestion() throws {
+        let answered = try #require(BoardRequest(gateway: gateway, board: board, detail: detail(events: [blocked(9, "Which category?")])))
+        let moved = detail(kind: nil, events: [
+            blocked(9, "Which category?"), BoardEvent(id: 10, kind: "unblocked"),
+            BoardEvent(id: 14, kind: "status", payload: .object(["status": .string("blocked")]), createdAt: Date(timeIntervalSince1970: 300)),
+        ])
+        let reblocked = try #require(BoardRequest(gateway: gateway, board: board, detail: moved))
+        #expect(reblocked.blockEventID == 14)
+        #expect(reblocked.questionID != answered.questionID, "An earlier answer mustn't hide a card blocked again by hand")
+        #expect(!answered.isStillAsked(by: moved))
+        let other = detail(events: [blocked(9, "Which category?"),
+                                    BoardEvent(id: 11, kind: "status", payload: .object(["status": .string("ready")]))])
+        #expect(answered.isStillAsked(by: other), "Other status events aren't blocks")
+    }
+
     @Test func aRetryDoesNotPostTheSameAnswerTwice() throws {
         let request = try #require(BoardRequest(gateway: gateway, board: board, detail: detail(events: [blocked(9, "Which category?")])))
         let answered = detail(events: [blocked(9, "Which category?")], comments: [

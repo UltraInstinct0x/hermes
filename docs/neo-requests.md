@@ -76,6 +76,9 @@ there is no second inbox and nothing about them is kept on the device.
   gateway's reason in the Board's words.
 - **After answering.** The card moves to Earlier with your answer and where the card went.
   Those receipts last for this app run; the answer itself stays on the card as its comment.
+- **Each block is its own question.** A card that blocks again, or is moved to Blocked on the
+  Board, asks a new question: it comes back with an empty answer field, and the earlier answer
+  keeps its own receipt.
 - **Fixed choices.** Cards carry no machine-readable options yet (the S35 card contract has
   `type` and `subject_ref` only), so every answer is typed.
 - **Can't read a Board.** A gateway without the Board (no kanban plugin, or it's turned off) has

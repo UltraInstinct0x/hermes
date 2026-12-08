@@ -13,8 +13,9 @@ struct NeedsYouHub: View {
             case pending, caughtUp, uncheckedSources, unreadBoards, waiting, history
             case day(RequestHistory.Day)
             case card(LedgerRow.ID)
-            case boardCard(BoardRequest.ID)
-            case boardReceipt(BoardRequest.ID)
+            // Scoped to the question, so a card that blocks again starts with an empty answer.
+            case boardCard(BoardRequest.QuestionID)
+            case boardReceipt(BoardRequest.QuestionID)
             case chat(UUID, String)
             case group(UUID, String)
             case unlinked(UUID)
@@ -39,7 +40,7 @@ struct NeedsYouHub: View {
             case .history: .history
             case .day(let day): .day(day)
             case .card(let row, _, _): .card(row.id)
-            case .boardCard(let request): .boardCard(request.id)
+            case .boardCard(let request): .boardCard(request.questionID)
             case .boardReceipt(let receipt): .boardReceipt(receipt.id)
             case .chat(let workspace, let session): .chat(workspace.id, session.stableID)
             case .group(let workspace, let room): .group(workspace.id, room.id)

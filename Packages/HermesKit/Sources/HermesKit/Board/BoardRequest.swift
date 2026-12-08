@@ -28,6 +28,15 @@ public struct BoardRequest: Identifiable, Hashable, Sendable {
     public let blockEventID: Int?
     public let askedAt: Date?
 
+    /// One question on one card: a card that blocks again asks a new question, with its own
+    /// draft in the hub and its own receipt under Earlier.
+    public struct QuestionID: Hashable, Sendable {
+        public let card: ID
+        public let block: Int?
+    }
+
+    public var questionID: QuestionID { QuestionID(card: id, block: blockEventID) }
+
     public init(id: ID, boardName: String?, card: BoardCard, question: String, blockEventID: Int?, askedAt: Date?) {
         self.id = id
         self.boardName = boardName
@@ -72,7 +81,17 @@ public struct BoardRequest: Identifiable, Hashable, Sendable {
     /// Who the app's comments are from (`POST /tasks/{id}/comments`, `author`).
     public static let author = "dashboard"
 
+    /// The event that put the card in Blocked. Hermes records a worker's block and a move to
+    /// Blocked on the Board alike as `blocked` (`kanban_db.block_task`); a plain `status` event
+    /// into Blocked counts too, so a card moved there by hand is never mistaken for one already
+    /// answered.
     private static func latestBlock(in detail: BoardCardDetail) -> BoardEvent? {
-        detail.events.last { $0.kind == "blocked" || $0.kind == "block_loop_detected" }
+        detail.events.last { event in
+            switch event.kind {
+            case "blocked", "block_loop_detected": true
+            case "status": event.payload?["status"]?.stringValue == "blocked"
+            default: false
+            }
+        }
     }
 }

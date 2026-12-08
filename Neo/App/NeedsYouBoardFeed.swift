@@ -17,7 +17,7 @@ final class NeedsYouBoardFeed {
         let answer: String?
         let line: String
         let date: Date
-        var id: BoardRequest.ID { request.id }
+        var id: BoardRequest.QuestionID { request.questionID }
     }
 
     /// Cards waiting for an answer, newest question first.
@@ -59,14 +59,48 @@ final class NeedsYouBoardFeed {
     }
 
     #if os(iOS)
-    /// The Watch's rows: every waiting card, after a fresh read, and whether a Board couldn't be read.
+    /// How long the Watch waits for the Boards. It polls for 45 seconds (`WatchLink.checkRequests`),
+    /// so a Board that stalls must not hold back the chat requests already checked: past this the
+    /// list keeps the cards from the last read and is marked incomplete, and the read finishes
+    /// for the hub.
+    private static let watchReadBudget: Duration = .seconds(15)
+
+    /// The Watch's rows: every waiting card, after a fresh read, and whether a Board couldn't be read
+    /// (or didn't answer in time).
     func watchCards(_ workspaces: [BotWorkspace]) async -> (cards: [WatchCompanion.RequestCard], incomplete: Bool) {
-        await refresh(workspaces)
+        let read = Task { await refresh(workspaces) }
+        let finished = await Self.finishes(read, within: Self.watchReadBudget)
         let cards = requests.map { request in
             WatchCompanion.RequestCard(board: request, source: [asker(of: request), request.card.title]
                 .map(VisibleText.of).joined(separator: " · "))
         }
-        return (cards, !unreadGateways.isEmpty)
+        return (cards, !finished || !unreadGateways.isEmpty)
+    }
+
+    /// Whether `task` finishes within `budget`; it keeps running either way.
+    private static func finishes(_ task: Task<Void, Never>, within budget: Duration) async -> Bool {
+        let race = Race()
+        return await withCheckedContinuation { continuation in
+            race.continuation = continuation
+            Task { @MainActor in
+                await task.value
+                race.finish(true)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: budget)
+                race.finish(false)
+            }
+        }
+    }
+
+    /// Resumes the race once, with whichever side finished first.
+    private final class Race {
+        var continuation: CheckedContinuation<Bool, Never>?
+
+        func finish(_ finished: Bool) {
+            continuation?.resume(returning: finished)
+            continuation = nil
+        }
     }
 
     /// Answers from the Watch go through the same checks as the hub's Reply and Continue.
@@ -77,7 +111,7 @@ final class NeedsYouBoardFeed {
         guard let request = requests.first(where: { $0.id == id }),
               WatchCompanion.RequestCard(board: request, source: card.source).id == card.id else { return .noLongerPending }
         guard await self.answer(request, text: text, workspaces: workspaces) else { return .unavailable }
-        return receipts.first { $0.id == id }?.answer == nil ? .noLongerPending : .sent
+        return receipts.first { $0.id == request.questionID }?.answer == nil ? .noLongerPending : .sent
     }
 
     private func asker(of request: BoardRequest) -> String {
@@ -108,7 +142,7 @@ final class NeedsYouBoardFeed {
         // A card this device just answered can still read as blocked on a slow board.
         let previous = requests
         requests = found.filter { request in
-            !receipts.contains { $0.id == request.id && $0.request.blockEventID == request.blockEventID }
+            !receipts.contains { $0.id == request.questionID }
         }
         .sorted { ($0.askedAt ?? .distantPast) > ($1.askedAt ?? .distantPast) }
         errors = errors.filter { id, _ in requests.contains { $0.id == id } }
@@ -158,7 +192,8 @@ final class NeedsYouBoardFeed {
 
     private func settle(_ request: BoardRequest, answer: String?, line: String) {
         requests.removeAll { $0.id == request.id }
-        receipts.removeAll { $0.id == request.id }
+        // Only this question's receipt is replaced: an earlier question on the same card keeps its own.
+        receipts.removeAll { $0.id == request.questionID }
         receipts.insert(Receipt(request: request, answer: answer, line: line, date: .now), at: 0)
         errors[request.id] = nil
         #if os(iOS)
