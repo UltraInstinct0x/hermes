@@ -14,9 +14,101 @@ final class NeoRequestCardUITests: XCTestCase {
         app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
 
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10))
-        let filter = app.buttons["inbox.filter"].firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 10))
-        XCTAssertTrue((filter.value as? String)?.contains("Needs You") == true)
+        XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testHubMovesAnAnsweredQuestionIntoEarlierAndKeepsTheOtherRequestPending() async throws {
+        _ = try await seedNeedsYouRequests([
+            ("writer", "Release question", "clarify dose"), ("ops", "Build approval", "approve"),
+        ])
+        let app = try await launch(["-HERMES_OPEN", "bots"])
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable {
+            let back = app.navigationBars.buttons.element(boundBy: 0)
+            XCTAssertTrue(back.waitForExistence(timeout: 10))
+            back.tap()
+        }
+        XCTAssertTrue(hub.waitForExistence(timeout: 25))
+        hub.tap()
+        XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
+        let approval = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Approval'")).firstMatch
+        let question = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Question'")).firstMatch
+        XCTAssertTrue(approval.waitForExistence(timeout: 25))
+        XCTAssertTrue(question.waitForExistence(timeout: 25))
+        question.tap()
+        let choice = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.choice' AND label BEGINSWITH '1 with breakfast'")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 25))
+        if !choice.isHittable { app.swipeUp() }
+        choice.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 25))
+        XCTAssertFalse(choice.exists)
+        XCTAssertTrue(approval.exists)
+        let settled = app.descendants(matching: .any)["needsYou.settled"].firstMatch
+        for _ in 0..<4 where !settled.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Earlier"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(settled.waitForExistence(timeout: 10))
+        XCTAssertTrue(settled.buttons.matching(NSPredicate(format: "label CONTAINS 'Release question'")).firstMatch.exists)
+        XCTAssertFalse(settled.buttons["needsYou.expand"].exists)
+    }
+
+    @MainActor
+    func testAnsweringInBotChatKeepsAReceiptWithoutOpeningTheHubFirst() async throws {
+        let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE",
+                                    "clarify dose", "-HERMES_SEND_HERE_AFTER", "4"])
+        let request = app.descendants(matching: .any)["requestCard"].firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 60))
+        let ledger = try await federatedLedger()
+        XCTAssertTrue(ledger["open"]?.contains { $0["profile_id"] as? String == "researcher" } == true)
+        try type(app, "With lunch")
+        app.buttons["Send answer"].tap()
+        XCTAssertTrue(request.waitForNonExistence(timeout: 15))
+
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(hub.waitForExistence(timeout: 25))
+        hub.tap()
+        let settled = app.descendants(matching: .any)["needsYou.settled"].firstMatch
+        XCTAssertTrue(settled.staticTexts["Answer sent from this device"].waitForExistence(timeout: 25))
+        XCTAssertFalse(settled.buttons["needsYou.expand"].exists)
+    }
+
+    @MainActor
+    func testHubShowsAGroupWithAnApprovalAndOpensIt() async throws {
+        let app = try await launch(["-HERMES_OPEN", "bots"])
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Launch crew'")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 25))
+        group.tap()
+        try type(app, "Please make a backup")
+        app.buttons["Send"].tap()
+        let approval = app.staticTexts["Backs up the production database"]
+        XCTAssertTrue(approval.waitForExistence(timeout: 30))
+
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        hub.tap()
+        let waitingGroup = app.buttons["needsYou.group"]
+        XCTAssertTrue(waitingGroup.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["All caught up"].exists)
+        waitingGroup.tap()
+        XCTAssertTrue(approval.waitForExistence(timeout: 15))
+        app.buttons["Deny"].tap()
+        XCTAssertTrue(approval.waitForNonExistence(timeout: 15))
+    }
+
+    @MainActor
+    func testHubDoesNotSayCaughtUpWhenGatewayIsNotLinkedToBotMode() async throws {
+        let app = try await launch(["-HERMES_BOOTSTRAP_BACKEND", "none"])
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(hub.waitForExistence(timeout: 25))
+        hub.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["needsYou.unlinked"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["All caught up"].exists)
+        XCTAssertTrue(app.staticTexts["Earlier"].exists)
     }
 
     @MainActor

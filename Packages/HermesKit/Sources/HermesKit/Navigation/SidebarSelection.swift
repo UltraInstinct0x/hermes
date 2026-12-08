@@ -5,6 +5,7 @@ public enum SidebarItem: Hashable, Sendable {
     /// A conversation, keyed by its stable key (survives compression).
     case session(String)
     case tasks
+    case needsYou
     case skills
     /// A Bot's Bot Chat, keyed by profile name.
     case bot(String)
@@ -22,6 +23,7 @@ public enum SidebarItem: Hashable, Sendable {
         switch self {
         case .session(let key): "session:\(key)"
         case .tasks: "tasks"
+        case .needsYou: "needsYou"
         case .skills: "skills"
         case .bot(let name): "bot:\(name)"
         case .group(let id): "group:\(id)"
@@ -36,6 +38,7 @@ public enum SidebarItem: Hashable, Sendable {
         switch (parts.first, parts.count > 1 ? parts[1] : nil) {
         case ("session", let key?): self = .session(key)
         case ("tasks", _): self = .tasks
+        case ("needsYou", _): self = .needsYou
         case ("skills", _): self = .skills
         case ("bot", let name?): self = .bot(name)
         case ("group", let id?): self = .group(id)
@@ -60,6 +63,7 @@ public enum DetailRoute: Hashable, Sendable {
     /// A chat, a Bot Chat, or the new-chat draft: one screen, its conversation swapped.
     case chat
     case tasks
+    case needsYou
     case skills
     case group(String)
     case project(String)
@@ -80,6 +84,7 @@ public enum DetailRoute: Hashable, Sendable {
         case nil, .session: self = parentProject.map(DetailRoute.projectChat) ?? .chat
         case .bot: self = .chat
         case .tasks: self = .tasks
+        case .needsYou: self = .needsYou
         case .skills: self = .skills
         case .group(let id): self = .group(id)
         case .project(let id): self = .project(id)

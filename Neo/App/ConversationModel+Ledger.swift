@@ -46,14 +46,14 @@ extension ConversationModel {
         addReceipt(RequestActivityPresentation.finalLine(outcome, answeredBy: nil), symbol: "checkmark.circle")
     }
 
-    func settleNeedsYouRequest(_ id: String) {
+    func settleNeedsYouRequest(_ id: String, receipt: String? = nil) {
         // The composer can answer the attached session card while a ledger deep link is up.
         if ledgerApproval?.reference.requestId == id { ledgerApproval = nil }
         if ledgerClarification?.reference.requestId == id { ledgerClarification = nil }
         guard let workspace else { return }
         workspace.app?.needsYou.settleRequest(id,
             sessionIDs: Set([runtimeSessionID, sessionID].compactMap { $0 }),
-            profile: gatewayProfile, workspace: workspace)
+            profile: gatewayProfile, workspace: workspace, receipt: receipt)
     }
 
     /// A ledger deep link and the attached session can both represent the same prompt.
@@ -64,6 +64,6 @@ extension ConversationModel {
         if ledgerClarification?.reference == reference { ledgerClarification = nil }
         clearAttachedRequest(id)
         recordRequestOutcome(outcome)
-        settleNeedsYouRequest(id)
+        settleNeedsYouRequest(id, receipt: RequestActivityPresentation.finalLine(outcome, answeredBy: nil))
     }
 }

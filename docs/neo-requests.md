@@ -6,14 +6,19 @@ base; Neo bundle identifiers, signing settings, and targets belong in `neo.yml`.
 
 ## Needs You
 
-Needs You shows open requests across connected profiles and gateways, including chats not
-open on this device. It refreshes on connect, when the app returns or the network comes back,
+Open **Needs You** directly from either sidebar mode. The hub shows open approvals and questions
+across connected profiles and gateways, including chats not open on this device. Waiting chats
+not already represented by a request and group chats waiting for approval appear below them.
+A card's source opens its owning chat
+or Bot Chat when that gateway is available locally. The hub refreshes on connect, when the app returns or the network comes back,
 on request frames, native approval/question events and session changes, and every 30 seconds
 while visible. Settled notification links still open the owning chat without showing answer controls.
 Live and unsupported ledger sources are scanned through session snapshots, including
 native `prompts`, without opening a chat. Successfully checked sessions replace stale box
-requests; an unreachable session never counts as an empty one. Chat answers immediately
-remove the same request from the feed, and stale box copies cannot bring it back.
+requests; an unreachable session never counts as an empty one. When a request settles locally,
+its card slides into **Earlier** without answer controls (or moves without animation with
+Reduce Motion). It stays there as the box catches up; stale copies neither reopen it nor
+duplicate it. Failed sends stay pending and can be retried.
 The box ledger is read-only. To answer
 an approval, Hermes attaches to its owning session and verifies the raw request ID in its
 live snapshot. Allow Once appears only when the whole command is shown, including long scripts.
@@ -31,14 +36,15 @@ The same cards appear in Bots → Needs You for the selected gateway's visible, 
 profiles, without repeating the represented Bot row. Groups and unrepresented waiting Bots
 keep their existing rows. Responses recheck the exact request and use its owning profile;
 stale requests settle without sending. Earlier entries are receipts, not expandable controls.
-Open requests and waiting chats precede **Earlier**, which pages older settlements; the box
-doesn't report outcomes or answerers. "Answer
+Earlier groups settlements into Today, Yesterday, and Earlier and can load older box entries.
+The hub keeps Earlier visible next to an "All caught up" message when all sources were checked
+and nothing is pending. A gateway without Bot Mode offers a setup link instead. If a source
+couldn't be checked, the hub offers to check again.
+The box doesn't report outcomes or answerers. "Answer
 sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
 Per-profile connection diagnostics stay out of this feed; setup details live in Settings.
-Without the box, available chat snapshots
-show open requests without history.
-With no requests or matching chats, the empty message is a self-sizing list row above
-**Earlier**, not an overlay; its full text and history scroll together at every text size.
+Without the box, available chat snapshots show open requests and the hub keeps settlements
+seen by this app run, but older gateway history isn't available.
 
 ## Request Sources in Setup
 

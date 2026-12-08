@@ -433,7 +433,7 @@ final class AppModel {
         let certificate = bots.first { $0.id == botID }?.access?.clientCertificate?.fingerprint
         updated.removeAll { $0.id == botID }
         try store.save(updated)
-        neo.gatewayRemoved(botID)
+        neo.gatewayRemoved(botID, installID: workspaces[botID]?.roster?.installID)
         try? store.removeAPIKey(for: botID)
         try? store.setBackendCredential(nil, for: botID)
         GatewayAccessRegistry.shared.forget(botID)

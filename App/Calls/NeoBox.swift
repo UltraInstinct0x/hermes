@@ -330,10 +330,8 @@ final class NeoBox {
             }
         }
         guard let workspace = window.flatMap({ app.workspace(in: $0) }) ?? app.currentWorkspace else { return }
-        workspace.sidebarMode = .chats
-        workspace.inboxFilter = .needsYou
         workspace.searchText = ""
-        workspace.selection = nil
+        workspace.pick(.needsYou)
     }
 
     func answerRequest(_ reference: RequestReference, shown: String, selection: RequestSelection) async

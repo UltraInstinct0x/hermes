@@ -7152,7 +7152,7 @@ extension ConversationModel {
             }
             let sent = await roster.respond(to: id, result: result)
             answers.finishSending(id, sent: sent)
-            if sent { settleNeedsYouRequest(id) }
+            if sent { settleNeedsYouRequest(id, receipt: String(localized: "Answer sent from this device")) }
             if !sent, answers.holds(id) {
                 addReceipt(String(localized: "Your answer goes to \(gatewayName) when it's back"), symbol: "clock")
             }
@@ -7181,7 +7181,7 @@ extension ConversationModel {
             if let card = sessionPrompts.finish(call, outcome: outcome) { raise(card) }
             switch outcome {
             case .resolved:
-                settleNeedsYouRequest(id)
+                settleNeedsYouRequest(id, receipt: String(localized: "Answered"))
             case .answeredElsewhere:
                 settleNeedsYouRequest(id)
                 if !markNotSent(id, .answeredElsewhere) {
