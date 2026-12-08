@@ -1,5 +1,7 @@
 """Phone for your Bots (docs/neo-phone.md): the mock of the box plugin's routes, over real HTTP."""
 
+import time
+
 from test_sending import MockCase
 
 BASE = "/api/plugins/hermes-bot-phone"
@@ -56,4 +58,30 @@ class Phone(MockCase):
         self.assertEqual(self.call("POST", f"{BASE}/forget", {"device_id": DEVICE})[1], {"ok": True, "forgotten": True})
         state = self.call("GET", "/api/mock/phone/state")[1]
         self.assertNotIn(DEVICE, state["datasets"])
-        self.assertEqual(next(c for c in state["changes"] if c["id"] == queued["change_id"])["state"], "lost")
+        lost = next(c for c in state["changes"] if c["id"] == queued["change_id"])
+        self.assertEqual((lost["state"], lost["summary"], lost["fields"], lost["target"]),
+                         ("lost", "A change for a phone that stopped sharing", {}, None), "nothing of the phone is kept")
+
+    def test_forget_deletes_the_phones_finished_changes(self):
+        self.call("POST", f"{BASE}/sync", snapshot(shortcuts=True))
+        run = self.call("POST", "/api/mock/phone/change", {"kind": "run_shortcut", "summary": "Run",
+                                                           "fields": {"shortcut": "Lights Off"}})[1]
+        self.call("GET", f"{BASE}/changes?device={DEVICE}")
+        self.call("POST", f"{BASE}/outcome", {"device_id": DEVICE, "change_id": run["change_id"], "outcome": "applied",
+                                              "result": "private"})
+        self.call("POST", f"{BASE}/forget", {"device_id": DEVICE})
+        state = self.call("GET", "/api/mock/phone/state")[1]
+        self.assertNotIn(run["change_id"], [c["id"] for c in state["changes"]])
+
+    def test_a_late_outcome_counts_only_for_a_fetched_change(self):
+        self.call("POST", f"{BASE}/sync", snapshot(shortcuts=True))
+        fetched = self.call("POST", "/api/mock/phone/change", {"kind": "run_shortcut", "summary": "Run",
+                                                               "fields": {"shortcut": "Lights Off"}, "expires_in": 0.5})[1]
+        self.call("GET", f"{BASE}/changes?device={DEVICE}")
+        unseen = self.call("POST", "/api/mock/phone/change", {"kind": "run_shortcut", "summary": "Run",
+                                                              "fields": {"shortcut": "Lights Off"}, "expires_in": 0.5})[1]
+        time.sleep(0.6)
+        late = {"device_id": DEVICE, "change_id": fetched["change_id"], "outcome": "applied"}
+        self.assertEqual(self.call("POST", f"{BASE}/outcome", late)[1], {"ok": True, "state": "applied"})
+        never = {"device_id": DEVICE, "change_id": unseen["change_id"], "outcome": "applied"}
+        self.assertEqual(self.call("POST", f"{BASE}/outcome", never)[1], {"ok": True, "state": "expired", "duplicate": True})

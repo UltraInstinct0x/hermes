@@ -11,7 +11,7 @@ Shaped like the plugin's `dashboard/plugin_api.py` and `store.py` (hermes-bot-ap
 
 Mock-only, to play a Bot and check what the phone did:
 
-  POST /api/mock/phone/change  {kind, fields, target?, summary, reason?, auto?}: queue a change as a Bot's tool would
+  POST /api/mock/phone/change  {kind, fields, target?, summary, reason?, auto?, expires_in?}: queue a change as a Bot's tool would
   GET  /api/mock/phone/state   devices, the datasets they sent, every change with its state and outcome
   POST /api/mock/phone/plugin  {installed?: bool, wake?: "ready"|"no_push_plugin"|"no_secret"}
 
@@ -70,7 +70,10 @@ def pending_for(device_id):
     for change in STATE["changes"]:
         if change["state"] == "waiting" and change["expires_at"] <= now:
             change["state"] = "expired"
-    return [wire(c) for c in STATE["changes"] if c["device_id"] == device_id and c["state"] == "waiting"]
+    waiting = [c for c in STATE["changes"] if c["device_id"] == device_id and c["state"] == "waiting"]
+    for change in waiting:
+        change.setdefault("offered_at", now)
+    return [wire(c) for c in waiting]
 
 
 def sync(query, body):
@@ -126,7 +129,12 @@ def outcome(query, body):
         change = next((c for c in STATE["changes"] if c["id"] == body["change_id"] and c["device_id"] == body["device_id"]), None)
         if change is None:
             return refusal("not_found", "No such change for this device", 404)
-        if change["state"] != "waiting":
+        # Like the plugin: expiry stops the phone starting a change, not reporting one it had already fetched.
+        fetched, now = change.get("offered_at") is not None, time.time()
+        if not ((change["state"] == "waiting" and (change["expires_at"] > now or fetched))
+                or (change["state"] == "expired" and fetched)):
+            if change["state"] == "waiting":
+                change["state"] = "expired"
             return 200, {"ok": True, "state": change["state"], "duplicate": True}
         change.update(state=body["outcome"], note=body.get("note"), result=body.get("result"), item_id=body.get("item_id"),
                       finished_at=time.time())
@@ -142,9 +150,12 @@ def forget(query, body):
     with LOCK:
         forgotten = STATE["devices"].pop(device, None) is not None
         STATE["datasets"].pop(device, None)
+        # Like the plugin: the phone's finished changes go; one still waiting stays as a bare lost entry.
+        STATE["changes"] = [c for c in STATE["changes"] if c["device_id"] != device or c["state"] == "waiting"]
         for change in STATE["changes"]:
-            if change["device_id"] == device and change["state"] == "waiting":
-                change["state"] = "lost"
+            if change["device_id"] == device:
+                change.update(state="lost", summary="A change for a phone that stopped sharing", fields={}, target=None,
+                              reason=None, result=None, item_id=None)
         return 200, {"ok": True, "forgotten": forgotten}
 
 
@@ -169,7 +180,8 @@ def mock_change(query, body):
                   "fields": body.get("fields") or {}, "target": body.get("target"), "reason": body.get("reason"),
                   "summary": body.get("summary") or body["kind"],
                   "auto": bool(body.get("auto", True)) and device["sharing"]["auto_add"] and body["kind"] in AUTO_KINDS,
-                  "created_at": now, "expires_at": now + (3600 if body["kind"] == "run_shortcut" else CHANGE_TTL),
+                  "created_at": now, "expires_at": now + (body["expires_in"] if isinstance(body.get("expires_in"), (int, float))
+                                       else 3600 if body["kind"] == "run_shortcut" else CHANGE_TTL),
                   "state": "waiting"}
         STATE["changes"].append(change)
         return 200, {"ok": True, "change_id": change["id"], "status": "queued" if change["auto"] else "waiting_for_approval"}
