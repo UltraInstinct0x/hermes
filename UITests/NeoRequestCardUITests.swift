@@ -17,6 +17,34 @@ final class NeoRequestCardUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
     }
 
+    /// A chat that won't resume keeps its source unchecked; the note names the source and the count,
+    /// and clears on Check Again once the chat opens (docs/neo-requests.md, Needs You).
+    @MainActor
+    func testCoverageNoteNamesTheSourceWhoseChatsCouldNotBeChecked() async throws {
+        let unreadable = try await mock("ledger-source", ["profile_id": "default", "unreadable_chats": 1])
+        XCTAssertEqual(unreadable, 200)
+        for appearance in ["light", "dark"] {
+            let app = try await launch(["-appearance", appearance])
+            app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
+            XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 20))
+            let note = app.descendants(matching: .any)["needsYou.uncheckedSources"].firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 60))
+            XCTAssertTrue(note.label.contains("mock-gateway · default: 1 chat couldn't be checked"), note.label)
+            XCTAssertFalse(note.label.contains("Couldn't check some request sources"))
+            XCTAssertFalse(app.descendants(matching: .any)["needsYou.caughtUp"].exists)
+            attachScreenshot("needs-you-unchecked-chat-\(appearance)")
+            app.terminate()
+        }
+        let app = try await launch([])
+        app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
+        let note = app.descendants(matching: .any)["needsYou.uncheckedSources"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 60))
+        let readable = try await mock("ledger-source", ["profile_id": "default", "unreadable_chats": 0])
+        XCTAssertEqual(readable, 200)
+        note.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 60), "Check Again should clear the note once every chat opens")
+    }
+
     @MainActor
     func testHubMovesAnAnsweredQuestionIntoEarlierAndKeepsTheOtherRequestPending() async throws {
         _ = try await seedNeedsYouRequests([

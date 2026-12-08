@@ -44,6 +44,10 @@ final class NeedsYouFeed {
     private(set) var requestNames: [LedgerRow.ID: RequestNames] = [:]
     private(set) var lookupRetries: [LedgerRow.ID: Int] = [:]
     private(set) var nativeClarifications: [LedgerRow.ID: NativeClarification] = [:]
+    /// What the last published read couldn't check, by source (`docs/neo-requests.md`, Needs You).
+    private(set) var coverageGaps: [LedgerCoverageGap] = []
+    /// A read is under way: Check Again shows it instead of doing nothing visible.
+    private(set) var isChecking = false
 
     struct NativeClarification: Sendable, Equatable {
         let reference: RequestReference
@@ -98,7 +102,6 @@ final class NeedsYouFeed {
     @ObservationIgnored private var boxBackends: [UUID: BackendClient] = [:]
     @ObservationIgnored private var boxLiveSources: [UUID: Set<LedgerSource.ID>] = [:]
     @ObservationIgnored private let ledgerRefresh = LedgerRefresh()
-    @ObservationIgnored private var incompleteLegacySources: Set<LedgerSource.ID> = []
     private var settlements: [Settlement] = []
     #if os(iOS)
     @ObservationIgnored var watchRequestsDidChange: (() -> Void)?
@@ -110,10 +113,12 @@ final class NeedsYouFeed {
     }
 
     private func refreshSnapshot(_ workspaces: [BotWorkspace]) async -> Bool {
+        isChecking = true
+        defer { isChecking = false }
         var routing = LedgerRouteCache<Route>()
         var boxes: [UUID: BackendClient] = [:]
         var liveBoxSources: [UUID: Set<LedgerSource.ID>] = [:]
-        var incomplete: Set<LedgerSource.ID> = []
+        var incomplete: [LedgerSource.ID: LedgerCoverageGap.Reason] = [:]
         var snapshots: [LedgerSnapshot] = []
         for workspace in workspaces {
             guard let roster = workspace.roster, !Task.isCancelled else { continue }
@@ -129,9 +134,11 @@ final class NeedsYouFeed {
                         do {
                             let scan = try await Self.scanLegacyRequests(source.id, route: route)
                             box = box.reconciling(source: source.id, sessions: scan.sessions, pending: scan.rows)
-                            if scan.failure != nil { incomplete.insert(source.id) }
+                            if let failure = scan.failure {
+                                incomplete[source.id] = .chats(failed: scan.failedSessions, state: failure)
+                            }
                         } catch {
-                            incomplete.insert(source.id)
+                            incomplete[source.id] = .chats(failed: 0, state: RequestLedgerClient.state(of: error))
                         }
                     }
                     snapshots.append(box)
@@ -155,6 +162,9 @@ final class NeedsYouFeed {
                     for row in scan.rows where routing[row.id] == nil { routing.set(route, for: row.id, gateway: workspace.id) }
                     open += scan.rows
                     coverage.append(.init(id: source, state: scan.failure ?? .unsupported))
+                    if let failure = scan.failure {
+                        incomplete[source] = .chats(failed: scan.failedSessions, state: failure)
+                    }
                 } catch {
                     coverage.append(.init(id: source, state: RequestLedgerClient.state(of: error)))
                 }
@@ -164,11 +174,12 @@ final class NeedsYouFeed {
         }
         guard !Task.isCancelled else { return false }
         let merged = removingSettled(from: LedgerSnapshot.merge(snapshots))
+        let gaps = LedgerCoverage.gaps(sources: merged.sources ?? [], scans: incomplete)
         #if os(iOS)
         let watchRequestsChanged = snapshot?.open != merged.open || snapshot?.sources != merged.sources
-            || incompleteLegacySources != incomplete
+            || coverageGaps != gaps
         #endif
-        incompleteLegacySources = incomplete
+        coverageGaps = gaps
         snapshot = merged
         for workspace in workspaces where boxes[workspace.id] != nil {
             workspace.ledgerSources = merged.sources ?? []
@@ -253,9 +264,13 @@ final class NeedsYouFeed {
         RequestHistory.entries(local: settlements.map(\.entry), recent: snapshot?.recent ?? [], earlier: earlier)
     }
 
-    var hasUncheckedSources: Bool {
-        !incompleteLegacySources.isEmpty || (snapshot?.sources ?? []).contains {
-            $0.state != .live && $0.state != .unsupported
+    var hasUncheckedSources: Bool { !coverageGaps.isEmpty }
+
+    /// The chat scan's gap for a source the box reported readable, for Setup's Request Sources.
+    func scanGap(for source: LedgerSource.ID) -> LedgerCoverageGap? {
+        coverageGaps.first { gap in
+            guard gap.id == source, case .chats = gap.reason else { return false }
+            return true
         }
     }
 
@@ -626,9 +641,7 @@ final class NeedsYouFeed {
 
     private func watchCards(_ snapshot: LedgerSnapshot, workspaces: [BotWorkspace]) async -> WatchCompanion.Response {
         var cards: [WatchCompanion.RequestCard] = []
-        var incomplete = !incompleteLegacySources.isEmpty || workspaces.contains { $0.roster == nil } || (snapshot.sources ?? []).contains {
-            $0.state != .live && $0.state != .unsupported
-        }
+        var incomplete = hasUncheckedSources || workspaces.contains { $0.roster == nil }
         for row in snapshot.open where row.kind == "approval" || row.kind == "clarify" {
             guard !Task.isCancelled else { return .unavailable }
             guard let session = row.sessionID, !session.isEmpty, let route = routes[row.id],
