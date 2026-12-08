@@ -2,6 +2,29 @@ import XCTest
 
 /// P2 hierarchy against the localhost mock: concise entry points, complete detail pages.
 final class SettingsPolishUITests: XCTestCase {
+    override func tearDown() async throws {
+        try await setSource("live")
+    }
+
+    @MainActor
+    func testRecoveredSourceKeepsItsDetailPageOpen() async throws {
+        try await setSource("offline")
+        let app = launch(setup: true)
+        let source = app.buttons["setup.source.mock-gateway.ops"]
+        for _ in 0..<10 {
+            if source.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(source.isHittable)
+        source.tap()
+        XCTAssertTrue(app.staticTexts["Offline. Requests may be missing."].waitForExistence(timeout: 5))
+        try await setSource("live")
+        app.buttons["Check Again"].tap()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["mock-gateway"].exists)
+        XCTAssertTrue(app.staticTexts["ops"].exists)
+    }
+
     @MainActor
     func testSettingsLeadsWithActionsAndKeepsInventoryOnTheDestination() {
         let app = launch()
@@ -56,5 +79,14 @@ final class SettingsPolishUITests: XCTestCase {
         if setup { app.launchArguments += ["-HERMES_SETTINGS_SETUP", "YES"] }
         app.launch()
         return app
+    }
+
+    private func setSource(_ state: String) async throws {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:19119/api/mock/ledger-source")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["profile_id": "ops", "state": state])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
 }

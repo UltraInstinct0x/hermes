@@ -118,6 +118,9 @@ struct SetupOverviewView: View {
             }
             .settingsPage(back: String(localized: "Setup"))
         }
+        .navigationDestination(for: LedgerSource.ID.self) { id in
+            requestSourcePage(id).settingsPage(back: String(localized: "Setup"))
+        }
     }
 
     /// Check Again on a stopped Bot Mode: one more try, which lifts the stop, then the rows.
@@ -190,7 +193,7 @@ struct SetupOverviewView: View {
         }
     }
 
-    private func requestSourceRow(_ source: LedgerSource) -> some View {
+    private func requestSourceStatus(_ source: LedgerSource) -> SetupStatus {
         var status = source.setupStatus
         // Only use a local Bot's name when the gateway identity matches. A profile name alone
         // isn't enough to identify a Bot in a federated ledger.
@@ -206,18 +209,12 @@ struct SetupOverviewView: View {
             status.detail = nil
             status.fallback = String(localized: "Open chats still show their requests.")
         }
-        return NavigationLink {
-            Form {
-                SetupSection(status, showsTitle: false, check: { await setup.check() })
-                Section("Source Details") {
-                    LabeledContent("Gateway", value: source.gatewayID)
-                    if let profile = source.profileID { LabeledContent("Profile", value: profile) }
-                }
-                .textSelection(.enabled)
-            }
-            .formStyle(.grouped)
-            .navigationTitle(status.title)
-        } label: {
+        return status
+    }
+
+    private func requestSourceRow(_ source: LedgerSource) -> some View {
+        let status = requestSourceStatus(source)
+        return NavigationLink(value: source.id) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(status.title).foregroundStyle(Theme.primaryText)
                 Text(source.profileID.map { "\(source.gatewayID) · \($0)" } ?? source.gatewayID)
@@ -227,6 +224,22 @@ struct SetupOverviewView: View {
             }
         }
         .accessibilityIdentifier("setup.source.\(source.gatewayID).\(source.profileID ?? "")")
+    }
+
+    private func requestSourcePage(_ id: LedgerSource.ID) -> some View {
+        let status = workspace.ledgerSources.first { $0.id == id }.map(requestSourceStatus)
+            ?? SetupStatus.unknown(id: "missing-source", title: String(localized: "Request source"),
+                                   reason: String(localized: "This source is no longer listed. Check again to update coverage."))
+        return Form {
+            SetupSection(status, showsTitle: false, check: { await setup.check() })
+            Section("Source Details") {
+                LabeledContent("Gateway", value: id.gatewayID)
+                if let profile = id.profileID { LabeledContent("Profile", value: profile) }
+            }
+            .textSelection(.enabled)
+        }
+        .formStyle(.grouped)
+        .navigationTitle(status.title)
     }
 
     /// The fix a row offers: the one the app makes itself, or, where the feature's own page
