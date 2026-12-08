@@ -72,8 +72,9 @@ final class NeedsYouFeed {
     private struct Settlement {
         let entry: RequestHistory.Entry
         let names: RequestNames?
-        let route: Route?
-        let gateway: UUID
+        var route: Route?
+        let routeGateway: UUID
+        let owner: RequestHistory.Owner
         let receipt: String
     }
 
@@ -202,9 +203,12 @@ final class NeedsYouFeed {
 
     func forgetGateway(_ id: UUID, installID: String?) {
         let removed = Set(settlements.filter {
-            $0.gateway == id || (installID != nil && $0.names?.installID == installID)
+            $0.owner.matches(removedGateway: id, removedInstallID: installID)
         }.map(\.entry.id))
         settlements.removeAll { removed.contains($0.entry.id) }
+        for index in settlements.indices where settlements[index].routeGateway == id {
+            settlements[index].route = nil
+        }
         for key in removed { receipts[key] = nil }
         routes.remove(gateway: id)
         historyRoutes.remove(gateway: id)
@@ -217,16 +221,23 @@ final class NeedsYouFeed {
 
     private func settle(_ row: LedgerRow, receipt: String? = nil, names: RequestNames? = nil, route: Route? = nil,
                         routeGateway: UUID? = nil) {
-        guard let gateway = routes.gateway(for: row.id) ?? routeGateway else { return }
+        guard let gateway = routes.gateway(for: row.id) ?? routeGateway,
+              let route = routes[row.id] ?? route else { return }
+        let verifiedInstall = names?.installID ?? requestNames[row.id]?.installID
+        let owner: RequestHistory.Owner = switch route {
+        case .direct(let roster): .direct(roster.botID)
+        case .box: .federated(installID: verifiedInstall)
+        }
         if let index = settlements.firstIndex(where: { $0.entry.row.representsSameRequest(as: row) }) {
             if let receipt {
                 let previous = settlements[index]
                 settlements[index] = Settlement(entry: previous.entry, names: previous.names ?? names,
-                                                route: previous.route ?? route, gateway: previous.gateway, receipt: receipt)
+                                                route: route, routeGateway: gateway,
+                                                owner: verifiedInstall == nil ? previous.owner : owner, receipt: receipt)
             }
         } else {
             settlements.append(Settlement(entry: .init(row: row, date: .now), names: requestNames[row.id] ?? names,
-                                          route: routes[row.id] ?? route, gateway: gateway,
+                                          route: route, routeGateway: gateway, owner: owner,
                                           receipt: receipt ?? receipts[row.id] ?? String(localized: "No longer pending")))
         }
         if let snapshot { self.snapshot = removingSettled(from: snapshot) }
@@ -739,7 +750,9 @@ final class NeedsYouFeed {
             guard let installID = displayNames(for: row)?.installID else { return nil }
             return Self.workspace(installID: installID, in: app)
         case nil:
-            return nil
+            guard let settlement = settlements.first(where: { $0.entry.id == row.id }),
+                  case .federated(let installID?) = settlement.owner else { return nil }
+            return Self.workspace(installID: installID, in: app)
         }
     }
 

@@ -3,6 +3,16 @@ import Testing
 @testable import HermesKit
 
 @Suite struct RequestHistoryTests {
+    @Test func removingAFetchingGatewayKeepsReceiptsForOtherInstallations() {
+        let fetchingGateway = UUID()
+        let ownerGateway = UUID()
+        let owner = RequestHistory.Owner.federated(installID: "owner-install")
+        #expect(!owner.matches(removedGateway: fetchingGateway, removedInstallID: "fetcher-install"))
+        #expect(owner.matches(removedGateway: ownerGateway, removedInstallID: "owner-install"))
+        #expect(!RequestHistory.Owner.federated(installID: nil).matches(removedGateway: fetchingGateway, removedInstallID: nil))
+        #expect(RequestHistory.Owner.direct(fetchingGateway).matches(removedGateway: fetchingGateway, removedInstallID: nil))
+    }
+
     @Test func keepsLocalIdentityAndTimeWhenTheServerAddsAReceipt() throws {
         let pending = try row("ask", state: "open")
         let localDate = Date(timeIntervalSince1970: 40)

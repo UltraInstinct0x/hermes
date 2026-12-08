@@ -1,6 +1,18 @@
 import Foundation
 
 public enum RequestHistory {
+    public enum Owner: Sendable {
+        case direct(UUID)
+        case federated(installID: String?)
+
+        public func matches(removedGateway: UUID, removedInstallID: String?) -> Bool {
+            switch self {
+            case .direct(let owner): owner == removedGateway
+            case .federated(let installID): installID != nil && installID == removedInstallID
+            }
+        }
+    }
+
     public struct Entry: Identifiable, Sendable {
         public let row: LedgerRow
         public let date: Date
