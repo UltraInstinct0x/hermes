@@ -116,14 +116,31 @@ final class NeoBox {
 
     var isPaired: Bool { box != nil }
 
-    /// Where a Talk call's screen is held (`NeoTalkScreen`): the box's call hub, when that gateway is the box's (the
-    /// same host) and the box is paired. The hub serves the BFF's first gateway, the one its call routes default to.
+    /// Where a Talk call's screen is held (`NeoTalkScreen`, `docs/neo-calls.md` §7): the box's call hub, only for the
+    /// gateway the box is known to serve. The box paired on a login it checked against its default gateway (the
+    /// BFF's first), so a Talk backend is that gateway when it signs in with the same login (the fingerprint) at the
+    /// same address. A pairing made before the address was kept proves it by the session token alone; a cookie
+    /// sign-in can't, and gets no screen until it pairs again.
     func screenTarget(for backend: BackendClient) async -> (gatewayId: String, makeLink: (String) -> (any CallLink)?)? {
         restoreIfNeeded()
-        guard let box, box.baseURL.host() == backend.baseURL.host(), let bff = links.bff,
-              let gateway = try? await bff.gateways().first else { return nil }
+        guard let box, let bff = links.bff, let host = backend.baseURL.host(), box.baseURL.host() == host else { return nil }
+        let headers = await backend.authorizationHeaders()
+        guard !headers.isEmpty, Self.fingerprint(host: host, headers: headers) == pairing.gatewayFingerprint() else { return nil }
+        if let paired = UserDefaults.standard.string(forKey: Self.pairedGatewayKey) {
+            guard paired == Self.origin(backend.baseURL) else { return nil }
+        } else if headers["X-Hermes-Session-Token"] == nil {
+            return nil
+        }
+        guard let gateway = try? await bff.gateways().first else { return nil }
         let links = links
         return (gateway.id, { links.makeCallLink(gatewayId: $0) })
+    }
+
+    /// The address of the gateway whose login made the pairing (not a secret), for `screenTarget`.
+    private static let pairedGatewayKey = "neo.box.pairedGateway"
+
+    private static func origin(_ url: URL) -> String {
+        "\(url.scheme ?? "")://\(url.host() ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
     }
 
     /// The line under the switch.
@@ -182,6 +199,7 @@ final class NeoBox {
         do {
             let paired = try await pairing.pairWithGateway(baseURL: login.bff, credentialHeaders: login.headers)
             pairing.rememberGatewayFingerprint(login.fingerprint)
+            UserDefaults.standard.set(login.gateway, forKey: Self.pairedGatewayKey)
             pairingFailure = nil
             adopt(paired)
             return true
@@ -193,7 +211,7 @@ final class NeoBox {
 
     /// The gateway whose login pairs this phone: the one in use, else the first with Bot Mode and a
     /// login. The box is on the same host, on `boxPort`.
-    private func gatewayLogin() async -> (bff: URL, headers: [String: String], fingerprint: String)? {
+    private func gatewayLogin() async -> (bff: URL, headers: [String: String], fingerprint: String, gateway: String)? {
         guard let app else { return nil }
         let workspaces = [app.currentWorkspace].compactMap { $0 } + app.bots.compactMap { app.workspaces[$0.id] }
         for workspace in workspaces {
@@ -205,7 +223,7 @@ final class NeoBox {
             components.host = host
             components.port = Self.boxPort
             guard let bff = components.url else { continue }
-            return (bff, headers, Self.fingerprint(host: host, headers: headers))
+            return (bff, headers, Self.fingerprint(host: host, headers: headers), Self.origin(client.baseURL))
         }
         return nil
     }
@@ -237,6 +255,7 @@ final class NeoBox {
     /// The box's device token is no good (or the login changed): forget it; the next attempt pairs again.
     private func forgetPairing() {
         try? pairing.forget()
+        UserDefaults.standard.removeObject(forKey: Self.pairedGatewayKey)
         links.bff = nil
         box = nil
         ledgerBackend = nil

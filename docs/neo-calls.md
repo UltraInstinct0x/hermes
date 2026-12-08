@@ -85,11 +85,16 @@ The app's own Talk calls (Realtime, the Codex lane in `neo-codex-live.md`, Herme
 box's call hub knows nothing of them, and a Bot's `show_on_screen` and `end_call` (`box/hermes-bot-call-display`,
 `/call/internal/end`) were refused with "no live call". `NeoTalkScreen` (`App/Calls`) fixes that:
 
-- While a Talk call to a Bot of the paired box runs (the gateway's host is the box's), it opens the call socket and
-  starts a silent `live` call for `<gatewayId>::<profile>`: no audio and no voice chat on the box, only the record
-  the tools look for. The gateway is the BFF's first one, the one the hub serves.
-- `call.display` and `call.display.clear` go on the Talk call's screen page, before the reply's card; Clear clears
-  both. The Bot ending the call (`ended_by_bot`) ends Talk.
+- While a Talk call runs to a Bot of the gateway the box serves, it opens the call socket and starts a silent `live`
+  call for `<gatewayId>::<profile>`: no audio and no voice chat on the box, only the record the tools look for. The
+  box paired on a login it checked against its default gateway (the BFF's first), so the Talk backend counts as that
+  gateway only when it signs in with the same login (the pairing's fingerprint) at the same address (kept at
+  pairing). A pairing from before the address was kept proves it by the session token alone; a cookie sign-in then
+  gets no screen until it pairs again. Anything else gets no hub call. A call started offline gets it when Try
+  Again reconnects.
+- `call.display` and `call.display.clear` go on the screen page of the Neo call screen, before the reply's card;
+  Clear clears both. The first item moves the call onto that screen (on its screen page) whatever the layout: the
+  standard Talk screen and the iPad panel have no screen page. The Bot ending the call (`ended_by_bot`) ends Talk.
 - Talk ending sends `call.end`. A reconnect joins the same call; after the hub's 15 s grace the call has no owner
   and ends by itself, and Talk goes on without a screen. Refusals (`call_exists` while the Bot rings this phone,
   `unavailable` for another gateway) leave Talk as it was.

@@ -19,6 +19,9 @@ final class NeoTalkScreen {
 
     /// What the Bot showed during this Talk call, newest first.
     private(set) var display = CallDisplayList()
+    /// The Bot has shown something in this Talk call: from then on the call shows on the Neo call screen, the one
+    /// with a screen page (`TalkPresentation`), whichever layout it had.
+    private(set) var showsScreen = false
 
     @ObservationIgnored private var link: (any CallLink)?
     @ObservationIgnored private var listener: Task<Void, Never>?
@@ -27,12 +30,23 @@ final class NeoTalkScreen {
     @ObservationIgnored private var generation = 0
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "HermesNeo", category: "talk-screen")
 
-    /// Follows `TalkCenter`: a Talk call to one of the box's Bots gets the hub call, its end lets it go.
+    /// Follows `TalkCenter`: a Talk call to one of the box's Bots gets the hub call once its Bot's gateway is
+    /// connected (a call started offline gets it when Try Again reconnects), and its end lets it go. A connection
+    /// lost mid-call keeps the hub call: the socket comes back on its own.
     func follow(box: NeoBox) {
         Task { [weak self, weak box] in
-            for await session in Observations({ TalkCenter.shared.session }) {
+            let calls = Observations { () -> (TalkSession?, Bool) in
+                let session = TalkCenter.shared.session
+                return (session, session?.conversation.audioBackend != nil)
+            }
+            for await (session, connected) in calls {
                 guard let self else { return }
-                if let session, let box { await self.begin(session, box: box) } else { self.end() }
+                if let session {
+                    if connected, let box { await self.begin(session, box: box) }
+                    else if talk != ObjectIdentifier(session) { self.end() }
+                } else {
+                    self.end()
+                }
             }
         }
     }
@@ -75,6 +89,7 @@ final class NeoTalkScreen {
             Self.logger.info("talk screen: the hub holds this Talk call")
         case .inbound(.display(_, let item)):
             display.apply(item)
+            showsScreen = true
         case .inbound(.displayClear):
             display.clear()
         case .inbound(.ended(_, let reason)):
@@ -97,6 +112,7 @@ final class NeoTalkScreen {
     private func end() {
         talk = nil
         display.clear()
+        showsScreen = false
         stop()
     }
 
