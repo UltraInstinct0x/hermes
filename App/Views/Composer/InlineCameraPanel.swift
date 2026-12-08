@@ -5,7 +5,7 @@ import UIKit
 
 @Observable
 final class InlineCameraSession {
-    enum Phase { case starting, running, denied, unavailable }
+    enum Phase { case starting, running, denied, unavailable, paused }
 
     private(set) var phase = Phase.starting
     private(set) var isCapturing = false
@@ -15,6 +15,7 @@ final class InlineCameraSession {
     private var catcher: InlinePhotoCapture?
 
     @ObservationIgnored private let pipeline = InlineCapturePipeline()
+    @ObservationIgnored private var sessionObservers: [any NSObjectProtocol] = []
     @ObservationIgnored var angle: CGFloat = 90
     var session: AVCaptureSession { pipeline.session }
 
@@ -34,15 +35,57 @@ final class InlineCameraSession {
         }
         guard attempt == generation, !Task.isCancelled else { return }
         guard configured else { phase = .unavailable; return }
-        pipeline.queue.async { [pipeline] in if !pipeline.session.isRunning { pipeline.session.startRunning() } }
-        phase = .running
+        observeSession(attempt: attempt)
+        await withCheckedContinuation { continuation in
+            pipeline.queue.async { [pipeline] in
+                if !pipeline.session.isRunning { pipeline.session.startRunning() }
+                continuation.resume()
+            }
+        }
+        guard attempt == generation, !Task.isCancelled, phase == .starting else { return }
+        updateSessionPhase()
     }
 
     func stop() {
         generation += 1
+        removeSessionObservers()
         phase = .starting
         isCapturing = false
-        pipeline.queue.async { [pipeline] in if pipeline.session.isRunning { pipeline.session.stopRunning() } }
+        catcher = nil
+        pipeline.queue.async { [pipeline] in pipeline.session.stopRunning() }
+    }
+
+    private func observeSession(attempt: Int) {
+        removeSessionObservers()
+        let names: [Notification.Name] = [
+            AVCaptureSession.wasInterruptedNotification, AVCaptureSession.interruptionEndedNotification,
+            AVCaptureSession.runtimeErrorNotification, AVCaptureSession.didStartRunningNotification,
+        ]
+        sessionObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: session, queue: nil) { [weak self] _ in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.generation == attempt else { return }
+                    if name == AVCaptureSession.runtimeErrorNotification {
+                        self.phase = .paused
+                    } else {
+                        self.updateSessionPhase()
+                    }
+                    if self.phase == .paused {
+                        self.isCapturing = false
+                        self.catcher = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func removeSessionObservers() {
+        for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
+        sessionObservers.removeAll()
+    }
+
+    private func updateSessionPhase() {
+        phase = session.isRunning && !session.isInterrupted ? .running : .paused
     }
 
     func flip() {
@@ -55,10 +98,10 @@ final class InlineCameraSession {
     func capture(completion: @escaping @MainActor (Data?) -> Void) {
         guard phase == .running, !isCapturing else { return }
         isCapturing = true
-        let attempt = generation
-        let catcher = InlinePhotoCapture { [weak self] data in
+        let captureID = UUID()
+        let catcher = InlinePhotoCapture(id: captureID) { [weak self] data in
             Task { @MainActor in
-                guard let self, self.generation == attempt else { return }
+                guard let self, self.catcher?.id == captureID else { return }
                 self.isCapturing = false
                 self.catcher = nil
                 completion(data)
@@ -68,6 +111,10 @@ final class InlineCameraSession {
         let requested = flash
         let angle = angle
         pipeline.queue.async { [pipeline] in
+            guard pipeline.session.isRunning, !pipeline.session.isInterrupted else {
+                catcher.completion(nil)
+                return
+            }
             let output = pipeline.output
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             if output.supportedFlashModes.contains(requested) { settings.flashMode = requested }
@@ -116,9 +163,11 @@ private nonisolated final class InlineCapturePipeline: @unchecked Sendable {
 }
 
 private nonisolated final class InlinePhotoCapture: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
+    let id: UUID
     let completion: @Sendable (Data?) -> Void
 
-    init(completion: @escaping @Sendable (Data?) -> Void) {
+    init(id: UUID, completion: @escaping @Sendable (Data?) -> Void) {
+        self.id = id
         self.completion = completion
     }
 
@@ -192,6 +241,10 @@ struct InlineCameraPanel: View {
                 .multilineTextAlignment(.center)
                 .padding(24)
                 .accessibilityIdentifier("inlineCameraUnavailable")
+        case .paused:
+            Text("The camera is temporarily unavailable. You can still attach photos or files.")
+                .multilineTextAlignment(.center)
+                .padding(24)
         }
     }
 
@@ -199,7 +252,7 @@ struct InlineCameraPanel: View {
         Button {
             failedShot = false
             camera.capture { data in
-                if let data { onPicture(data) } else { failedShot = true }
+                if let data { onPicture(data) } else { failedShot = camera.phase == .running }
             }
         } label: {
             ZStack {
