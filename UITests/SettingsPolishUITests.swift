@@ -8,7 +8,7 @@ final class SettingsPolishUITests: XCTestCase {
 
     @MainActor
     func testRecoveredSourceKeepsItsDetailPageOpen() async throws {
-        try await setSource("offline")
+        try await setSource("error")
         let app = launch(setup: true)
         let source = app.buttons["setup.source.mock-gateway.ops"]
         for _ in 0..<10 {
@@ -17,7 +17,7 @@ final class SettingsPolishUITests: XCTestCase {
         }
         XCTAssertTrue(source.isHittable)
         source.tap()
-        XCTAssertTrue(app.staticTexts["Offline. Requests may be missing."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn't check requests."].waitForExistence(timeout: 5))
         try await setSource("live")
         app.buttons["Check Again"].tap()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 30))
