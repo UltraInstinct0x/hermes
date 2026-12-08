@@ -284,6 +284,9 @@ final class RealtimeTalk: NSObject {
     }
 
     #if os(iOS)
+    /// Hermes Neo: the quietest level (0…1, as `inputLevel`) the gate takes for the person while GPT-Live speaks.
+    var nearSpeechLevel: Float { AudioLevel.normalised(decibels: ears.nearThreshold) }
+
     /// The microphone's 20 ms levels: the ears learn the room and the person, and the gate gets
     /// their threshold.
     private func hear(_ levels: [Float], from start: TimeInterval) {
@@ -357,7 +360,9 @@ final class RealtimeTalk: NSObject {
             #endif
         case "session.delegation.created":
             guard let id = event["delegation"]?["id"]?.stringValue else { return }
-            let (prompt, context) = delegationPrompt()
+            var (prompt, context) = delegationPrompt()
+            // Hermes Neo: a lane whose handoff carries the task's own words (`CodexLiveEvents`).
+            if let task = event["delegation"]?["prompt"]?.stringValue, !task.isEmpty { prompt = task }
             heard = ""
             onDelegation?(id, prompt, context)
         case "error":

@@ -50,7 +50,7 @@ class CodexLiveRoutes(unittest.TestCase):
         cls.server.wait(timeout=10)
 
     def setUp(self):
-        self.call("POST", "/api/mock/codex-live", {"installed": False, "signed_in": True})
+        self.call("POST", "/api/mock/codex-live", {"installed": False, "signed_in": True, "expired": False})
 
     def call(self, method, path, body=None):
         data = None if body is None else json.dumps(body).encode()
@@ -74,6 +74,12 @@ class CodexLiveRoutes(unittest.TestCase):
         self.assertEqual((body["ok"], body["codexOauth"], body["lane"]), (True, "valid", "codex-oauth"))
         self.call("POST", "/api/mock/codex-live", {"signed_in": False})
         self.assertEqual(self.call("GET", PLUGIN + "codex/status")[1]["codexOauth"], "missing")
+
+    def test_a_sign_in_that_needs_renewing_still_opens_a_session(self):
+        self.call("POST", "/api/mock/codex-live", {"installed": True, "expired": True})
+        body = self.call("GET", PLUGIN + "codex/status")[1]
+        self.assertEqual((body["codexOauth"], body["refreshRequired"]), ("expired", True))
+        self.assertEqual(self.call("POST", PLUGIN + "codexlive/session", {"offer": "v=0"})[0], 200)
 
     def test_a_session_answers_the_offer_on_a_thread(self):
         self.call("POST", "/api/mock/codex-live", {"installed": True})

@@ -25,6 +25,22 @@ struct CodexLiveEventsTests {
         #expect(CodexLiveEvents.incoming(event(#"{"type":"delegation.created","item":{}}"#)) == nil)
     }
 
+    @Test func aDelegationCarriesTheTaskInTheVoicesWords() {
+        let created = CodexLiveEvents.incoming(event(#"{"type":"delegation.created","item":{"id":"item_7","content":[{"type":"input_text","text":"check the"},{"type":"input_text","text":" NAS\n"}]}}"#))
+        #expect(created?["delegation"]?["prompt"]?.stringValue == "check the NAS")
+        // No words of its own: Talk falls back to what it heard.
+        let bare = CodexLiveEvents.incoming(event(#"{"type":"delegation.created","item":{"id":"item_8","content":[{"type":"input_text","text":"  "}]}}"#))
+        #expect(bare?["delegation"]?["prompt"] == nil)
+    }
+
+    @Test func aSignInThatNeedsRenewingStillOpensASession() {
+        #expect(CodexLiveEvents.signedIn("valid"))
+        #expect(CodexLiveEvents.signedIn("expired"))
+        #expect(!CodexLiveEvents.signedIn("missing"))
+        #expect(!CodexLiveEvents.signedIn("invalid"))
+        #expect(!CodexLiveEvents.signedIn(nil))
+    }
+
     @Test func sessionEventsPassAndTheRestIsDropped() {
         #expect(CodexLiveEvents.incoming(event(#"{"type":"session.started"}"#))?["type"]?.stringValue == "session.started")
         #expect(CodexLiveEvents.incoming(event(#"{"type":"error","error":{"code":"x"}}"#))?["error"]?["code"]?.stringValue == "x")

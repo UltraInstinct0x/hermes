@@ -3,7 +3,7 @@
 
 Shaped like its dashboard API (dashboard/plugin_api.py, mounted at /api/plugins/talk-desktop/):
   - GET  codex/status: {ok, configured, lane, codexOauth, refreshRequired, preference, login}; "valid" when the
-    Codex sign-in works.
+    Codex sign-in works, "expired" (refreshRequired) when its token needs renewing (the CLI renews it on use).
   - POST codexlive/session {profile?, voice?, offer, language?}: 400 "falta el SDP offer" without an offer, 400
     "perfil '<name>' no existe" for an unknown profile, else {ok, engine, profile, botName, answer, threadId,
     realtimeSessionId, version, handoff}. The answer is a fake SDP: WebRTC can't connect to it, so Talk falls
@@ -12,7 +12,7 @@ Shaped like its dashboard API (dashboard/plugin_api.py, mounted at /api/plugins/
   - POST codexlive/stop {threadId?}: {ok}.
 The plugin isn't installed until switched on: every route answers FastAPI's 404 then.
 
-Switch: POST /api/mock/codex-live {"installed": bool, "signed_in": bool}; GET it for the calls made.
+Switch: POST /api/mock/codex-live {"installed": bool, "signed_in": bool, "expired": bool}; GET it for the calls made.
 """
 
 import threading
@@ -20,7 +20,7 @@ import uuid
 
 PREFIX = "/api/plugins/talk-desktop/"
 LOCK = threading.Lock()
-STATE = {"installed": False, "signed_in": True}
+STATE = {"installed": False, "signed_in": True, "expired": False}
 CALLS = []
 B = {}
 
@@ -45,9 +45,10 @@ def _installed(route):
 
 def codex_status(query, body):
     with LOCK:
-        signed_in = STATE["signed_in"]
+        signed_in, expired = STATE["signed_in"], STATE["expired"]
+    oauth = ("expired" if expired else "valid") if signed_in else "missing"
     return 200, {"ok": True, "configured": signed_in, "lane": "codex-oauth" if signed_in else None,
-                 "detail": None, "codexOauth": "valid" if signed_in else "missing", "refreshRequired": False,
+                 "detail": None, "codexOauth": oauth, "refreshRequired": signed_in and expired,
                  "preference": "absent", "login": {"status": "idle", "url": None, "code": None, "message": None}}
 
 
@@ -86,7 +87,7 @@ route_handlers = {
 
 def mock_switch(query, body):
     with LOCK:
-        for key in ("installed", "signed_in"):
+        for key in ("installed", "signed_in", "expired"):
             if key in (body or {}):
                 STATE[key] = bool(body[key])
         return 200, {"ok": True, **STATE}

@@ -20,14 +20,29 @@ final class CodexLiveLane: RealtimeLane {
     private static let bargeTicks = 3
     private static let bargeAfter: Duration = .milliseconds(600)
 
+    /// Talking over the voice must also clear the gate Talk learned from the room, so a TV the gate keeps out of
+    /// the call doesn't cut the reply either.
+    private static func bargeThreshold(_ talk: RealtimeTalk) -> Float {
+        #if os(iOS)
+        max(bargeLevel, talk.nearSpeechLevel)
+        #else
+        bargeLevel
+        #endif
+    }
+
     init(backend: BackendClient, profile: String?) {
         self.backend = backend
         self.profile = profile
     }
 
-    /// The lane for this Bot, when the plugin is installed and the box's Codex sign-in is valid.
+    /// The lane for this Bot, when the plugin is installed and the box is signed in to Codex. iPhone and iPad
+    /// only: the lane has no mute event, and only there does Talk silence the microphone itself when muted.
     static func make(_ backend: BackendClient, profile: String?) async -> (any RealtimeLane)? {
+        #if os(iOS)
         await backend.codexLiveAvailable() ? CodexLiveLane(backend: backend, profile: profile) : nil
+        #else
+        nil
+        #endif
     }
 
     func answer(offer: String, for talk: RealtimeTalk) async throws -> String {
@@ -82,7 +97,7 @@ final class CodexLiveLane: RealtimeLane {
                 }
                 let since = speakingSince ?? .now
                 speakingSince = since
-                loudTicks = talk.inputLevel > Self.bargeLevel ? loudTicks + 1 : 0
+                loudTicks = talk.inputLevel > Self.bargeThreshold(talk) ? loudTicks + 1 : 0
                 guard ContinuousClock.now - since > Self.bargeAfter, loudTicks >= Self.bargeTicks else { continue }
                 interrupted = turn
                 loudTicks = 0

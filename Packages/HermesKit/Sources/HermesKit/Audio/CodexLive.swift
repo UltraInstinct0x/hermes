@@ -20,10 +20,10 @@ extension BackendClient {
     private static let codexLive = "api/plugins/talk-desktop/"
 
     /// Whether the plugin can open a `codexlive` session (`GET …/codex/status`): installed (a 404 when it isn't)
-    /// and the box's Codex sign-in is valid.
+    /// and the box is signed in to Codex. `expired` counts: the Codex CLI renews the token when it's used.
     public func codexLiveAvailable() async -> Bool {
         guard let json = try? await rest(Self.codexLive + "codex/status") else { return false }
-        return json["ok"]?.boolValue == true && json["codexOauth"]?.stringValue == "valid"
+        return json["ok"]?.boolValue == true && CodexLiveEvents.signedIn(json["codexOauth"]?.stringValue)
     }
 
     /// Opens a session (`POST …/codexlive/session`): the plugin starts the realtime thread with the Bot's
@@ -68,7 +68,15 @@ public enum CodexLiveEvents {
             return .object(["type": .string(mapped), "delta": .string(text)])
         case "delegation.created":
             guard let id = event["item"]?["id"]?.stringValue, !id.isEmpty else { return nil }
-            return .object(["type": .string("session.delegation.created"), "delegation": .object(["id": .string(id)])])
+            // The task in the voice's own words comes first, as the desktop half reads it; the transcript is the
+            // fallback (Talk's own derivation) when there's none.
+            var delegation: [String: JSONValue] = ["id": .string(id)]
+            if case .array(let content)? = event["item"]?["content"] {
+                let task = content.compactMap { $0["text"]?.stringValue }.joined(separator: " ")
+                    .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if !task.isEmpty { delegation["prompt"] = .string(task) }
+            }
+            return .object(["type": .string("session.delegation.created"), "delegation": .object(delegation)])
         default:
             return nil
         }
@@ -84,6 +92,12 @@ public enum CodexLiveEvents {
             "type": .string("delegation.context.append"), "delegation_item_id": .string(id),
             "content": .array([.object(["type": .string("input_text"), "text": .string(text)])]),
         ])
+    }
+
+    /// Whether the plugin's `codexOauth` state can open a session: `valid`, or `expired` (renewed on use); not
+    /// `missing` or `invalid`.
+    public static func signedIn(_ codexOauth: String?) -> Bool {
+        codexOauth == "valid" || codexOauth == "expired"
     }
 
     /// The voice's own turn started (`turn.created`, role assistant): its id, for an interrupt.
