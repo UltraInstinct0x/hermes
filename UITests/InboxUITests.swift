@@ -84,8 +84,6 @@ final class InboxUITests: XCTestCase {
         try await eventually(timeout: 30) { disk.label.contains("marked unread") }
     }
 
-    // MARK: Helpers
-
     /// Bots use the same menu without Show, keep their own choice and mark only their own chats.
     @MainActor
     func testBotsFiltersStayIndependentOfChats() async throws {
@@ -94,20 +92,20 @@ final class InboxUITests: XCTestCase {
         let bots = app.buttons["Bots"].firstMatch
         XCTAssertTrue(bots.waitForExistence(timeout: 30))
         bots.tap()
-        let ada = row("Ada", in: app)
-        XCTAssertTrue(ada.waitForExistence(timeout: 30))
+        let researcher = row("Research Buddy", in: app)
+        XCTAssertTrue(researcher.waitForExistence(timeout: 30))
 
         let filter = app.buttons["inbox.filter"].firstMatch
         filter.tap()
         XCTAssertFalse(app.buttons["All Chats"].exists, "Bots must not inherit the Chats source filter")
         app.buttons["Mark All as Read"].tap()
-        try await eventually(timeout: 15) { !ada.label.contains("unread") }
-        ada.press(forDuration: 1.2)
-        app.buttons["Mark as Unread"].tap()
-        try await eventually(timeout: 15) { ada.label.contains("marked unread") }
+        try await eventually(timeout: 15) { !researcher.label.contains("unread") }
+        researcher.swipeRight()
+        app.buttons["Unread"].tap()
+        try await eventually(timeout: 15) { researcher.label.contains("marked unread") }
         choose("Unread", in: app)
-        XCTAssertTrue(ada.waitForExistence(timeout: 10))
-        XCTAssertFalse(row("Research Buddy", in: app).exists)
+        XCTAssertTrue(researcher.waitForExistence(timeout: 10))
+        XCTAssertFalse(row("Ada", in: app).exists)
         XCTAssertFalse(row("Scout", in: app).exists, "Hidden Bots stay out of filtered results")
         XCTAssertTrue(app.buttons["inbox.filter.clear"].exists)
 
@@ -117,9 +115,9 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue((filter.value as? String)?.contains("Running") == true)
         bots.tap()
         XCTAssertTrue((filter.value as? String)?.contains("Unread") == true)
-        XCTAssertTrue(ada.exists)
+        XCTAssertTrue(researcher.exists)
         app.buttons["inbox.filter.clear"].tap()
-        XCTAssertTrue(row("Research Buddy", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(row("Ada", in: app).waitForExistence(timeout: 10))
         choose("Needs You", in: app)
         XCTAssertTrue((filter.value as? String)?.contains("Needs You") == true)
         app.buttons["inbox.filter.clear"].tap()
@@ -128,6 +126,8 @@ final class InboxUITests: XCTestCase {
         app.buttons["Chats"].firstMatch.tap()
         XCTAssertTrue((filter.value as? String)?.contains("Running") == true)
     }
+
+    // MARK: Helpers
 
     @MainActor
     private func choose(_ title: String, in app: XCUIApplication) {
