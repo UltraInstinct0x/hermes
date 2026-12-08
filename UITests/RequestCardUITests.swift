@@ -108,7 +108,7 @@ final class RequestCardUITests: XCTestCase {
     }
 
     @MainActor
-    func testNeedsYouFlaggedApprovalOnlyOpensItsChat() async throws {
+    func testNeedsYouFlaggedApprovalKeepsItsWarningAndExplicitOverride() async throws {
         _ = try await seedNeedsYouApprovals(flagged: true)
         let app = try await showNeedsYou()
         let safe = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
@@ -119,11 +119,12 @@ final class RequestCardUITests: XCTestCase {
         flagged.buttons["needsYou.expand"].tap()
         XCTAssertTrue(flagged.buttons["Open Chat"].waitForExistence(timeout: 25))
         XCTAssertTrue(flagged.staticTexts["Ada"].exists)
-        XCTAssertFalse(flagged.buttons["needsYou.allow"].exists)
-        XCTAssertFalse(flagged.buttons["needsYou.deny"].exists)
-        flagged.buttons["Open Chat"].tap()
-        XCTAssertTrue(flagged.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(element(app, "label CONTAINS[c] 'Release review'").waitForExistence(timeout: 15))
+        XCTAssertTrue(flagged.buttons["needsYou.allow"].exists)
+        XCTAssertTrue(flagged.buttons["needsYou.allow"].label.contains("Run Once Anyway"))
+        XCTAssertTrue(flagged.buttons["needsYou.deny"].exists)
+        XCTAssertTrue(flagged.staticTexts["Hermes's safety check flagged this command"].exists)
+        flagged.buttons["needsYou.deny"].tap()
+        XCTAssertTrue(flagged.waitForNonExistence(timeout: 15))
     }
 
     @MainActor
@@ -152,8 +153,7 @@ final class RequestCardUITests: XCTestCase {
         selected.tap()
         XCTAssertTrue(selected.waitForNonExistence(timeout: 20))
         XCTAssertTrue(other.exists)
-        let receipt = app.staticTexts["Answer sent from this device"]
-        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        XCTAssertTrue(selectedCard.waitForNonExistence(timeout: 10), "Answered requests leave the active feed immediately")
         let after = try await federatedLedger()
         XCTAssertTrue(after["open"]?.contains { ($0["ledger_id"] as? String) == otherID } == true)
         XCTAssertFalse(after["open"]?.contains { ($0["ledger_id"] as? String) == selectedID } == true)
@@ -202,23 +202,74 @@ final class RequestCardUITests: XCTestCase {
 
     @MainActor
     func testNeedsYouClarifyCustomAnswerOpensOwningChat() async throws {
-        _ = try await seedNeedsYouRequests([("writer", "Release question", "clarify dose")])
-        let app = try await showNeedsYou(bots: true)
-        let card = app.cells.containing(.staticText, identifier: "Release question").firstMatch
-        XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 25))
-        card.buttons["needsYou.expand"].tap()
-        XCTAssertTrue(card.buttons["needsYou.typeAnswer"].waitForExistence(timeout: 25))
-        card.buttons["needsYou.typeAnswer"].tap()
-        XCTAssertTrue(card.waitForNonExistence(timeout: 15))
-        XCTAssertTrue(app.descendants(matching: .any)["requestCard"].waitForExistence(timeout: 20))
-        XCTAssertTrue(element(app, "label CONTAINS 'Release question'").exists)
-        try type(app, "With lunch")
-        app.buttons["Send answer"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["requestCard"].waitForNonExistence(timeout: 15))
+        for native in [false, true] {
+            let message = native ? "native clarify" : "clarify dose"
+            _ = try await seedNeedsYouRequests([("writer", "Release question", message)], native: native)
+            let app = try await showNeedsYou(bots: true)
+            let card = app.cells.containing(.staticText, identifier: "Release question").firstMatch
+            XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+            card.buttons["needsYou.expand"].tap()
+            XCTAssertTrue(card.buttons["needsYou.typeAnswer"].waitForExistence(timeout: 25))
+            card.buttons["needsYou.typeAnswer"].tap()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 15))
+            let request = app.descendants(matching: .any)["requestCard"].firstMatch
+            let nativeWeekly = app.buttons["Weekly"].firstMatch
+            let nativeMonthly = app.buttons["Monthly"].firstMatch
+            if native {
+                // A native ledger overlay mounts ClarifyCard directly, without RequestCard's identifier.
+                XCTAssertTrue(nativeWeekly.waitForExistence(timeout: 20))
+                XCTAssertTrue(nativeMonthly.exists)
+                XCTAssertTrue(app.staticTexts["Which report should I open?"].exists)
+            } else {
+                XCTAssertTrue(request.waitForExistence(timeout: 20))
+                XCTAssertTrue(element(app, "label CONTAINS 'Release question'").exists)
+            }
+            try type(app, "With lunch")
+            app.buttons["Send answer"].tap()
+            XCTAssertTrue(request.waitForNonExistence(timeout: 15), "No actionable session copy may remain after the ledger card is answered")
+            if native {
+                XCTAssertTrue(nativeWeekly.waitForNonExistence(timeout: 15))
+                XCTAssertFalse(nativeMonthly.exists)
+                XCTAssertTrue(element(app, "label CONTAINS 'You answered: With lunch'").waitForExistence(timeout: 15))
+                XCTAssertFalse(request.exists)
+                XCTAssertFalse(nativeWeekly.exists)
+                XCTAssertFalse(nativeMonthly.exists)
+            }
+            app.terminate()
+            let refreshed = try await showNeedsYou(bots: true)
+            XCTAssertTrue(refreshed.descendants(matching: .any)["bots.filter.empty"].firstMatch.waitForExistence(timeout: 25))
+            XCTAssertFalse(refreshed.buttons["needsYou.typeAnswer"].exists)
+            refreshed.terminate()
+        }
     }
 
     @MainActor
-    private func seedNeedsYouRequests(_ fixtures: [(String, String, String)]) async throws -> [String: String] {
+    func testNeedsYouDiscoversAndReviewsCanonicalLongCommandsInBothAppearances() async throws {
+        for appearance in ["light", "dark"] {
+            _ = try await seedNeedsYouRequests([("writer", "Long script review", "native approve script")], native: true)
+            let app = try await showNeedsYou(["-appearance", appearance])
+            let card = app.cells.containing(.staticText, identifier: "Long script review").firstMatch
+            XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 30), "Native request must appear without opening chat")
+            card.buttons["needsYou.expand"].tap()
+            let command = card.staticTexts["needsYou.command"]
+            XCTAssertTrue(command.waitForExistence(timeout: 25))
+            XCTAssertTrue(command.label.hasSuffix("hermes -p fitness config set command_allowlist '[]'"), "The heredoc's end must not be clipped")
+            XCTAssertGreaterThan(command.label.count, 240)
+            attachScreenshot("needs-you-long-script-\(appearance)")
+            let allow = card.buttons["needsYou.allow"]
+            for _ in 0..<16 where !allow.isHittable { app.swipeUp() }
+            XCTAssertTrue(allow.isHittable, "Full command review must lead to the inline actions")
+            XCTAssertTrue(card.buttons["needsYou.deny"].exists)
+            XCTAssertFalse(app.buttons["Check Again"].exists, "No per-profile diagnostic wall belongs under the cards")
+            attachScreenshot("needs-you-long-script-actions-\(appearance)")
+            card.buttons["needsYou.deny"].tap()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 20))
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    private func seedNeedsYouRequests(_ fixtures: [(String, String, String)], native: Bool = false) async throws -> [String: String] {
         let stopped = try await mock("stop-turns", [:])
         XCTAssertEqual(stopped, 200)
         let cleared = try await mock("ledger-source", ["clear_settled": true])
@@ -247,12 +298,28 @@ final class RequestCardUITests: XCTestCase {
         for (profile, title, prompt) in fixtures {
             let chat = try await call("session.create", ["profile": profile, "title": title])
             let runtime = try XCTUnwrap(chat["session_id"] as? String)
-            sessions[profile] = try XCTUnwrap(chat["stored_session_id"] as? String)
-            // Keep these ledger fixtures on the server-request path even with session authority.
+            let stored = try XCTUnwrap(chat["stored_session_id"] as? String)
+            sessions[profile] = stored
+            // Legacy fixtures use server requests even when the mock has session authority.
             _ = try await call("prompt.submit", [
                 "session_id": runtime, "profile": profile, "submission_id": UUID().uuidString,
-                "text": prompt + " older",
+                "text": prompt + (native ? "" : " older"),
             ])
+            if native {
+                var pending: [String: Any]?
+                for _ in 0..<25 where pending == nil {
+                    let resume = try await call("session.resume", ["session_id": stored, "profile": profile, "omit_messages": true])
+                    if resume["session_id"] as? String == stored {
+                        pending = (resume["prompts"] as? [[String: Any]])?.first
+                    }
+                    if pending == nil { try await Task.sleep(for: .milliseconds(200)) }
+                }
+                let request = try XCTUnwrap(pending, "Canonical pending prompt must exist before launching the app")
+                XCTAssertNotNil(request["prompt_id"] as? String)
+                XCTAssertNotNil(request["execution_generation"] as? Int)
+                XCTAssertNil(request["smart_denied"])
+                XCTAssertNil(request["tool_name"])
+            }
         }
         return sessions
     }

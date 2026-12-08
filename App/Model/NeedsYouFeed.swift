@@ -88,6 +88,7 @@ final class NeedsYouFeed {
     @ObservationIgnored private var boxLiveSources: [UUID: Set<LedgerSource.ID>] = [:]
     @ObservationIgnored private let ledgerRefresh = LedgerRefresh()
     @ObservationIgnored private var incompleteLegacySources: Set<LedgerSource.ID> = []
+    @ObservationIgnored private var settledRequests: [LedgerRow] = []
     #if os(iOS)
     @ObservationIgnored var watchRequestsDidChange: (() -> Void)?
     @ObservationIgnored private var watchRequestsRevision = 0
@@ -107,26 +108,24 @@ final class NeedsYouFeed {
             guard let roster = workspace.roster, !Task.isCancelled else { continue }
             var coverage: [LedgerSource] = []
             do {
-                if let (backend, box) = try await roster.backendClient.federatedLedger(preferring: Self.ledgerBackend(for: roster)) {
-                    snapshots.append(box)
+                if let (backend, received) = try await roster.backendClient.federatedLedger(preferring: Self.ledgerBackend(for: roster)) {
+                    var box = received
                     boxes[workspace.id] = backend
                     liveBoxSources[workspace.id] = Set((box.sources ?? []).filter { $0.state == .live }.map(\.id))
-                    for row in box.open + box.recent {
-                        if let alias = row.gatewayID { routing.set(.box(backend, alias), for: row.id, gateway: workspace.id) }
-                    }
-                    for source in box.sources ?? [] where source.state == .unsupported {
+                    for source in box.sources ?? [] where source.state == .unsupported || source.state == .live {
                         guard source.profileID != nil else { continue }
                         let route = Route.box(backend, source.gatewayID)
                         do {
                             let scan = try await Self.scanLegacyRequests(source.id, route: route)
-                            snapshots.append(.init(open: scan.rows, recent: [], openCount: scan.rows.count, sources: nil))
-                            for row in scan.rows where routing[row.id] == nil {
-                                routing.set(route, for: row.id, gateway: workspace.id)
-                            }
+                            box = box.reconciling(source: source.id, sessions: scan.sessions, pending: scan.rows)
                             if scan.failure != nil { incomplete.insert(source.id) }
                         } catch {
                             incomplete.insert(source.id)
                         }
+                    }
+                    snapshots.append(box)
+                    for row in box.open + box.recent {
+                        if let alias = row.gatewayID { routing.set(.box(backend, alias), for: row.id, gateway: workspace.id) }
                     }
                     continue
                 }
@@ -153,7 +152,7 @@ final class NeedsYouFeed {
             workspace.ledgerSources = coverage
         }
         guard !Task.isCancelled else { return false }
-        let merged = LedgerSnapshot.merge(snapshots)
+        let merged = removingSettled(from: LedgerSnapshot.merge(snapshots))
         #if os(iOS)
         let watchRequestsChanged = snapshot?.open != merged.open || snapshot?.sources != merged.sources
             || incompleteLegacySources != incomplete
@@ -165,9 +164,11 @@ final class NeedsYouFeed {
         }
         routes.replace(with: routing)
         let active = Set(merged.open.map(\.id))
+        requestNames = requestNames.filter { active.contains($0.key) }
         nativeClarifications = nativeClarifications.filter { active.contains($0.key) }
         lookupRetries = lookupRetries.filter { routing[$0.key] != nil }
-        for id in failedLookups where routing[id] != nil && requestNames[id] == nil {
+        // Cached names also hold live prompt metadata. Recheck it on each published snapshot.
+        for id in active {
             lookupRetries[id, default: 0] += 1
         }
         failedLookups.removeAll()
@@ -191,9 +192,35 @@ final class NeedsYouFeed {
         routes.remove(gateway: id)
     }
 
+    private func removingSettled(from snapshot: LedgerSnapshot) -> LedgerSnapshot {
+        let open = snapshot.open.filter { row in !settledRequests.contains { $0.representsSameRequest(as: row) } }
+        return LedgerSnapshot(open: open, recent: snapshot.recent, openCount: open.count, sources: snapshot.sources)
+    }
+
+    private func settle(_ row: LedgerRow) {
+        if !settledRequests.contains(where: { $0.representsSameRequest(as: row) }) { settledRequests.append(row) }
+        if let snapshot { self.snapshot = removingSettled(from: snapshot) }
+        requestNames[row.id] = nil
+        nativeClarifications[row.id] = nil
+        #if os(iOS)
+        watchRequestsDidChange?()
+        #endif
+    }
+
+    func settleRequest(_ requestID: String, sessionIDs: Set<String>, profile: String?, workspace: BotWorkspace) {
+        guard let app = workspace.app else { return }
+        let matches = (snapshot?.open ?? []).filter { row in
+            row.requestID == requestID && row.sessionID.map(sessionIDs.contains) == true
+                && (profile == nil || (row.profileID ?? row.profile) == profile)
+                && localWorkspace(for: row, in: app) === workspace
+        }
+        for row in matches { settle(row) }
+        app.invalidateLedger()
+    }
+
     private static func scanLegacyRequests(
         _ id: LedgerSource.ID, route: Route
-    ) async throws -> (rows: [LedgerRow], failure: LedgerSource.State?) {
+    ) async throws -> RequestLedgerClient.SessionScan {
         try await Self.withRoute(route) { request in
             try await RequestLedgerClient.scanLegacyRequests(source: id, request: request)
         }
@@ -232,19 +259,16 @@ final class NeedsYouFeed {
         guard routes[row.id] != nil, row.sessionID?.isEmpty == false, receipts[row.id] == nil,
               row.expiresAt.map({ $0 > Date.now.timeIntervalSince1970 }) ?? true,
               let approval = requestNames[row.id]?.approval,
-              requestNames[row.id]?.nativeApproval.map({ $0.prompt.isPlainCommand }) != false,
-              InlineApproval.isOrdinary(smartDenied: approval.smartDenied, memorySave: approval.isMemorySave,
-                                        paymentFill: approval.isPaymentFill) else { return [] }
-        return approval.choices.filter { choice in
-            choice == .deny || choice == .once && approval.command.map(ApprovalCard.showsWholeInBatch) == true
-        }
+              requestNames[row.id]?.nativeApproval.map({ $0.prompt.canReviewInApp }) != false,
+              approval.canReviewCommandInApp else { return [] }
+        return approval.choices.filter { $0 == .deny || $0 == .once }
     }
 
     func answer(_ row: LedgerRow, choice: ApprovalChoice, workspaces: [BotWorkspace]) async {
         if let card = requestNames[row.id]?.nativeApproval {
             guard inlineChoices(row).contains(choice) else { return }
             if await answerNativeRequest(card.reference, selection: .approval(allow: choice == .once),
-                                         shown: card.prompt.command ?? "", requiresPlainCommand: true) != nil {
+                                         shown: card.prompt.command ?? "", reviewedInFeed: true) != nil {
                 await refresh(workspaces)
             }
             return
@@ -258,12 +282,13 @@ final class NeedsYouFeed {
             let sent = try await Self.answerOnOwner(row, session: session, route: route) { snapshot in
                 guard self.routes.gateway(for: row.id) == gateway,
                       let live = row.legacyApproval(in: snapshot),
-                      InlineApproval.isOrdinary(smartDenied: live.smartDenied, memorySave: live.isMemorySave,
-                                                paymentFill: live.isPaymentFill),
+                      live.canReviewCommandInApp,
+                      live.smartDenied == shown.smartDenied,
                       live.command == shown.command, live.choices.contains(choice) else { return nil }
                 return .object(["choice": .string(choice.rawValue)])
             }
             receipts[row.id] = sent ? String(localized: "Answer sent from this device") : String(localized: "No longer pending")
+            settle(row)
             await refresh(workspaces)
         } catch {
             receipts[row.id] = String(localized: "Couldn't answer. Check again.")
@@ -312,7 +337,7 @@ final class NeedsYouFeed {
 
     func answerNativeRequest(_ ref: RequestReference, selection: RequestSelection, shown: String,
                              acceptsTypedAnswer: Bool = false, choiceOnCard: ApprovalChoice? = nil,
-                             requiresPlainCommand: Bool = false) async -> RequestActivityAttributes.ContentState.Outcome? {
+                             reviewedInFeed: Bool = false) async -> RequestActivityAttributes.ContentState.Outcome? {
         let row: LedgerRow
         switch lookupRequest(ref) {
         case .pending(let pending): row = pending
@@ -331,12 +356,14 @@ final class NeedsYouFeed {
                 }
                 let outcome: RequestActivityAttributes.ContentState.Outcome = sent ? .answered : .noLongerWaiting
                 receipts[row.id] = RequestActivityPresentation.finalLine(outcome, answeredBy: nil)
+                settle(row)
                 return outcome
             } catch {
                 return nil
             }
         }
         guard let generation = ref.executionGeneration else { return .noLongerWaiting }
+        let shownSmartDenied = requestNames[row.id]?.approval?.smartDenied
         let outcome: RequestActivityAttributes.ContentState.Outcome
         do {
             outcome = try await Self.withSocket(route, receivesServerRequests: false) { socket in
@@ -354,8 +381,11 @@ final class NeedsYouFeed {
                     let choice = choiceOnCard ?? (allow ? .once : .deny)
                     guard let approval = row.nativeApproval(in: live, generation: ref.executionGeneration),
                           (approval.command ?? "") == shown, approval.approval.choices.contains(choice) else { return .noLongerWaiting }
-                    if choiceOnCard == nil {
-                        guard (!requiresPlainCommand || approval.isPlainCommand), prompt["edit"] == nil, !shown.isEmpty,
+                    if reviewedInFeed {
+                        guard approval.canReviewInApp,
+                              approval.approval.smartDenied == shownSmartDenied else { return .noLongerWaiting }
+                    } else if choiceOnCard == nil {
+                        guard prompt["edit"] == nil, !shown.isEmpty,
                               InlineApproval.isOrdinary(smartDenied: approval.approval.smartDenied,
                                                         memorySave: approval.approval.isMemorySave,
                                                         paymentFill: approval.approval.isPaymentFill),
@@ -394,6 +424,7 @@ final class NeedsYouFeed {
             return nil
         }
         receipts[row.id] = RequestActivityPresentation.finalLine(outcome, answeredBy: nil)
+        settle(row)
         return outcome
     }
 
@@ -639,10 +670,10 @@ final class NeedsYouFeed {
     }
 
     func loadRequestNames(_ row: LedgerRow) async {
-        guard !Task.isCancelled, requestNames[row.id] == nil, let route = routes[row.id] else { return }
+        guard !Task.isCancelled, let route = routes[row.id] else { return }
         let profile = row.profileID ?? row.profile
         do {
-            let names = try await Self.withRoute(route) { request in
+            let names: RequestNames? = try await Self.withRoute(route) { request in
                 let profiles = try await request("profiles.list", ["include_sessions": .bool(false)])
                 let installID = profiles["install_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
                 let bot = profiles["profiles"]?.arrayValue?.first { $0["name"]?.stringValue == profile }.map(BotProfile.init(json:))
@@ -658,16 +689,19 @@ final class NeedsYouFeed {
                 var nativeApproval: NativeApproval?
                 if row.state == "open", row.kind == "approval" || row.kind == "clarify" {
                     let snapshot = try await request("session.resume", Self.resume(id, profile: profile))
+                    if row.isPending(in: snapshot) == false { return nil as RequestNames? }
                     nativeApproval = Self.nativeApproval(row, in: snapshot)
                     approval = nativeApproval?.prompt.approval ?? row.legacyApproval(in: snapshot)
                     if row.kind == "clarify" {
                         clarification = Self.nativeClarification(row, in: snapshot) ?? Self.frameClarification(row, in: snapshot)
                     }
                 }
-                return RequestNames(installID: installID, bot: bot?.title, chat: chat?["title"]?.stringValue,
-                                    approval: approval, clarification: clarification, nativeApproval: nativeApproval)
+                return Optional(RequestNames(installID: installID, bot: bot?.title, chat: chat?["title"]?.stringValue,
+                                    approval: approval, clarification: clarification, nativeApproval: nativeApproval))
             }
             guard !Task.isCancelled else { return }
+            guard snapshot?.open.contains(where: { $0.id == row.id }) == true else { return }
+            guard let names else { settle(row); return }
             requestNames[row.id] = names
             if snapshot?.open.contains(where: { $0.id == row.id }) == true {
                 nativeClarifications[row.id] = names.clarification

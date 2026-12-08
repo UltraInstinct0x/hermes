@@ -4954,7 +4954,7 @@ final class ConversationModel: Identifiable {
         if approval.isPaymentFill, choice == .session || choice == .always { return }
         // Hermes stopped waiting on it (`approval.settled`): the answer would go nowhere.
         if approval.gatewayRequestID == nil, runApprovals.isSettled(approval.id) {
-            addReceipt(String(localized: "Not sent · already answered on another device"), symbol: "info.circle")
+            addReceipt(String(localized: "Not sent · Hermes is no longer waiting"), symbol: "info.circle")
             return
         }
         WelcomeProgress.shared.mark(.runCommand)
@@ -6375,7 +6375,7 @@ extension ConversationModel {
             Task {
                 // Never sent to a request Hermes stopped waiting on.
                 guard await stillWaitsOn(request.id) else {
-                    addReceipt(String(localized: "Not sent · already answered on another device"), symbol: "info.circle")
+                    addReceipt(String(localized: "Not sent · Hermes is no longer waiting"), symbol: "info.circle")
                     return
                 }
                 if await roster.respond(to: request.id, result: result) {
@@ -6493,7 +6493,7 @@ extension ConversationModel {
     private static func withdrawalReceipt(_ reason: String?) -> (text: String, symbol: String)? {
         switch reason {
         case "timeout": (String(localized: "Hermes stopped waiting · no answer in time"), "clock")
-        case "resolved": (String(localized: "Answered on another device"), "checkmark.circle.fill")
+        case "resolved": (String(localized: "Already answered"), "checkmark.circle.fill")
         case "interrupted": (String(localized: "Cancelled · you stopped this reply"), "stop.circle")
         default: nil
         }
@@ -7185,14 +7185,16 @@ extension ConversationModel {
         Task {
             // Hermes drops an answer to a request it no longer waits on without a word.
             guard await stillWaitsOn(id) else {
+                settleNeedsYouRequest(id)
                 answers.forget(id)
                 if !markNotSent(id, .answeredElsewhere) {
-                    addReceipt(String(localized: "Not sent · already answered on another device"), symbol: "info.circle")
+                    addReceipt(String(localized: "Not sent · Hermes is no longer waiting"), symbol: "info.circle")
                 }
                 return
             }
             let sent = await roster.respond(to: id, result: result)
             answers.finishSending(id, sent: sent)
+            if sent { settleNeedsYouRequest(id) }
             if !sent, answers.holds(id) {
                 addReceipt(String(localized: "Your answer goes to \(gatewayName) when it's back"), symbol: "clock")
             }
@@ -7221,12 +7223,14 @@ extension ConversationModel {
             if let card = sessionPrompts.finish(call, outcome: outcome) { raise(card) }
             switch outcome {
             case .resolved:
-                break
+                settleNeedsYouRequest(id)
             case .answeredElsewhere:
+                settleNeedsYouRequest(id)
                 if !markNotSent(id, .answeredElsewhere) {
-                    addReceipt(String(localized: "Not sent · already answered on another device"), symbol: "info.circle")
+                    addReceipt(String(localized: "Not sent · Hermes is no longer waiting"), symbol: "info.circle")
                 }
             case .stoppedWaiting:
+                settleNeedsYouRequest(id)
                 if !markNotSent(id, .stoppedWaiting) {
                     addReceipt(String(localized: "Hermes stopped waiting before your answer got there · \(summary)"), symbol: "clock")
                 }
@@ -7236,6 +7240,35 @@ extension ConversationModel {
                 banner = .server(status: 0, code: nil, message: notConnected)
             }
         }
+    }
+
+    private func settleNeedsYouRequest(_ id: String) {
+        // The composer can answer the attached session card while a ledger deep link is up.
+        if ledgerApproval?.reference.requestId == id { ledgerApproval = nil }
+        if ledgerClarification?.reference.requestId == id { ledgerClarification = nil }
+        guard let workspace else { return }
+        workspace.app?.needsYou.settleRequest(id,
+            sessionIDs: Set([runtimeSessionID, sessionID].compactMap { $0 }),
+            profile: gatewayProfile, workspace: workspace)
+    }
+
+    /// A ledger deep link and the attached session can both represent the same prompt.
+    /// Closing only the deep-link card would reveal its still-actionable session copy.
+    func finishLedgerRequest(_ reference: RequestReference, outcome: RequestActivityAttributes.ContentState.Outcome) {
+        let id = reference.requestId
+        if ledgerApproval?.reference == reference { ledgerApproval = nil }
+        if ledgerClarification?.reference == reference { ledgerClarification = nil }
+        sessionPrompts.settle(id)
+        answers.forget(id)
+        moveCards {
+            requests.removeAll { $0.id == id }
+            waitingApprovals.removeAll { $0.gatewayRequestID == id }
+        }
+        if let approval = pendingApproval, approval.gatewayRequestID == id {
+            apply(.approvalResolved(requestID: approval.requestID))
+        }
+        recordRequestOutcome(outcome)
+        settleNeedsYouRequest(id)
     }
 
     /// Hermes listed the requests still open on attaching (`open_requests`): answers it never got

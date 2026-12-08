@@ -1349,7 +1349,8 @@ final class BotRoster {
     }
 
     private func route(_ event: GatewayEvent) {
-        if event.type.hasPrefix("request.") || event.type == "approval.cancelled" {
+        if event.type.hasPrefix("request.") || event.type.hasPrefix("approval.")
+            || event.type.hasPrefix("clarify.") || event.type == "sessions.changed" {
             workspace?.app?.invalidateLedger()
         }
         // The gateway's change watcher: broadcast to every client, not tagged with a profile.

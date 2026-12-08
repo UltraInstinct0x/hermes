@@ -856,12 +856,14 @@ def install(backend_globals, gateway_module=None, relay_mode="simctl", gateway_n
         # invalid_params (gateway/session_controls.py@v0.23.4:1015, backend.py `authority_respond`).
         # A chat asking the older way (`--prompt-shape server-request`, or "older" in its message) is
         # answered the older way, by request id.
+        if "prompt_id" in params:
+            return backend_globals["method_approval_respond"](params)
         request_id = params.get("request_id") or ""
         with backend_globals["LOCK"]:
             pending = backend_globals["PENDING"]
-            rid = next((rid for rid, entry in pending.items() if entry["frame"]["method"] == "approval"
+            rid = next((rid for rid, entry in pending.items() if entry.get("frame", {}).get("method") == "approval"
                         and entry["frame"]["params"].get("request_id") == request_id), None)
-        if "prompt_id" in params or (rid is None and backend_globals["prompt_shape"](params.get("session_id") or "") == "events"):
+        if rid is None and backend_globals["prompt_shape"](params.get("session_id") or "") == "events":
             return backend_globals["method_approval_respond"](params)
         stamp = time.strftime("%H:%M:%S", time.gmtime())
         log(f"approval.respond {stamp}Z keys={sorted(params)} (older shape)")
