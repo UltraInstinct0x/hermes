@@ -73,10 +73,18 @@ final class NeedsYouFeed {
         case end
     }
 
+    private static func ledgerBackend(for roster: BotRoster) -> BackendClient {
+        #if os(iOS)
+        NeoBox.shared.ledgerBackend(for: roster.backendClient)
+        #else
+        roster.backendClient
+        #endif
+    }
+
     @ObservationIgnored private var routes = LedgerRouteCache<Route>()
     @ObservationIgnored private var failedLookups: Set<LedgerRow.ID> = []
     @ObservationIgnored private var cursors: [UUID: Cursor] = [:]
-    @ObservationIgnored private var boxWorkspaces: Set<UUID> = []
+    @ObservationIgnored private var boxBackends: [UUID: BackendClient] = [:]
     @ObservationIgnored private var boxLiveSources: [UUID: Set<LedgerSource.ID>] = [:]
     @ObservationIgnored private let ledgerRefresh = LedgerRefresh()
     @ObservationIgnored private var incompleteLegacySources: Set<LedgerSource.ID> = []
@@ -91,18 +99,17 @@ final class NeedsYouFeed {
 
     private func refreshSnapshot(_ workspaces: [BotWorkspace]) async -> Bool {
         var routing = LedgerRouteCache<Route>()
-        var boxes: Set<UUID> = []
+        var boxes: [UUID: BackendClient] = [:]
         var liveBoxSources: [UUID: Set<LedgerSource.ID>] = [:]
         var incomplete: Set<LedgerSource.ID> = []
         var snapshots: [LedgerSnapshot] = []
         for workspace in workspaces {
             guard let roster = workspace.roster, !Task.isCancelled else { continue }
-            let backend = roster.backendClient
             var coverage: [LedgerSource] = []
             do {
-                if let box = try await backend.federatedLedger() {
+                if let (backend, box) = try await roster.backendClient.federatedLedger(preferring: Self.ledgerBackend(for: roster)) {
                     snapshots.append(box)
-                    boxes.insert(workspace.id)
+                    boxes[workspace.id] = backend
                     liveBoxSources[workspace.id] = Set((box.sources ?? []).filter { $0.state == .live }.map(\.id))
                     for row in box.open + box.recent {
                         if let alias = row.gatewayID { routing.set(.box(backend, alias), for: row.id, gateway: workspace.id) }
@@ -153,7 +160,7 @@ final class NeedsYouFeed {
         #endif
         incompleteLegacySources = incomplete
         snapshot = merged
-        for workspace in workspaces where boxes.contains(workspace.id) {
+        for workspace in workspaces where boxes[workspace.id] != nil {
             workspace.ledgerSources = merged.sources ?? []
         }
         routes.replace(with: routing)
@@ -164,10 +171,11 @@ final class NeedsYouFeed {
             lookupRetries[id, default: 0] += 1
         }
         failedLookups.removeAll()
-        for (workspaceID, live) in liveBoxSources where !live.isSubset(of: boxLiveSources[workspaceID] ?? []) {
+        for (workspaceID, backend) in boxes where boxBackends[workspaceID] !== backend
+            || !(liveBoxSources[workspaceID] ?? []).isSubset(of: boxLiveSources[workspaceID] ?? []) {
             cursors.removeValue(forKey: workspaceID)
         }
-        boxWorkspaces = boxes
+        boxBackends = boxes
         boxLiveSources = liveBoxSources
         updateMoreHistory(workspaces)
         #if os(iOS)
@@ -545,7 +553,7 @@ final class NeedsYouFeed {
 
     #if os(iOS)
     func openStoredChat(_ session: String, gateway: String, profile: String, boxHost: String, app: AppModel, window: UUID?) async -> Bool {
-        let backends = app.workspaces.values.compactMap { $0.roster?.backendClient }.filter { $0.baseURL.host() == boxHost }
+        let backends = app.workspaces.values.compactMap(\.roster).map(Self.ledgerBackend).filter { $0.baseURL.host() == boxHost }
         var installs: Set<String> = []
         for backend in backends {
             let install = try? await Self.withRoute(.box(backend, gateway)) { request in
@@ -657,16 +665,14 @@ final class NeedsYouFeed {
         defer { loadingHistory = false }
         var rows: [LedgerRow] = []
         for workspace in workspaces {
-            guard let roster = workspace.roster else { continue }
-            if boxWorkspaces.contains(workspace.id) {
-                let key = workspace.id
-                if case .end? = cursors[key] { continue }
-                let before: String?
-                if case .box(let cursor)? = cursors[key] { before = cursor } else { before = nil }
-                if let page = try? await roster.backendClient.federatedLedgerHistory(before: before) {
-                    rows += page.requests.filter { $0.state != "open" }
-                    cursors[key] = page.nextBefore.map(Cursor.box) ?? .end
-                }
+            let key = workspace.id
+            guard workspace.roster != nil, let backend = boxBackends[key] else { continue }
+            if case .end? = cursors[key] { continue }
+            let before: String?
+            if case .box(let cursor)? = cursors[key] { before = cursor } else { before = nil }
+            if let page = try? await backend.federatedLedgerHistory(before: before), boxBackends[key] === backend {
+                rows += page.requests.filter { $0.state != "open" }
+                cursors[key] = page.nextBefore.map(Cursor.box) ?? .end
             }
         }
         var seen: Set<LedgerRow.ID> = []

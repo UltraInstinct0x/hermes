@@ -125,11 +125,13 @@ public final class PushRegistrar {
     public private(set) var diagnostics: PushDiagnostics
     public private(set) var testSentence: String?
     public private(set) var isTesting = false
+    public private(set) var pairingRefused = false
 
     /// Tells the lock-screen host whether to request push tokens (set by the app session).
     @ObservationIgnored public var onGateChange: (@MainActor (Bool) -> Void)?
 
     @ObservationIgnored private var api: (any PushServing)?
+    @ObservationIgnored private var pairingGeneration = 0
     @ObservationIgnored private let platform: any RemoteNotificationPlatform
     @ObservationIgnored private var state: any PushStateStoring
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -176,7 +178,9 @@ public final class PushRegistrar {
 
     /// The BFF client exists (the phone is paired) or is gone (unpaired).
     public func attach(_ api: (any PushServing)?) {
+        pairingGeneration += 1
         self.api = api
+        pairingRefused = false
         if api == nil {
             state.pendingOptOut = false
             setServerEnabled(nil)
@@ -226,10 +230,10 @@ public final class PushRegistrar {
             return
         }
         state.pendingOptOut = false
-        if serverEnabled == nil { await refreshStatus() }
+        if serverEnabled != true { await refreshStatus() }
         guard serverEnabled == true else { notifyGate(before); return }
         await beginPlatform()
-        await send(APNsRegistration(environment: platform.environment, prefs: APNsRegistration.prefs(new)))
+        await send(fullRegistration())
         await sendKnownActivities()
         notifyGate(before)
     }
@@ -242,7 +246,8 @@ public final class PushRegistrar {
         await send(APNsRegistration(deviceToken: hex, environment: platform.environment))
     }
 
-    public func deviceTokenFailed(_ detail: String) {
+    public func deviceTokenFailed() {
+        guard preferences.wantsPush else { return }
         diagnostics.lastError = "The system did not give this app a push token. Check Notifications for the app in Settings."
         diagnostics.deviceTokenRegistered = false
     }
@@ -283,8 +288,12 @@ public final class PushRegistrar {
     /// Re-read the box's view of this device (Settings does it when it opens).
     public func refreshStatus() async {
         guard let api else { return }
+        let generation = pairingGeneration
         do {
-            if let status = try await api.apnsStatus(), status.enabled {
+            let status = try await api.apnsStatus()
+            guard generation == pairingGeneration else { return }
+            pairingRefused = false
+            if let status, status.enabled {
                 let before = pushTokensEnabled
                 setServerEnabled(true)
                 let lastPush = status.lastPushAt.map { Date(timeIntervalSince1970: Double($0)) }
@@ -301,7 +310,8 @@ public final class PushRegistrar {
                 notifyGate(before)
             }
         } catch {
-            update { $0.lastError = "Could not reach your box to read the push status." }
+            guard generation == pairingGeneration else { return }
+            handlePairingError(error, message: "Could not reach your box to read the push status.")
         }
         let allowed = await currentNotificationsAllowed()
         update { $0.notificationsAllowed = allowed }
@@ -367,14 +377,31 @@ public final class PushRegistrar {
     }
 
     private func send(_ registration: APNsRegistration) async {
-        guard !isForgetting, let api else { return }
+        guard !isForgetting, !pairingRefused, let api else { return }
+        let generation = pairingGeneration
         var registration = registration
         registration.topic = topic
         do {
             try await api.apnsRegister(registration)
+            guard generation == pairingGeneration, !pairingRefused else { return }
             update { $0.lastError = nil }
         } catch {
-            update { $0.lastError = "Could not tell your box about this phone's push tokens. Reopen the app to retry." }
+            guard generation == pairingGeneration else { return }
+            handlePairingError(error, message: "Could not tell your box about this phone's push tokens. Reopen the app to retry.")
+        }
+    }
+
+    private func handlePairingError(_ error: any Error, message: String) {
+        switch error {
+        case BFFError.envelope(_, _, 401), BFFError.envelope(_, _, 403),
+             BFFError.unexpectedStatus(401), BFFError.unexpectedStatus(403):
+            let before = pushTokensEnabled
+            pairingRefused = true
+            setServerEnabled(nil)
+            update { $0.lastError = "Your box did not accept this phone. Check again to reconnect." }
+            notifyGate(before)
+        default:
+            if !pairingRefused { update { $0.lastError = message } }
         }
     }
 

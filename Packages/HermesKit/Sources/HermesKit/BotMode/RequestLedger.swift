@@ -533,6 +533,18 @@ public struct RequestLedgerClient: Sendable {
 }
 
 extension BackendClient {
+    public func federatedLedger(
+        preferring paired: BackendClient,
+        read: @Sendable (BackendClient) async throws -> LedgerSnapshot? = { try await $0.federatedLedger() }
+    ) async throws -> (backend: BackendClient, snapshot: LedgerSnapshot)? {
+        if paired !== self, let snapshot = try? await read(paired) {
+            return (paired, snapshot)
+        }
+        try Task.checkCancellation()
+        guard let snapshot = try await read(self) else { return nil }
+        return (self, snapshot)
+    }
+
     public func federatedLedger() async throws -> LedgerSnapshot? {
         do {
             return try RequestLedgerClient.decode(try await boxLedger("bff/ledger"))

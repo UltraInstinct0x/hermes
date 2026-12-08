@@ -494,6 +494,8 @@ alert to open its chat, or Needs You if the chat cannot be identified. Turn on
 actions to the Live Activity and the expanded notification. The switch is off by default,
 only applies while **Requests on this phone** is on, and takes effect without relaunching.
 If a previously shown answer button can no longer answer, it opens the request's chat.
+If the box refuses the saved device credential, **Check again** reconnects on the
+current gateway login and registers Neo's push tokens again.
 Approval buttons appear only for a Box-certified plain
 command that fits in full; other approvals always open the chat.
 Clarification offers the single-select choices when they all fit, plus **Type an answer**,

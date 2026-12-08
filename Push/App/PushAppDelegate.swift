@@ -21,6 +21,7 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         PushCenter.shared.didFailToRegister(error)
+        NeoBox.shared.push.deviceTokenFailed()
     }
 
     /// Finishes on the main thread, as `NotificationDelegate.didReceive` does: UIKit updates the

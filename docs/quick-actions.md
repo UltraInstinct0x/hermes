@@ -1,5 +1,10 @@
 # Quick actions: approvals and other requests from Hermes
 
+On iPhone, when Neo is paired with the box on a gateway’s host, Needs You and Watch
+Requests try that box’s ledger with the device credential, then the configured gateway’s
+ledger if the box ledger is unavailable. On Watch, native approvals and
+clarifications are listed after checking that they are still pending; answer them in Neo.
+
 Mid-turn, Hermes can stop and ask the person for something: permission to run a command, an
 answer to a question, a key, a password, a code, a sign-in. The app answers each request with a
 card of buttons and small inputs so the person rarely has to type. This document covers where the

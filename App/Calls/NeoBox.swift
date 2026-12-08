@@ -54,6 +54,7 @@ final class NeoBox {
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private let pairing: PairingService
     @ObservationIgnored private let links: NeoCallLinks
+    @ObservationIgnored private var ledgerBackend: BackendClient?
     @ObservationIgnored private let microphone = AppleCallMicrophone()
     @ObservationIgnored private let callKit: NeoCallKitHost
     @ObservationIgnored private let rings: RingCoordinator
@@ -160,7 +161,7 @@ final class NeoBox {
             return false
         }
         guard !isPairing else { return false }
-        if let box, box.baseURL == login.bff, pairing.gatewayFingerprint() == login.fingerprint { return true }
+        if let box, box.baseURL == login.bff, pairing.gatewayFingerprint() == login.fingerprint, !push.pairingRefused { return true }
         isPairing = true
         defer { isPairing = false }
         if box != nil {
@@ -227,6 +228,7 @@ final class NeoBox {
         try? pairing.forget()
         links.bff = nil
         box = nil
+        ledgerBackend = nil
         voip.attach(nil)
         push.attach(nil)
         activities.stop()
@@ -235,6 +237,7 @@ final class NeoBox {
     private func adopt(_ paired: PairedBox) {
         let client = links.adopt(paired)
         box = paired
+        ledgerBackend = BackendClient(baseURL: paired.baseURL, credential: pairing.deviceToken().map { .sessionToken($0) })
         voip.attach(client)
         push.attach(client)
         Task { [voip] in await voip.start() }
@@ -242,6 +245,12 @@ final class NeoBox {
             guard let self, self.box == paired else { return }
             await push.start(preferences: lockScreen)
         }
+    }
+
+    func ledgerBackend(for backend: BackendClient) -> BackendClient {
+        restoreIfNeeded()
+        guard let ledgerBackend, ledgerBackend.baseURL.host() == backend.baseURL.host() else { return backend }
+        return ledgerBackend
     }
 
     func deviceTokenReceived(_ token: Data) {

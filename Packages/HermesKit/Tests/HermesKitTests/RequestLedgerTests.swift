@@ -3,6 +3,28 @@ import Testing
 @testable import HermesKit
 
 @Suite struct RequestLedgerTests {
+    @Test(arguments: [200, 403, 404])
+    func federatedLedgerKeepsTheBackendThatServedIt(pairedStatus: Int) async throws {
+        let paired = BackendClient(baseURL: URL(string: "https://box.test:8443")!, credential: nil)
+        let configured = BackendClient(baseURL: URL(string: "https://box.test")!, credential: nil)
+        let result = try await configured.federatedLedger(preferring: paired) { backend in
+            if backend === paired {
+                if pairedStatus == 403 { throw BackendClient.Failure.http(403, nil) }
+                if pairedStatus == 404 { return nil }
+                return LedgerSnapshot(open: [], recent: [], openCount: 0, sources: nil)
+            }
+            #expect(backend === configured && pairedStatus != 200)
+            let row = try JSONDecoder().decode(LedgerRow.self, from: Data("""
+                {"ledger_id":"open-1","request_id":"native-1","session_id":"chat","kind":"approval",
+                 "profile":"default","state":"open","created_at":1}
+                """.utf8))
+            return LedgerSnapshot(open: [row], recent: [], openCount: 1, sources: nil)
+        }
+        let served = try #require(result)
+        #expect(served.backend === (pairedStatus == 200 ? paired : configured))
+        #expect(served.snapshot.open.map(\.requestID) == (pairedStatus == 200 ? [] : ["native-1"]))
+    }
+
     @Test func theColdOwnerIsIdentifiedWithoutOpeningUnrelatedRosters() async {
         let owner = UUID()
         let selected = UUID()
