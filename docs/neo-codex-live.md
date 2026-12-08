@@ -32,7 +32,7 @@ is there. If the lane can't connect, the call carries on as Hermes Voice, as it 
   `delegation.created` → `session.delegation.created`, carrying the task in the voice's own words
   (`item.content[].text`) as its `prompt`. Hermes gets the person's own last words, as Conduit
   found the voice's summary can lose their start or be a stray word; the task stands in only when
-  Talk heard nothing, and a hang-up is judged on the person's words alone; going
+  Talk heard nothing since the last handoff (an older request never stands in for a new one), and a hang-up is judged on the person's words alone; going
   out, `session.commentary.append` → `delegation.context.append`. Progress (`session.thinking.append`),
   mute and close have no Codex event and are dropped; so are incoming events it doesn't know.
 - Talk sends a result in pieces as the reply streams (whole sentences, then the rest), each a
