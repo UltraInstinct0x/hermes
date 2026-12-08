@@ -11,6 +11,7 @@ import UIKit
 /// `.task` sits on the switch's row only.
 struct NeoCallsSettingsSection: View {
     @State private var box = NeoBox.shared
+    @AppStorage(NeoCallSheetPreference.key) private var useNeoCallSheet = false
 
     var body: some View {
         let voip = box.voip
@@ -48,6 +49,14 @@ struct NeoCallsSettingsSection: View {
             }
             if let failure = voip.testFailure {
                 NeoFailureRow(failure: failure) { Task { await voip.sendTestRing() } }
+            }
+            Toggle(isOn: $useNeoCallSheet) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(NeoCallSheetPreference.title)
+                    Text(NeoCallSheetPreference.subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         } header: {
             Text(CallOwnerCopy.sectionTitle)

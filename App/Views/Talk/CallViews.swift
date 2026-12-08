@@ -1,3 +1,6 @@
+#if os(iOS)
+import HermesBox
+#endif
 import HermesKit
 import SwiftUI
 
@@ -216,6 +219,9 @@ struct CallSummaryCard: View {
 /// everywhere else. Decided by the window's size (`WindowLayout.talkArrangement`), never the
 /// device. On the Mac the call has its own window (`TalkWindow`).
 struct TalkPresentation: ViewModifier {
+    #if os(iOS)
+    @AppStorage(NeoCallSheetPreference.key) private var useNeoCallSheet = false
+    #endif
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var heightClass
     @State private var size = CGSize.zero
@@ -252,7 +258,11 @@ struct TalkPresentation: ViewModifier {
             )) {
                 Group {
                     if let session = center.session {
-                        TalkScreen(session: session)
+                        if useNeoCallSheet {
+                            NeoTalkCallScreen(session: session)
+                        } else {
+                            TalkScreen(session: session)
+                        }
                     } else if let call = center.pendingCall {
                         PendingCallScreen(call: call)
                     }
