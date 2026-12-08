@@ -82,15 +82,18 @@ final class RequestCardUITests: XCTestCase {
                 .matching(NSPredicate(format: "label == 'Approval'"))
             XCTAssertEqual(approvals.count, 2, "The two open approvals should only appear under Needs You")
             XCTAssertFalse(app.staticTexts["Waiting for your approval"].exists)
+            attachScreenshot("needs-you-before-answering-\(appearance)")
+            for expand in app.buttons.matching(identifier: "needsYou.expand").allElementsBoundByIndex {
+                expand.tap()
+            }
             let loadEarlier = app.buttons["Load Earlier"]
-            app.swipeUp()
+            for _ in 0..<8 where !loadEarlier.isHittable { app.swipeUp() }
             XCTAssertTrue(loadEarlier.waitForExistence(timeout: 10))
             loadEarlier.tap()
             let ready = NSPredicate(format: "exists == false OR enabled == true")
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: ready, object: loadEarlier)], timeout: 10)
             app.swipeDown()
             XCTAssertEqual(approvals.count, 2, "History paging must not add open approvals to Earlier")
-            attachScreenshot("needs-you-before-answering-\(appearance)")
         }
     }
 
@@ -188,7 +191,7 @@ final class RequestCardUITests: XCTestCase {
             XCTAssertEqual(before["open"]?.count, 2)
             selected.buttons["needsYou.expand"].tap()
             pick.tap()
-            XCTAssertTrue(selected.waitForNonExistence(timeout: 20))
+            XCTAssertTrue(selected.buttons["needsYou.expand"].waitForNonExistence(timeout: 20))
             XCTAssertTrue(other.exists)
             let after = try await federatedLedger()
             XCTAssertTrue(after["open"]?.contains { ($0["session_id"] as? String) == sessions["ops"] } == true)
@@ -218,6 +221,8 @@ final class RequestCardUITests: XCTestCase {
     private func seedNeedsYouRequests(_ fixtures: [(String, String, String)]) async throws -> [String: String] {
         let stopped = try await mock("stop-turns", [:])
         XCTAssertEqual(stopped, 200)
+        let cleared = try await mock("ledger-source", ["clear_settled": true])
+        XCTAssertEqual(cleared, 200)
         let (backend, token) = try await mockBackend()
         var endpoint = try XCTUnwrap(URLComponents(url: backend.appending(path: "api/ws"), resolvingAgainstBaseURL: false))
         endpoint.scheme = "ws"
@@ -243,7 +248,11 @@ final class RequestCardUITests: XCTestCase {
             let chat = try await call("session.create", ["profile": profile, "title": title])
             let runtime = try XCTUnwrap(chat["session_id"] as? String)
             sessions[profile] = try XCTUnwrap(chat["stored_session_id"] as? String)
-            _ = try await call("prompt.submit", ["session_id": runtime, "text": prompt])
+            // Keep these ledger fixtures on the server-request path even with session authority.
+            _ = try await call("prompt.submit", [
+                "session_id": runtime, "profile": profile, "submission_id": UUID().uuidString,
+                "text": prompt + " older",
+            ])
         }
         return sessions
     }
