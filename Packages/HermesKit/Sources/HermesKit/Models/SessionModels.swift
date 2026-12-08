@@ -45,6 +45,7 @@ public struct HermesSession: Codable, Sendable, Hashable, Identifiable {
         case lastActive = "last_active"
         case lineageRootID = "_lineage_root_id"
         case isInternalChild = "is_internal_child"
+        case createdSource = "created_source"
     }
 
     public init(
@@ -67,7 +68,9 @@ public struct HermesSession: Codable, Sendable, Hashable, Identifiable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        source = try? c.decodeIfPresent(String.self, forKey: .source)
+        source = Self.creatingSource(
+            stored: try? c.decodeIfPresent(String.self, forKey: .source),
+            created: try? c.decodeIfPresent(String.self, forKey: .createdSource))
         model = try? c.decodeIfPresent(String.self, forKey: .model)
         title = try? c.decodeIfPresent(String.self, forKey: .title)
         startedAt = HermesDate.fromEpoch(try? c.decodeIfPresent(Double.self, forKey: .startedAt))
@@ -163,6 +166,18 @@ public struct HermesSession: Codable, Sendable, Hashable, Identifiable {
 
     /// The session was started from this app or another API client.
     public var isFromAPI: Bool { source == nil || source == "api_server" }
+
+    /// The surface that started a chat. Hermes Agent stores the owner's own local surfaces (`cli`, `tui`, `gui`,
+    /// `desktop`) as `source: "local"` and keeps the creating one in `created_source`
+    /// (`gateway/session_policy.py` `STORED_AS_LOCAL`), so a chat started in this app or in Hermes Desktop came back as
+    /// `local` and fell out of This App. `gui` is the desktop surface's label (`SURFACES`).
+    static func creatingSource(stored: String?, created: String?) -> String? {
+        let label = stored?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard label == "local" || label == "gui" else { return stored }
+        let creator = created?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if creator == "gui" || creator == "desktop" || label == "gui" && creator.isEmpty { return "desktop" }
+        return creator.isEmpty || creator == "unknown" || creator == "local" ? stored : creator
+    }
 }
 
 struct SessionEnvelope: Decodable {

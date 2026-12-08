@@ -25,6 +25,20 @@ struct SessionOriginTests {
         #expect(SessionOrigin(source: source) == .otherPlatform)
     }
 
+    /// Hermes Agent stores the owner's local surfaces as `local` and keeps the creating one in `created_source`: a
+    /// chat this app or Hermes Desktop started is still this app's; one started in the terminal is not.
+    @Test(arguments: [
+        ("local", "desktop", SessionOrigin.thisApp), ("local", "gui", .thisApp), ("gui", "desktop", .thisApp),
+        ("gui", nil, .thisApp), ("local", "tui", .otherPlatform), ("local", "cli", .otherPlatform),
+        ("local", nil, .otherPlatform), ("local", "unknown", .otherPlatform), ("telegram", "desktop", .otherPlatform),
+    ] as [(String, String?, SessionOrigin)])
+    func aLocalChatIsSortedByTheSurfaceThatStartedIt(stored: String, created: String?, origin: SessionOrigin) throws {
+        var json: [String: Any] = ["id": "s1", "source": stored]
+        if let created { json["created_source"] = created }
+        let session = try JSONDecoder().decode(HermesSession.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(session.origin == origin)
+    }
+
     /// A session reads its own origin, so a cron run's id shape doesn't matter, only its source.
     @Test func aSessionKnowsWhereItCameFrom() {
         #expect(HermesSession(id: "a").origin == .thisApp)
