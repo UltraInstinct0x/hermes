@@ -93,8 +93,8 @@ struct SidebarView: View {
                 LaunchTrace.mark("every chat listed (\(workspace.inboxSessions.count))", id: "every chat listed")
             }
             .onDisappear { workspace.activity.listDisappeared() }
-            .task(id: showsNeedsYou) {
-                guard showsNeedsYou else { return }
+            .task(id: showsNeedsYou || botRoster != nil && workspace.botInboxFilter == .needsYou) {
+                guard showsNeedsYou || botRoster != nil && workspace.botInboxFilter == .needsYou else { return }
                 while !Task.isCancelled {
                     await app.refreshLedger()
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }

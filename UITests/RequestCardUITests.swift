@@ -70,6 +70,10 @@ final class RequestCardUITests: XCTestCase {
             let app = try await showNeedsYou(["-appearance", appearance])
             for (bot, chat) in [("Ops", "Build log"), ("Ada", "Release draft")] {
                 let card = app.cells.containing(.staticText, identifier: chat).firstMatch
+                let expand = card.buttons["needsYou.expand"]
+                XCTAssertTrue(expand.waitForExistence(timeout: 25))
+                XCTAssertFalse(card.buttons["needsYou.allow"].exists, "Collapsed cards must not offer an answer")
+                expand.tap()
                 XCTAssertTrue(card.buttons["needsYou.deny"].waitForExistence(timeout: 25))
                 XCTAssertTrue(card.buttons["needsYou.allow"].exists)
                 XCTAssertTrue(card.staticTexts[bot].exists)
@@ -106,7 +110,10 @@ final class RequestCardUITests: XCTestCase {
         let app = try await showNeedsYou()
         let safe = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
         let flagged = app.cells.containing(.staticText, identifier: "Release review").firstMatch
+        XCTAssertTrue(safe.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+        safe.buttons["needsYou.expand"].tap()
         XCTAssertTrue(safe.buttons["needsYou.allow"].waitForExistence(timeout: 25))
+        flagged.buttons["needsYou.expand"].tap()
         XCTAssertTrue(flagged.buttons["Open Chat"].waitForExistence(timeout: 25))
         XCTAssertTrue(flagged.staticTexts["Ada"].exists)
         XCTAssertFalse(flagged.buttons["needsYou.allow"].exists)
@@ -120,8 +127,14 @@ final class RequestCardUITests: XCTestCase {
     private func answerOnlySelectedApproval(action: String, screenshot: String) async throws {
         let sessions = try await seedNeedsYouApprovals()
         let app = try await showNeedsYou()
-        let selected = app.cells.containing(.staticText, identifier: "Release draft").buttons["needsYou.\(action)"]
-        let other = app.cells.containing(.staticText, identifier: "Build log").buttons["needsYou.\(action)"]
+        let selectedCard = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
+        let otherCard = app.cells.containing(.staticText, identifier: "Build log").firstMatch
+        XCTAssertTrue(selectedCard.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+        selectedCard.buttons["needsYou.expand"].tap()
+        XCTAssertTrue(otherCard.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+        otherCard.buttons["needsYou.expand"].tap()
+        let selected = selectedCard.buttons["needsYou.\(action)"]
+        let other = otherCard.buttons["needsYou.\(action)"]
         XCTAssertTrue(selected.waitForExistence(timeout: 25))
         XCTAssertTrue(other.waitForExistence(timeout: 25))
 
@@ -149,6 +162,60 @@ final class RequestCardUITests: XCTestCase {
 
     @MainActor
     private func seedNeedsYouApprovals(flagged: Bool = false) async throws -> [String: String] {
+        try await seedNeedsYouRequests(flagged
+            ? [("writer", "Release draft", "approve"), ("writer", "Release review", "approve flagged")]
+            : [("ops", "Build log", "approve"), ("writer", "Release draft", "approve")])
+    }
+
+    @MainActor
+    func testNeedsYouClarifyChoiceAnswersOnlySelectedProfileInBothTabs() async throws {
+        for bots in [false, true] {
+            let sessions = try await seedNeedsYouRequests([
+                ("ops", "Build question", "clarify dose"), ("writer", "Release question", "clarify dose"),
+            ])
+            let app = try await showNeedsYou(bots: bots)
+            let selected = app.cells.containing(.staticText, identifier: "Release question").firstMatch
+            let other = app.cells.containing(.staticText, identifier: "Build question").firstMatch
+            XCTAssertTrue(selected.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+            XCTAssertFalse(selected.buttons["needsYou.choice"].exists)
+            selected.buttons["needsYou.expand"].tap()
+            let pick = selected.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 with breakfast'")).firstMatch
+            XCTAssertTrue(pick.waitForExistence(timeout: 25))
+            XCTAssertTrue(selected.buttons["needsYou.typeAnswer"].exists)
+            selected.buttons["needsYou.expand"].tap()
+            XCTAssertFalse(pick.exists, "Tapping again must collapse without answering")
+            let before = try await federatedLedger()
+            XCTAssertEqual(before["open"]?.count, 2)
+            selected.buttons["needsYou.expand"].tap()
+            pick.tap()
+            XCTAssertTrue(selected.waitForNonExistence(timeout: 20))
+            XCTAssertTrue(other.exists)
+            let after = try await federatedLedger()
+            XCTAssertTrue(after["open"]?.contains { ($0["session_id"] as? String) == sessions["ops"] } == true)
+            XCTAssertFalse(after["open"]?.contains { ($0["session_id"] as? String) == sessions["writer"] } == true)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testNeedsYouClarifyCustomAnswerOpensOwningChat() async throws {
+        _ = try await seedNeedsYouRequests([("writer", "Release question", "clarify dose")])
+        let app = try await showNeedsYou(bots: true)
+        let card = app.cells.containing(.staticText, identifier: "Release question").firstMatch
+        XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+        card.buttons["needsYou.expand"].tap()
+        XCTAssertTrue(card.buttons["needsYou.typeAnswer"].waitForExistence(timeout: 25))
+        card.buttons["needsYou.typeAnswer"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["requestCard"].waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, "label CONTAINS 'Release question'").exists)
+        try type(app, "With lunch")
+        app.buttons["Send answer"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["requestCard"].waitForNonExistence(timeout: 15))
+    }
+
+    @MainActor
+    private func seedNeedsYouRequests(_ fixtures: [(String, String, String)]) async throws -> [String: String] {
         let stopped = try await mock("stop-turns", [:])
         XCTAssertEqual(stopped, 200)
         let (backend, token) = try await mockBackend()
@@ -172,9 +239,6 @@ final class RequestCardUITests: XCTestCase {
 
         _ = try await call("client.capabilities", ["server_requests": true])
         var sessions: [String: String] = [:]
-        let fixtures = flagged
-            ? [("writer", "Release draft", "approve"), ("writer", "Release review", "approve flagged")]
-            : [("ops", "Build log", "approve"), ("writer", "Release draft", "approve")]
         for (profile, title, prompt) in fixtures {
             let chat = try await call("session.create", ["profile": profile, "title": title])
             let runtime = try XCTUnwrap(chat["session_id"] as? String)
@@ -197,7 +261,7 @@ final class RequestCardUITests: XCTestCase {
     }
 
     @MainActor
-    private func showNeedsYou(_ arguments: [String] = []) async throws -> XCUIApplication {
+    private func showNeedsYou(_ arguments: [String] = [], bots: Bool = false) async throws -> XCUIApplication {
         let app = try await launch(["-HERMES_OPEN", "bots"] + arguments)
         let chats = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch
         if !chats.isHittable {
@@ -206,7 +270,7 @@ final class RequestCardUITests: XCTestCase {
             back.tap()
         }
         XCTAssertTrue(chats.waitForExistence(timeout: 30), "sidebar did not open")
-        chats.tap()
+        if bots { app.buttons["Bots"].firstMatch.tap() } else { chats.tap() }
         let filter = app.buttons["inbox.filter"].firstMatch
         XCTAssertTrue(filter.waitForExistence(timeout: 30))
         filter.tap()

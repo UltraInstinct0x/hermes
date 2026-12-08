@@ -7,6 +7,9 @@ struct BotRosterSections: View {
     let roster: BotRoster
     @Bindable var workspace: BotWorkspace
 
+    @Environment(AppModel.self) private var app
+    @Environment(WindowRouter.self) private var router: WindowRouter?
+
     @State private var showsHidden = false
     @State private var actionError: HermesError?
 
@@ -15,9 +18,15 @@ struct BotRosterSections: View {
     }
 
     var body: some View {
-        let visible = workspace.inboxBots.filter { $0.matchesInboxQuery(query) }
+        let requests = workspace.botInboxFilter == .needsYou
+            ? app.needsYou.pendingRows(in: workspace, app: app, matching: query) : []
+        let represented = Set(requests.map { $0.profileID ?? $0.profile })
+        let visible = workspace.inboxBots.filter { $0.matchesInboxQuery(query) && !represented.contains($0.name) }
         let hidden = workspace.botInboxFilter == .all ? roster.hiddenBots.filter { $0.matchesInboxQuery(query) } : []
         Group {
+            if workspace.botInboxFilter == .needsYou {
+                NeedsYouRows(app: app, windowID: router?.windowID, pendingRows: requests)
+            }
             let rooms = workspace.inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
             if !visible.isEmpty || !rooms.isEmpty {
                 if workspace.botInboxFilter == .all {
@@ -30,7 +39,7 @@ struct BotRosterSections: View {
                     botRow(bot)
                 }
             }
-            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, roster.state.isOnline {
+            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, roster.state.isOnline {
                 Group {
                     if query.isEmpty {
                         CaughtUpState(filter: workspace.botInboxFilter, bots: true)
@@ -53,6 +62,10 @@ struct BotRosterSections: View {
                     }
                 }
             }
+        }
+        .task(id: workspace.botInboxFilter == .needsYou ? app.needsYou.snapshot?.open.map(\.id) : nil) {
+            guard workspace.botInboxFilter == .needsYou else { return }
+            for row in app.needsYou.snapshot?.open ?? [] { await app.needsYou.loadRequestNames(row) }
         }
         .alert("Something went wrong", isPresented: errorBinding, presenting: actionError) { _ in
             Button("OK", role: .cancel) {}
