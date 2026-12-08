@@ -82,9 +82,17 @@ final class SettingsPolishUITests: XCTestCase {
     }
 
     private func setSource(_ state: String) async throws {
+        let backend = URL(string: "http://127.0.0.1:19119")!
+        let (data, _) = try await URLSession.shared.data(from: backend)
+        let page = String(decoding: data, as: UTF8.self)
+        guard let start = page.range(of: "__HERMES_SESSION_TOKEN__=\"")?.upperBound,
+              let end = page[start...].firstIndex(of: "\"") else {
+            throw URLError(.userAuthenticationRequired)
+        }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:19119/api/mock/ledger-source")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(String(page[start..<end]), forHTTPHeaderField: "X-Hermes-Session-Token")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["profile_id": "ops", "state": state])
         let (_, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
