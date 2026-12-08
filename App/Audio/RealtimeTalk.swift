@@ -65,8 +65,8 @@ final class RealtimeTalk: NSObject {
     #endif
 
     /// The person asked for something: the delegation's id, what they said last, the recent
-    /// spoken exchange (`voice_context`) and, from a lane whose handoff carries it, the task in the
-    /// voice's own words (Hermes Neo).
+    /// spoken exchange (`voice_context`) and, when nothing was heard and a lane's handoff carries it,
+    /// the task in the voice's own words (Hermes Neo).
     var onDelegation: ((String, String, String, String?) -> Void)?
     /// The session ended or failed (its reason).
     var onEnded: ((String) -> Void)?
@@ -361,8 +361,10 @@ final class RealtimeTalk: NSObject {
             #endif
         case "session.delegation.created":
             guard let id = event["delegation"]?["id"]?.stringValue else { return }
-            let (prompt, context) = delegationPrompt()
-            let task = event["delegation"]?["prompt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            let (prompt, context, said) = delegationPrompt()
+            // Hermes Neo: a lane's handoff text (`CodexLiveEvents`) stands in only when nothing was heard: the
+            // voice's summary of the person's words can lose their start or be a stray word (Conduit's finding).
+            let task = said ? nil : event["delegation"]?["prompt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             heard = ""
             onDelegation?(id, prompt, context, task)
         case "error":
@@ -379,7 +381,7 @@ final class RealtimeTalk: NSObject {
 
     /// What the person said last (the turn's text) and the spoken exchange of the last 5
     /// minutes, at most 80 fragments (Hermes Desktop's `delegationPrompt`).
-    private func delegationPrompt() -> (String, String) {
+    private func delegationPrompt() -> (String, String, said: Bool) {
         let recent = fragments.filter { Date.now.timeIntervalSince($0.at) < 300 }.suffix(80)
         var turns: [(isUser: Bool, text: String)] = []
         for fragment in recent {
@@ -391,7 +393,7 @@ final class RealtimeTalk: NSObject {
         }
         let prompt = (turns.last(where: \.isUser)?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let context = VoiceTurn.context(turns)
-        return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context)
+        return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context, !prompt.isEmpty)
     }
 
     private func finish(_ reason: String) {

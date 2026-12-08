@@ -30,8 +30,9 @@ is there. If the lane can't connect, the call carries on as Hermes Voice, as it 
 - `CodexLiveEvents` (HermesKit) maps GPT-Live's v3 events to the ones `RealtimeTalk` already reads:
   `input_transcript.added` / `output_transcript.added` → `session.input/output_transcript.delta`,
   `delegation.created` → `session.delegation.created`, carrying the task in the voice's own words
-  (`item.content[].text`) as its `prompt`, which Hermes gets instead of the last thing Talk heard
-  (a hang-up is still judged on the person's own words, never on the rewrite); going
+  (`item.content[].text`) as its `prompt`. Hermes gets the person's own last words, as Conduit
+  found the voice's summary can lose their start or be a stray word; the task stands in only when
+  Talk heard nothing, and a hang-up is judged on the person's words alone; going
   out, `session.commentary.append` → `delegation.context.append`. Progress (`session.thinking.append`),
   mute and close have no Codex event and are dropped; so are incoming events it doesn't know.
 - Talk sends a result in pieces as the reply streams (whole sentences, then the rest), each a

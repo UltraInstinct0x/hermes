@@ -68,8 +68,8 @@ public enum CodexLiveEvents {
             return .object(["type": .string(mapped), "delta": .string(text)])
         case "delegation.created":
             guard let id = event["item"]?["id"]?.stringValue, !id.isEmpty else { return nil }
-            // The task in the voice's own words comes first, as the desktop half reads it; the transcript is the
-            // fallback (Talk's own derivation) when there's none.
+            // The task in the voice's own words rides along as `prompt`; Talk uses it only when it heard nothing
+            // from the person (RealtimeTalk), since the voice's summary can lose words.
             var delegation: [String: JSONValue] = ["id": .string(id)]
             if case .array(let content)? = event["item"]?["content"] {
                 let task = content.compactMap { $0["text"]?.stringValue }.joined(separator: " ")

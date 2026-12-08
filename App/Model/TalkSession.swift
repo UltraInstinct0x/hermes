@@ -605,8 +605,8 @@ final class TalkSession: Identifiable, TalkDisplay {
 
     /// GPT-Live asked Hermes to act: what the person said becomes a turn (a newer request
     /// supersedes one still running), and its progress and reply go back to the voice.
-    /// Hermes Neo: `task` is the voice's own wording of the request (`CodexLiveEvents`); Hermes gets it,
-    /// but only the person's words can hang up.
+    /// Hermes Neo: `task` is the voice's own wording of a request Talk didn't hear (`CodexLiveEvents`);
+    /// Hermes gets it then, but only the person's words can hang up.
     private func delegated(_ id: String, prompt: String, context: String, task: String? = nil) {
         if TalkEars.isStopPhrase(prompt), prompt.split(separator: " ").count <= 2 {
             TalkCenter.shared.end()
