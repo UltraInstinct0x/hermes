@@ -148,7 +148,9 @@ struct NeedsYouRows: View {
                 .strokeBorder(Theme.hairline, lineWidth: 1)
         }
         .padding(.vertical, 4)
-        .modifier(SidebarRowInsets())
+        .listRowInsets(EdgeInsets(top: 0, leading: SidebarMetrics.listInset, bottom: 0, trailing: SidebarMetrics.listInset))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     private func title(_ row: LedgerRow) -> String {
