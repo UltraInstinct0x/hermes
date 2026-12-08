@@ -75,6 +75,31 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
+    func testHubShowsAGroupWithAnApprovalAndOpensIt() async throws {
+        let app = try await launch(["-HERMES_OPEN", "bots"])
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Launch crew'")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 25))
+        group.tap()
+        try type(app, "Please make a backup")
+        app.buttons["Send"].tap()
+        let approval = app.staticTexts["Backs up the production database"]
+        XCTAssertTrue(approval.waitForExistence(timeout: 30))
+
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        hub.tap()
+        let waitingGroup = app.buttons["needsYou.group"]
+        XCTAssertTrue(waitingGroup.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["All caught up"].exists)
+        waitingGroup.tap()
+        XCTAssertTrue(approval.waitForExistence(timeout: 15))
+        app.buttons["Deny"].tap()
+        XCTAssertTrue(approval.waitForNonExistence(timeout: 15))
+    }
+
+    @MainActor
     func testSettledRequestLinkStillOpensOwningChatAfterRelaunch() async throws {
         _ = try await seedNeedsYouRequests([("writer", "Release draft", "approve")])
         let app = try await showNeedsYou()

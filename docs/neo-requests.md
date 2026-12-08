@@ -8,7 +8,8 @@ base; Neo bundle identifiers, signing settings, and targets belong in `neo.yml`.
 
 Open **Needs You** directly from either sidebar mode. The hub shows open approvals and questions
 across connected profiles and gateways, including chats not open on this device. Waiting chats
-not already represented by a request appear below them. A card's source opens its owning chat
+not already represented by a request and group chats waiting for approval appear below them.
+A card's source opens its owning chat
 or Bot Chat when that gateway is available locally. The hub refreshes on connect, when the app returns or the network comes back,
 on request frames, native approval/question events and session changes, and every 30 seconds
 while visible. Settled notification links still open the owning chat without showing answer controls.

@@ -14,12 +14,14 @@ struct NeedsYouHub: View {
             case day(RequestHistory.Day)
             case card(LedgerRow.ID)
             case chat(UUID, String)
+            case group(UUID, String)
         }
 
         case pending(Int), caughtUp, waiting, history
         case day(RequestHistory.Day)
         case card(LedgerRow, date: Date, pending: Bool)
         case chat(BotWorkspace, HermesSession)
+        case group(BotWorkspace, GroupRoom)
 
         var id: ID {
             switch self {
@@ -30,6 +32,7 @@ struct NeedsYouHub: View {
             case .day(let day): .day(day)
             case .card(let row, _, _): .card(row.id)
             case .chat(let workspace, let session): .chat(workspace.id, session.stableID)
+            case .group(let workspace, let room): .group(workspace.id, room.id)
             }
         }
     }
@@ -74,11 +77,15 @@ struct NeedsYouHub: View {
 
     private func items(open: [LedgerRow]) -> [Item] {
         let chats = workspaces.flatMap { workspace in
-            workspace.allSessions.compactMap { session -> Item? in
+            let sessions = workspace.allSessions.compactMap { session -> Item? in
                 guard workspace.matches(.needsYou, key: session.stableID),
                       !feed.represents(session, in: workspace, app: app) else { return nil }
                 return .chat(workspace, session)
             }
+            let groups = (workspace.roster?.groupRooms.rooms ?? []).compactMap { room -> Item? in
+                workspace.matches(.needsYou, room: room) ? .group(workspace, room) : nil
+            }
+            return sessions + groups
         }
         let pending = open.map {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
@@ -143,24 +150,35 @@ struct NeedsYouHub: View {
                     }
                 }
         case .chat(let workspace, let session):
-            Button {
+            waitingChat(session.displayTitle, symbol: "bubble.left", workspace: workspace) {
                 app.select(workspace.id, in: router?.windowID)
                 workspace.sidebarMode = .chats
                 workspace.open(session)
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(VisibleText.of(session.displayTitle), systemImage: "bubble.left")
-                        .font(.subheadline.weight(.medium))
-                    Text(VisibleText.of(workspace.bot.name))
-                        .font(.caption)
-                        .foregroundStyle(Theme.secondaryText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .surface(radius: Theme.Radius.card)
             }
-            .buttonStyle(PressableStyle())
+        case .group(let workspace, let room):
+            waitingChat(room.name, symbol: "person.3", workspace: workspace) {
+                app.select(workspace.id, in: router?.windowID)
+                workspace.sidebarMode = .bots
+                workspace.pick(.group(room.id))
+            }
+            .accessibilityIdentifier("needsYou.group")
         }
+    }
+
+    private func waitingChat(_ title: String, symbol: String, workspace: BotWorkspace, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(VisibleText.of(title), systemImage: symbol)
+                    .font(.subheadline.weight(.medium))
+                Text(VisibleText.of(workspace.bot.name))
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .surface(radius: Theme.Radius.card)
+        }
+        .buttonStyle(PressableStyle())
     }
 
     private func dayTitle(_ day: RequestHistory.Day) -> LocalizedStringKey {
