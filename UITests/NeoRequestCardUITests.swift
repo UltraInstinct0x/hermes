@@ -81,6 +81,62 @@ final class NeoRequestCardUITests: XCTestCase {
         XCTAssertFalse(settled.buttons["needsYou.expand"].exists)
     }
 
+    /// A Board card blocked on a question is a Needs You request: Reply and Continue adds the
+    /// answer as a comment and moves the card to Ready (docs/neo-requests.md, Board questions).
+    @MainActor
+    func testAnsweringABoardCardCommentsAndMovesItToReady() async throws {
+        for (appearance, answer) in [("light", "Developer Tools"), ("dark", "Productivity")] {
+            let blocked = try await mock("kanban/act", ["card": "t_8f31c4e8", "action": "needs_input",
+                                                        "reason": "Which App Store category: Developer Tools or Productivity?"])
+            XCTAssertEqual(blocked, 200)
+            let app = try await launch(["-appearance", appearance])
+            app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
+            XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 20))
+            let expand = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.boardExpand' AND label CONTAINS 'Write the App Store listing'")).firstMatch
+            XCTAssertTrue(expand.waitForExistence(timeout: 60))
+            XCTAssertTrue(expand.label.contains("Which App Store category"), expand.label)
+            XCTAssertFalse(app.descendants(matching: .any)["needsYou.caughtUp"].exists)
+            expand.tap()
+            let field = app.descendants(matching: .any)["needsYou.boardAnswer"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            let reply = app.buttons["needsYou.boardReply"].firstMatch
+            XCTAssertFalse(reply.isEnabled, "Reply and Continue waits for an answer")
+            field.tap()
+            field.typeText(answer)
+            attachScreenshot("needs-you-board-card-\(appearance)")
+            if !reply.isHittable { app.swipeUp() }
+            XCTAssertTrue(reply.isEnabled)
+            reply.tap()
+            XCTAssertTrue(expand.waitForNonExistence(timeout: 30))
+            let receipt = app.descendants(matching: .any)["needsYou.boardReceipt"].firstMatch
+            for _ in 0..<4 where !receipt.isHittable { app.swipeUp() }
+            XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+            XCTAssertTrue(receipt.staticTexts["You answered: \(answer)"].exists)
+            XCTAssertTrue(receipt.staticTexts["Answer sent. The card is back in Ready."].exists)
+            attachScreenshot("needs-you-board-receipt-\(appearance)")
+
+            let card = try await kanbanCard("t_8f31c4e8", board: "hermes-app")
+            let task = try XCTUnwrap(card["task"] as? [String: Any])
+            XCTAssertNotEqual(task["status"] as? String, "blocked", "the answer should unblock the card")
+            let comments = try XCTUnwrap(card["comments"] as? [[String: Any]])
+            XCTAssertEqual(comments.filter { $0["body"] as? String == answer && $0["author"] as? String == "dashboard" }.count, 1,
+                           "the answer is one comment by the dashboard")
+            app.terminate()
+        }
+    }
+
+    /// `GET /api/plugins/kanban/tasks/<id>` on the mock backend: the card, its comments and events.
+    private func kanbanCard(_ id: String, board: String) async throws -> [String: Any] {
+        let (backend, token) = try await mockBackend()
+        var components = try XCTUnwrap(URLComponents(url: backend.appending(path: "api/plugins/kanban/tasks/\(id)"),
+                                                     resolvingAgainstBaseURL: false))
+        components.queryItems = [URLQueryItem(name: "board", value: board)]
+        var request = URLRequest(url: try XCTUnwrap(components.url))
+        request.setValue(token, forHTTPHeaderField: "X-Hermes-Session-Token")
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
     @MainActor
     func testAnsweringInBotChatKeepsAReceiptWithoutOpeningTheHubFirst() async throws {
         let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE",

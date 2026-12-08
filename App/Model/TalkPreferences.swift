@@ -23,11 +23,14 @@ enum TalkPreferences {
 
     enum EngineChoice: String, CaseIterable, Identifiable {
         case realtime, hermesVoice
+        /// Hermes Neo: xAI's realtime voice through the box's sign-in (`docs/neo-grok-live.md`).
+        case grokLive
         var id: String { rawValue }
         var title: LocalizedStringKey {
             switch self {
             case .realtime: "Realtime"
             case .hermesVoice: "Hermes Voice"
+            case .grokLive: "Grok Live"
             }
         }
     }

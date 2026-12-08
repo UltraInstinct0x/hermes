@@ -85,7 +85,7 @@ final class TalkSession: Identifiable, TalkDisplay {
 
     let voice = HermesVoiceEngine()
     /// Realtime, while it carries the call.
-    private(set) var realtime: RealtimeTalk?
+    private(set) var realtime: (any TalkLiveEngine)?
 
     @ObservationIgnored private var watchers: [Task<Void, Never>] = []
     /// The reply being read, by turn id (`docs/voice.md` §11).
@@ -146,7 +146,7 @@ final class TalkSession: Identifiable, TalkDisplay {
 
     /// "Realtime" or the Bot's voice, for the header ("2:14 · Realtime").
     var engineName: String {
-        engine == .realtime ? String(localized: "Realtime") : String(localized: "Hermes Voice")
+        engine == .realtime ? realtime?.title ?? String(localized: "Realtime") : String(localized: "Hermes Voice")
     }
 
     var route: AudioRoute { voice.route }
@@ -409,7 +409,7 @@ final class TalkSession: Identifiable, TalkDisplay {
                 guard let voice = self?.voice else { return }
                 let changes = Observations { [weak self, voice] in
                     EngineSnapshot(state: voice.state, speaking: self?.realtime?.isSpeaking ?? voice.isSpeaking, muted: voice.isMuted,
-                                   interrupted: voice.isInterrupted, realtimeConnecting: self?.realtime?.state == .connecting)
+                                   interrupted: voice.isInterrupted, realtimeConnecting: self?.realtime?.isConnecting == true)
                 }
                 for await _ in changes {
                     guard let self, !self.ended else { return }
@@ -514,6 +514,7 @@ final class TalkSession: Identifiable, TalkDisplay {
 
     /// Realtime is chosen and the gateway offers it (`GET /api/audio/voice-live/status`).
     private static func realtimeOffered(_ backend: (client: BackendClient, profile: String?)?) async -> Bool {
+        if let chosen = NeoTalkEngines.offered(backend) { return chosen }
         guard let backend, TalkPreferences.engine == .realtime else { return false }
         if (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime == true { return true }
         // Hermes Neo: GPT-Live through another lane when the gateway's own has no key.
@@ -554,9 +555,9 @@ final class TalkSession: Identifiable, TalkDisplay {
     /// call goes on as Hermes Voice.
     private func startRealtime(backend: (client: BackendClient, profile: String?)) async -> Bool {
         guard let graph = voice.runRealtime() else { return voice.state == .denied }
-        let realtime = RealtimeTalk()
-        if (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime != true {
-            realtime.lane = await RealtimeTalk.alternateLane?(backend.client, backend.profile)
+        let realtime = NeoTalkEngines.make(speaker: speakerName) ?? RealtimeTalk()
+        if let gptLive = realtime as? RealtimeTalk, (try? await backend.client.voiceLiveStatus(profile: backend.profile))?.isRealtime != true {
+            gptLive.lane = await RealtimeTalk.alternateLane?(backend.client, backend.profile)
         }
         realtime.onDelegation = { [weak self] id, prompt, context, task in self?.delegated(id, prompt: prompt, context: context, task: task) }
         realtime.onEnded = { [weak self] reason in self?.realtimeEnded(reason) }
@@ -569,13 +570,13 @@ final class TalkSession: Identifiable, TalkDisplay {
             self.realtime = nil
             // Its peer connection and audio go; the call has already moved on, so this ends nothing.
             realtime.close()
-            notice = String(localized: "Realtime couldn't connect. Using Hermes Voice.")
+            notice = realtime.failureNote(error)
             return false
         }
-        if !UserDefaults.standard.bool(forKey: TalkPreferences.Key.realtimeExplained) {
-            // Said once: Realtime's audio goes to OpenAI (`docs/voice.md` §8).
-            UserDefaults.standard.set(true, forKey: TalkPreferences.Key.realtimeExplained)
-            notice = String(localized: "Realtime: your voice goes to OpenAI through your gateway's key.")
+        if !UserDefaults.standard.bool(forKey: realtime.firstUseNote.key) {
+            // Said once: Realtime's audio goes to OpenAI (`docs/voice.md` §8), Grok Live's to xAI.
+            UserDefaults.standard.set(true, forKey: realtime.firstUseNote.key)
+            notice = realtime.firstUseNote.text
         }
         voice.cue(.start)
         updatePhase()
@@ -664,7 +665,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         // Whole sentences while it streams and the rest when it settles; a lane that reads results whole gets only
         // the finished answer (`DelegatedSpeech`).
         let next = DelegatedSpeech.next(
-            spoken: spoken, sent: current.sent, finished: finished, wholeResult: realtime.lane?.wantsWholeResult == true)
+            spoken: spoken, sent: current.sent, finished: finished, wholeResult: realtime.wantsWholeResult)
         if let piece = next.piece { realtime.speak(current.id, piece.text, final: piece.final) }
         current.sent = next.sent
         guard finished else {
@@ -1009,7 +1010,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         case .failed(let message): next = .failed(message)
         case .idle, .starting: next = .connecting
         case .running:
-            if realtime?.state == .connecting {
+            if realtime?.isConnecting == true {
                 // Nothing hears the person until Realtime is connected (or Hermes Voice takes over).
                 next = .connecting
             } else if voice.isInterrupted {
