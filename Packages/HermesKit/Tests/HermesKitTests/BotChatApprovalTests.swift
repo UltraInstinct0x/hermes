@@ -10,7 +10,7 @@ struct BotChatApprovalTests {
         GatewayEvent(type: type, sessionID: "a1b2c3d4", seq: 7, payload: try #require(JSONValue.parse(payload)))
     }
 
-    func askedApproval(_ id: String = "ap-1", generation: Int = 3, timeout: String = "") throws -> RunPrompt {
+    private func askedApproval(_ id: String = "ap-1", generation: Int = 3, timeout: String = "") throws -> RunPrompt {
         let frame = try event("approval.request", #"{"kind":"approval","prompt_id":"\#(id)","execution_generation":\#(generation),"command":"rm -rf build","description":"Delete build","choices":["once","deny","session","always"]\#(timeout)}"#)
         guard case .asked(let prompt)? = SessionPromptEvent(frame) else {
             Issue.record("approval.request didn't decode")
@@ -19,7 +19,7 @@ struct BotChatApprovalTests {
         return prompt
     }
 
-    func askedQuestion() throws -> RunPrompt {
+    private func askedQuestion() throws -> RunPrompt {
         let frame = try event("clarify.request", #"{"kind":"clarify","prompt_id":"cl-1","execution_generation":3,"question":"Which region?","choices":["Europe","US East"],"multi_select":false}"#)
         guard case .asked(let prompt)? = SessionPromptEvent(frame) else {
             Issue.record("clarify.request didn't decode")

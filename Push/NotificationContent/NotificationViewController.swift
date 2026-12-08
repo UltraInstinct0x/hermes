@@ -33,7 +33,9 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         let gateway = opened.gateway.name
         show(AnyView(RequestDetail(notice: notice, gateway: gateway, received: notification.date)))
         if notice.kind == .question {
-            extensionContext?.notificationActions = NotificationCatalog.actions(for: .question, choices: notice.actionChoices)
+            extensionContext?.notificationActions = NotificationCatalog.actions(
+                for: .question, choices: notice.actionChoices, answersEnabled: NotificationCatalog.lockScreenAnswersEnabled
+            )
         }
     }
 

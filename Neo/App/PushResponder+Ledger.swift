@@ -7,7 +7,7 @@ extension PushResponder {
 
     /// A `clarify` answer uses the exact request's question ids, never its displayed text.
     @MainActor
-    static func answerQuestion(_ notice: PushNotice, with text: String, center: PushCenter) async throws {
+    static func answerNeoQuestion(_ notice: PushNotice, with text: String, center: PushCenter) async throws {
         guard !notice.isExpired(), let id = notice.ledgerID ?? notice.requestID, !id.isEmpty else {
             throw Failure.expired
         }

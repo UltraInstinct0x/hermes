@@ -779,7 +779,11 @@ private struct CompactListChrome: ViewModifier {
         if isCompact {
             content
                 .navigationTitle(workspace.bot.name)
+                #if HERMES_NEO
                 .navigationBarTitleDisplayMode(.inline)
+                #else
+                .navigationBarTitleDisplayMode(.large)
+                #endif
                 // The system draws the subtitle on one line, so at the accessibility sizes it would
                 // stop mid-word: it stays empty there and the list's first row says it in full.
                 .navigationSubtitle(statusPlacement.showsSubtitle ? ConnectionStatus(workspace).line : "")
@@ -788,6 +792,9 @@ private struct CompactListChrome: ViewModifier {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { GatewayToolbarMenu(workspace: workspace) }
                 }
+                #if !HERMES_NEO
+                .toolbarTitleMenu { GatewayMenuContent(workspace: workspace) }
+                #endif
                 .searchable(text: $workspace.searchText, prompt: prompt)
                 .searchFocused(searchFocused)
                 .background {

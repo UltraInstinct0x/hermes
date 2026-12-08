@@ -1,8 +1,55 @@
 import XCTest
 
-extension InboxUITests {
+private struct Mock {
+    let gateway: URL
+    let backend: URL
+    let key: String
+
+    init() {
+        let bundle = Bundle(for: NeoInboxUITests.self)
+        func setting(_ key: String, _ fallback: String) -> String {
+            (bundle.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallback
+        }
+        gateway = URL(string: setting("HermesMockGateway", "http://127.0.0.1:18642"))!
+        backend = URL(string: setting("HermesMockBackend", "http://127.0.0.1:19119"))!
+        key = "dev-key-0123456789abcdef"
+    }
+
+    /// The dashboard's session token, as its page hands it to the app (ungated mock).
+    private func token() async throws -> String {
+        let (data, _) = try await URLSession.shared.data(from: backend)
+        let page = String(decoding: data, as: UTF8.self)
+        guard let start = page.range(of: "__HERMES_SESSION_TOKEN__=\"")?.upperBound,
+              let end = page[start...].firstIndex(of: "\"") else { throw URLError(.userAuthenticationRequired) }
+        return String(page[start..<end])
+    }
+
+    private func dashboard(_ path: String, method: String = "GET") async throws -> Data {
+        var request = URLRequest(url: backend.appending(path: path))
+        request.httpMethod = method
+        request.setValue(try await token(), forHTTPHeaderField: "X-Hermes-Session-Token")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        // A mock older than this test (restart it after pulling) answers 404.
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
+    /// The seeded read marks again.
+    func reset() async throws {
+        _ = try await dashboard("api/mock/inbox/reset", method: "POST")
+    }
+}
+
+final class NeoInboxUITests: XCTestCase {
+    private let mock = Mock()
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        try await mock.reset()
+    }
+
     /// Bots use the same menu without Show, keep their own choice and mark only their own chats.
-    @MainActor @objc
+    @MainActor
     func testBotsFiltersStayIndependentOfChats() async throws {
         let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_OPEN", "bots",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
@@ -50,5 +97,30 @@ extension InboxUITests {
         let option = app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ",")).firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5), "No \(title) filter")
         option.tap()
+    }
+
+    @MainActor
+    private func launch(_ arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-HERMES_BOOTSTRAP_URL", mock.gateway.absoluteString, "-HERMES_BOOTSTRAP_KEY", mock.key,
+            "-HERMES_BOOTSTRAP_BACKEND", mock.backend.absoluteString,
+            "-HERMES_RESET_INBOX", "YES", "-HERMES_TIPS", "hide", "-HERMES_WHATS_NEW", "NO",
+        ] + arguments
+        app.launch()
+        return app
+    }
+    @MainActor
+    private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+    @MainActor
+    private func eventually(timeout: TimeInterval, _ check: @escaping @MainActor () async throws -> Bool) async throws {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while Date.now < deadline {
+            if try await check() { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        XCTFail("still not true after \(Int(timeout)) s")
     }
 }

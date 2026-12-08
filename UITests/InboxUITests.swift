@@ -87,7 +87,7 @@ final class InboxUITests: XCTestCase {
     // MARK: Helpers
 
     @MainActor
-    func launch(_ arguments: [String]) -> XCUIApplication {
+    private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-HERMES_BOOTSTRAP_URL", mock.gateway.absoluteString, "-HERMES_BOOTSTRAP_KEY", mock.key,
@@ -110,7 +110,7 @@ final class InboxUITests: XCTestCase {
     }
 
     @MainActor
-    func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+    private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
@@ -131,7 +131,7 @@ final class InboxUITests: XCTestCase {
 
     /// Waits for something that takes a round trip or two to come true.
     @MainActor
-    func eventually(timeout: TimeInterval, _ check: @escaping @MainActor () async throws -> Bool) async throws {
+    private func eventually(timeout: TimeInterval, _ check: @escaping @MainActor () async throws -> Bool) async throws {
         let deadline = Date.now.addingTimeInterval(timeout)
         while Date.now < deadline {
             if try await check() { return }

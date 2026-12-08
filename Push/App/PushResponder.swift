@@ -200,6 +200,28 @@ enum PushResponder {
         }
     }
 
+    // MARK: - Questions
+
+    /// A `clarify` answer: the question is found through the session's resume snapshot (the
+    /// plugin's request id is the human-input id, not the question's), then answered in the shape
+    /// it was asked: `clarify.respond` on Hermes Agent 0.23, `request.answer` before it.
+    @MainActor
+    static func answerQuestion(_ notice: PushNotice, with text: String, center: PushCenter) async throws {
+        #if HERMES_NEO
+        try await answerNeoQuestion(notice, with: text, center: center)
+        #else
+        if notice.isExpired() { throw Failure.expired }
+        let (workspace, _) = try gateway(for: notice, center: center)
+        let session = notice.answer?.sessionID ?? notice.chatID ?? ""
+        _ = try await withSocket(workspace) { request in
+            let snapshot = try await request("session.resume", resumeParams(notice, session: session))
+            let wanted = notice.questions.first?.question ?? notice.body
+            try await send(.question(wanted: wanted, answer: text, sessionID: session, snapshot: snapshot), request)
+            return .null
+        }
+        #endif
+    }
+
     /// `session.resume` for the notice's chat, in the profile it ran in.
     static func resumeParams(_ notice: PushNotice, session: String) -> [String: JSONValue] {
         var resume: [String: JSONValue] = ["session_id": .string(session), "omit_messages": .bool(true)]

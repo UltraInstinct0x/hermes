@@ -1,7 +1,7 @@
 # Neo requests
 
 Generate the Neo project with `xcodegen generate --spec neo.yml`, then open
-`Hermes.xcodeproj` and choose the Hermes scheme. `project.yml` is the upstream
+`Neo.xcodeproj` and choose the Hermes scheme. `project.yml` is the upstream
 base; Neo bundle identifiers, signing settings, and targets belong in `neo.yml`.
 
 ## Needs You

@@ -26,7 +26,8 @@ and its Watch companion. It does not publish to the App Store or build the Mac a
    **iOS** app record for Hermes Neo (`dev.supersaiyan.hermesneo`). If creating it, choose
    your primary language and a unique SKU. In the app's **TestFlight → Internal Testing**,
    create **Hermes Neo Internal** and add your App Store Connect user as a tester.
-3. On a Mac with Xcode 27, check out `neo` after the PR merges and open `Hermes.xcodeproj`.
+3. On a Mac with Xcode 27, check out `neo` after the PR merges and open `Neo.xcodeproj`.
+   Update any existing Cloud workflow to use this project rather than `Hermes.xcodeproj`.
    Sign in to Xcode with team `GM3SRSD642`, then choose **Report navigator → Cloud → Get Started**.
    Select the Hermes iOS product and its App Store Connect record. When prompted, authorize
    Xcode Cloud on GitHub for `UltraInstinct0x/hermes` only.

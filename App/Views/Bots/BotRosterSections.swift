@@ -14,14 +14,49 @@ struct BotRosterSections: View {
         workspace.searchText.trimmingCharacters(in: .whitespaces)
     }
 
+    static func matches(_ bot: BotProfile, _ query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return bot.title.localizedCaseInsensitiveContains(query)
+            || bot.handle.localizedCaseInsensitiveContains(query)
+            || (bot.role?.localizedCaseInsensitiveContains(query) ?? false)
+    }
+
     var body: some View {
-        NeoBotRosterContent(roster: roster, workspace: workspace, query: query, showsHidden: showsHidden,
-                            groupRow: groupRow, botRow: botRow, hiddenToggle: hiddenToggle)
-        .alert("Something went wrong", isPresented: errorBinding, presenting: actionError) { _ in
+        rosterContent.alert("Something went wrong", isPresented: errorBinding, presenting: actionError) { _ in
             Button("OK", role: .cancel) {}
         } message: { error in
             Text(error.errorDescription ?? "")
         }
+    }
+
+    @ViewBuilder private var rosterContent: some View {
+        #if HERMES_NEO
+        NeoBotRosterContent(roster: roster, workspace: workspace, query: query, showsHidden: showsHidden,
+                            groupRow: groupRow, botRow: botRow, hiddenToggle: hiddenToggle)
+        #else
+        let visible = roster.visibleBots.filter { Self.matches($0, query) }
+        let hidden = roster.hiddenBots.filter { Self.matches($0, query) }
+        Group {
+            let rooms = roster.groupRooms.rooms.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+            if !visible.isEmpty || !rooms.isEmpty {
+                SidebarSectionTitle(title: String(localized: "Your Bots"))
+                ForEach(rooms) { room in
+                    groupRow(room)
+                }
+                ForEach(visible) { bot in
+                    botRow(bot)
+                }
+            }
+            if !hidden.isEmpty {
+                hiddenToggle(count: hidden.count)
+                if showsHidden || !query.isEmpty {
+                    ForEach(hidden) { bot in
+                        botRow(bot)
+                    }
+                }
+            }
+        }
+        #endif
     }
 
     // MARK: Rows

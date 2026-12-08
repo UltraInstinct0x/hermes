@@ -286,4 +286,3 @@ final class FakeAudioDriver: AudioSessionDriver {
 
     func emit(_ event: AudioSessionEvent) { continuation?.yield(event) }
 }
-

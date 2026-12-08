@@ -10,9 +10,9 @@ final class NeoComposerMedia {
 
     @ViewBuilder
     func buttons(focused: Binding<Bool>, supportsImages: Bool) -> some View {
-        Button("Photos", systemImage: "photo.on.rectangle") { open(.photos, focused: focused) }
+        Button("Photos", systemImage: "photo.on.rectangle") { self.open(.photos, focused: focused) }
             .disabled(!supportsImages)
-        Button("Camera", systemImage: "camera") { open(.camera, focused: focused) }
+        Button("Camera", systemImage: "camera") { self.open(.camera, focused: focused) }
             .disabled(!supportsImages)
     }
 

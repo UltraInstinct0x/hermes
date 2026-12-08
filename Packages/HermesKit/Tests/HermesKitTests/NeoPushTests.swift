@@ -4,6 +4,29 @@ import Testing
 @testable import HermesKit
 
 @Suite struct NeoPushTests {
+    private actor Calls {
+        var last: (String, [String: JSONValue])?
+        func add(_ method: String, _ params: [String: JSONValue]) { last = (method, params) }
+    }
+
+    @Test(arguments: ["development", "production"])
+    func registrationSendsTheEntitlementEnvironment(entitlement: String) async throws {
+        let calls = Calls()
+        let client = AppPushClient { method, params in
+            await calls.add(method, params)
+            return .object(["type": .string("plugin"), "output": .string(#"{"ok": true, "gateway": {"id": "inst_x", "name": "mac"}, "relay": "ok", "version": "1.0.0"}"#)])
+        }
+        let device = AppPushClient.Device(id: "dev-1", token: "ab12", topic: "co.caffeinatedcode.hermes.dev",
+                                          environment: APNsEnvironment(entitlement: entitlement).rawValue,
+                                          publicKey: "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=", platform: "ios", name: "iPhone", appVersion: "1.0")
+        _ = try await client.register(device, preferences: PushPreferences())
+        let (_, params) = try #require(await calls.last)
+        let arg = try #require(params["arg"]?.stringValue)
+        #expect(arg.hasPrefix("register {"))
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data(arg.dropFirst("register ".count).utf8))
+        #expect(json["environment"]?.stringValue == entitlement)
+    }
+
     @Test func ledgerNoticeMetadataSurvivesDecodingAndEncoding() throws {
         let data = Data("""
             {"kind":"question","ledger_id":"opaque","gateway_id":"home","profile_id":"research",
@@ -31,7 +54,9 @@ import Testing
         #expect(!extensionProcess.neoCanAnswerFromLockScreen)
         app.neoRequestsEnabled = true
         #expect(extensionProcess.neoCanAnswerFromLockScreen)
-        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"]).isEmpty)
+        #expect(NotificationCatalog.actions(for: .question, choices: ["Yes"], answersEnabled: false).isEmpty)
+        #expect(NotificationCatalog.categories(answersEnabled: false).first { $0.identifier == "APPROVAL" }?.actions.isEmpty == true)
+        #expect(NotificationCatalog.categories(answersEnabled: false).first { $0.identifier == "MEMORY" }?.actions.isEmpty == true)
         app.neoRequestsEnabled = false
         #expect(!extensionProcess.neoCanAnswerFromLockScreen)
         #expect(extensionProcess.neoLockScreenAnswersEnabled)

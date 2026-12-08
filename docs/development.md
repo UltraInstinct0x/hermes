@@ -1362,3 +1362,4 @@ running), Obsidian Memory (off), Langfuse (two keys missing), agent-ledger (pull
 homeassistant update that asks for more access in Hermes's words. `--plugin-catalog none` answers
 404 for the feed; `POST /api/mock/plugin-hub {failing, feed}` makes installs fail or the feed vanish
 while it runs. `-HERMES_APPS_TOOLS plugins` opens the hub, `plugins:suggested` the Mac's pane.
+

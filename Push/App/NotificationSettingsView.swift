@@ -27,11 +27,19 @@ struct NotificationSettingsView: View {
         let id: UUID
     }
 
+    private var canRequestAuthorization: Bool {
+        #if HERMES_NEO
+        !push.canNotify
+        #else
+        push.authorization == .notDetermined
+        #endif
+    }
+
     var body: some View {
         Form {
             if push.isDenied {
                 Section { deniedCard }
-            } else if !push.canNotify {
+            } else if canRequestAuthorization {
                 Section {
                     Button("Turn On Notifications") {
                         Task { await push.requestAuthorization() }

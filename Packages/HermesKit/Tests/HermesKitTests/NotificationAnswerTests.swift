@@ -7,18 +7,18 @@ import Testing
 /// prompt's own call with exactly four keys and refuses anything else; older gateways keep the
 /// calls they always took.
 struct NotificationAnswerTests {
-    static let stored = "20260101_120000_ab12cd"
+    private static let stored = "20260101_120000_ab12cd"
     private static let runtime = "rt-7f3a"
 
     /// A 0.23 `session.resume` snapshot: the live session id, its generation and the prompts it waits on.
-    static func snapshot(prompts: [JSONValue], openRequests: [JSONValue] = []) -> JSONValue {
+    private static func snapshot(prompts: [JSONValue], openRequests: [JSONValue] = []) -> JSONValue {
         .object([
             "session_id": .string(runtime), "execution_generation": .number(3),
             "prompts": .array(prompts), "open_requests": .array(openRequests),
         ])
     }
 
-    static func approvalPrompt(_ id: String, command: String = "rm -rf build", choices: [String] = ["once", "deny", "session", "always"]) -> JSONValue {
+    private static func approvalPrompt(_ id: String, command: String = "rm -rf build", choices: [String] = ["once", "deny", "session", "always"]) -> JSONValue {
         .object([
             "kind": .string("approval"), "prompt_id": .string(id), "execution_generation": .number(3),
             "command": .string(command), "description": .string("recursive delete"),
@@ -26,7 +26,7 @@ struct NotificationAnswerTests {
         ])
     }
 
-    static func clarifyPrompt(_ id: String, question: String, choices: [String] = []) -> JSONValue {
+    private static func clarifyPrompt(_ id: String, question: String, choices: [String] = []) -> JSONValue {
         .object([
             "kind": .string("clarify"), "prompt_id": .string(id), "execution_generation": .number(3),
             "question": .string(question), "choices": .array(choices.map(JSONValue.string)), "multi_select": .bool(false),
@@ -47,7 +47,7 @@ struct NotificationAnswerTests {
         ])])
     }
 
-    func call(_ answer: NotificationAnswer) throws -> SessionPromptCall {
+    private func call(_ answer: NotificationAnswer) throws -> SessionPromptCall {
         guard case .prompt(let call) = answer else {
             Issue.record("expected the prompt's own call, got \(answer)")
             throw CancellationError()
