@@ -7,25 +7,28 @@ struct NeedsYouRows: View {
     let app: AppModel
     let windowID: UUID?
     var history = false
+    var pendingRows: [LedgerRow]? = nil
+
+    @State private var expanded: Set<LedgerRow.ID> = []
 
     @ViewBuilder var body: some View {
         let feed = app.needsYou
         if let snapshot = feed.snapshot {
-            if !history, !snapshot.open.isEmpty {
-                ForEach(snapshot.open) { row in
+            if !history {
+                ForEach(pendingRows ?? snapshot.open) { row in
                     let choices = feed.inlineChoices(row)
-                    entry(row, detail: feed.receipts[row.id], showWholeCommand: choices.contains(.once)) {
+                    entry(row, detail: feed.receipts[row.id], expandable: true, showWholeCommand: choices.contains(.once)) {
                         if !choices.isEmpty {
                             HStack(spacing: 8) {
                                 if choices.contains(.deny) {
-                                    ActionTile(symbol: "xmark", title: String(localized: "Deny"),
+                                    ActionTile(symbol: "xmark", title: String(localized: "Reject"),
                                                detail: String(localized: "Don't run this command"), style: .danger) {
                                         answer(row, with: .deny)
                                     }
                                     .accessibilityIdentifier("needsYou.deny")
                                 }
                                 if choices.contains(.once) {
-                                    ActionTile(symbol: "checkmark", title: String(localized: "Allow Once"),
+                                    ActionTile(symbol: "checkmark", title: String(localized: "Approve"),
                                                detail: String(localized: "Only this command"), style: .primary) {
                                         answer(row, with: .once)
                                     }
@@ -35,15 +38,14 @@ struct NeedsYouRows: View {
                             .disabled(feed.answering.contains(row.id))
                         }
                         if row.kind == "clarify" {
-                            if let card = feed.nativeClarifications[row.id] {
+                            if feed.nativeClarifications[row.id] != nil {
                                 ForEach(feed.inlineClarificationChoices(row), id: \.self) { choice in
-                                    Button(VisibleText.of(choice)) {
-                                        Task {
-                                            _ = await feed.answerNativeRequest(card.reference, selection: .clarification(choice),
-                                                                               shown: card.question.question)
-                                        }
+                                    let parts = RequestDock.choiceParts(choice)
+                                    ChoiceRow(label: parts.label, detail: parts.detail) {
+                                        Task { await feed.answerClarification(row, choice: choice, workspaces: Array(app.workspaces.values)) }
                                     }
                                     .disabled(feed.answering.contains(row.id))
+                                    .accessibilityIdentifier("needsYou.choice")
                                 }
                             }
                             if feed.localWorkspace(for: row, in: app) != nil {
@@ -53,6 +55,7 @@ struct NeedsYouRows: View {
                                     }
                                 }
                                 .buttonStyle(.borderless)
+                                .accessibilityIdentifier("needsYou.typeAnswer")
                             }
                         } else if feed.localWorkspace(for: row, in: app) != nil {
                             Button("Open Chat") {
@@ -96,7 +99,8 @@ struct NeedsYouRows: View {
     }
 
     private func entry<Actions: View>(
-        _ row: LedgerRow, detail: String?, showWholeCommand: Bool = false, @ViewBuilder actions: () -> Actions
+        _ row: LedgerRow, detail: String?, expandable: Bool = false, showWholeCommand: Bool = false,
+        @ViewBuilder actions: () -> Actions
     ) -> some View {
         let workspace = app.needsYou.localWorkspace(for: row, in: app)
         let bot = workspace?.roster?.bot(named: row.profileID ?? row.profile)
@@ -105,7 +109,8 @@ struct NeedsYouRows: View {
         let chat = names?.chat ?? row.sessionID.flatMap { id in
             workspace?.session(forKey: workspace?.unreadKey(forStoredSession: id) ?? id)?.displayTitle
         }
-        return VStack(alignment: .leading, spacing: 5) {
+        let isExpanded = expanded.contains(row.id)
+        let summary = VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 if let bot, let roster = workspace?.roster {
                     BotFace(appearance: roster.appearance(for: bot), size: 22)
@@ -124,21 +129,44 @@ struct NeedsYouRows: View {
             Text(title(row))
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("needsYou.request")
-            if showWholeCommand, let command = names?.approval?.command {
-                Text(command)
+            if isExpanded, showWholeCommand, let command = names?.approval?.command {
+                Text(VisibleText.of(command))
                     .font(.footnote.monospaced())
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let prompt = row.prompt, !prompt.isEmpty {
+            } else if let prompt = names?.clarification?.question.question ?? row.prompt, !prompt.isEmpty {
                 Text(VisibleText.of(prompt))
                     .font(.footnote)
-                    .lineLimit(3)
+                    .lineLimit(isExpanded ? nil : 3)
             }
             if let detail {
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(Theme.secondaryText)
             }
-            actions()
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            if expandable {
+                Button {
+                    if isExpanded { expanded.remove(row.id) } else { expanded.insert(row.id) }
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        summary.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                .accessibilityHint(isExpanded ? String(localized: "Hides request actions") : String(localized: "Shows request actions"))
+                .accessibilityIdentifier("needsYou.expand")
+                if isExpanded { actions() }
+            } else {
+                summary
+                actions()
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

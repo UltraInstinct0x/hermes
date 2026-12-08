@@ -409,6 +409,15 @@ final class NeedsYouFeed {
         return NativeApproval(reference: reference, prompt: approval)
     }
 
+    private nonisolated static func frameClarification(_ row: LedgerRow, in snapshot: JSONValue) -> NativeClarification? {
+        guard let frame = row.openRequest(in: snapshot), let request = HermesRequest.parse(frame),
+           case .clarify(let questions) = request.kind, questions.count == 1, let question = questions.first,
+           frame.params["answers"]?[question.id] == nil, let gateway = row.gatewayID,
+           let ref = RequestReference(botKey: "\(gateway)::\(row.profileID ?? row.profile)", requestId: row.requestID,
+                                      sessionId: row.sessionID, executionGeneration: nil) else { return nil }
+        return NativeClarification(reference: ref, question: question)
+    }
+
     private nonisolated static func nativeClarification(_ row: LedgerRow, in snapshot: JSONValue) -> NativeClarification? {
         guard let gateway = row.gatewayID,
               let ref = RequestReference(botKey: "\(gateway)::\(row.profileID ?? row.profile)", requestId: row.requestID,
@@ -424,10 +433,29 @@ final class NeedsYouFeed {
 
     func inlineClarificationChoices(_ row: LedgerRow) -> [String] {
         guard receipts[row.id] == nil, row.expiresAt.map({ $0 > Date.now.timeIntervalSince1970 }) ?? true,
-              let q = nativeClarifications[row.id]?.question, !q.multiSelect,
-              q.choices.count <= RequestActivityPresentation.maxChoiceButtons,
-              q.question.count <= RequestActivityPresentation.detailLimit else { return [] }
+              let q = nativeClarifications[row.id]?.question, !q.multiSelect else { return [] }
         return q.choices
+    }
+
+    func answerClarification(_ row: LedgerRow, choice: String, workspaces: [BotWorkspace]) async {
+        guard inlineClarificationChoices(row).contains(choice), let card = nativeClarifications[row.id] else { return }
+        let outcome = await answerNativeRequest(card.reference,
+                                               selection: .clarification(choice, questionId: card.reference.isFrame ? card.question.id : nil),
+                                               shown: card.question.question)
+        if let outcome {
+            receipts[row.id] = RequestActivityPresentation.finalLine(outcome, answeredBy: nil)
+            await refresh(workspaces)
+        } else {
+            receipts[row.id] = String(localized: "Couldn't answer. Check again.")
+        }
+    }
+
+    /// Bots keeps the selected gateway's visible profiles; Chats remains the federated view.
+    func pendingRows(in workspace: BotWorkspace, app: AppModel, matching query: String) -> [LedgerRow] {
+        let profiles = Set((workspace.roster?.visibleBots ?? []).filter { $0.matchesInboxQuery(query) }.map(\.name))
+        return (snapshot?.open ?? []).filter {
+            profiles.contains($0.profileID ?? $0.profile) && localWorkspace(for: $0, in: app) === workspace
+        }
     }
 
     func openClarification(_ row: LedgerRow, reference: RequestReference? = nil, in conversation: ConversationModel) async {
@@ -632,7 +660,9 @@ final class NeedsYouFeed {
                     let snapshot = try await request("session.resume", Self.resume(id, profile: profile))
                     nativeApproval = Self.nativeApproval(row, in: snapshot)
                     approval = nativeApproval?.prompt.approval ?? row.legacyApproval(in: snapshot)
-                    if row.kind == "clarify" { clarification = Self.nativeClarification(row, in: snapshot) }
+                    if row.kind == "clarify" {
+                        clarification = Self.nativeClarification(row, in: snapshot) ?? Self.frameClarification(row, in: snapshot)
+                    }
                 }
                 return RequestNames(installID: installID, bot: bot?.title, chat: chat?["title"]?.stringValue,
                                     approval: approval, clarification: clarification, nativeApproval: nativeApproval)

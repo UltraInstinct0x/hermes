@@ -400,6 +400,14 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   live snapshot. Allow Once appears only when the whole command is shown. Open the chat for
   flagged approvals or when Hermes can't verify the live card. Requests show the Bot and chat
   when known; a chat already represented by its request doesn't repeat below the ledger.
+  Pending cards start collapsed. Tap their summary to reveal **Approve** (once), **Reject**,
+  or single-choice question rows matching the chat card, plus **Type an answer** to open the
+  owning chat. The full verified command or question stays above its actions; a collapsed card
+  never sends an answer. Multi-select and multi-question requests open their chat instead.
+  The same cards appear in Bots → Needs You for the selected gateway's visible, search-matching
+  profiles, without repeating the represented Bot row. Groups and unrepresented waiting Bots
+  keep their existing rows. Responses recheck the exact request and use its owning profile;
+  stale requests settle without sending. Earlier entries are receipts, not expandable controls.
   Open requests and waiting chats precede **Earlier**, which pages older settlements; the box
   doesn't report outcomes or answerers. "Answer
   sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
