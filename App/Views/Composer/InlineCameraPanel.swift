@@ -235,30 +235,54 @@ struct InlineCameraPanel: View {
         case .running:
             InlineVideoPreview(camera: camera)
         case .denied:
-            message("The camera is switched off for Neo. You can turn it on in Settings.") {
-                Button("Open Settings") { DeviceSetup.openSettings(.camera) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(brandAccent)
-                    .frame(minHeight: 44)
-            }
+            deniedContent
         case .unavailable:
-            message("This device has no camera to use here. You can still attach photos or files.") { EmptyView() }
+            message("This device has no camera to use here. You can still attach photos or files.")
+                .padding(24)
                 .accessibilityIdentifier("inlineCameraUnavailable")
         case .paused:
-            message("The camera is temporarily unavailable. You can still attach photos or files.") { EmptyView() }
+            message("The camera is temporarily unavailable. You can still attach photos or files.")
+                .padding(24)
         }
     }
 
-    private func message<Action: View>(_ text: LocalizedStringKey, @ViewBuilder action: () -> Action) -> some View {
-        VStack(spacing: 16) {
-            Text(text)
-                .font(.body)
-                .foregroundStyle(Color(uiColor: .label))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            action()
+    private var deniedContent: some View {
+        GeometryReader { proxy in
+            let short = proxy.size.height < 120
+            let layout = short ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 8))
+            layout {
+                ScrollView {
+                    message("The camera is switched off for Neo. You can turn it on in Settings.")
+                        .frame(maxWidth: .infinity)
+                }
+                .defaultScrollAnchor(short ? .center : .bottom, for: .alignment)
+                .scrollBounceBehavior(.basedOnSize)
+
+                Button {
+                    DeviceSetup.openSettings(.camera)
+                } label: {
+                    Text("Open Settings")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(brandAccent)
+                .dynamicTypeSize(...(short ? .xxxLarge : .accessibility5))
+                .frame(minHeight: 44)
+                .layoutPriority(1)
+            }
         }
-        .padding(24)
+        .padding(.horizontal, 24)
+        .padding(.top, 54)
+        .padding(.bottom, 78)
+    }
+
+    private func message(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.body)
+            .foregroundStyle(Color(uiColor: .label))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var controls: some View {
