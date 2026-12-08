@@ -150,7 +150,8 @@ final class NeoBox {
         }
         let gateway: BFFGateway?
         do { gateway = try await bff.gateways().first } catch {
-            log.error("talk screen: the box's gateway list failed (\(String(describing: type(of: error)), privacy: .public))")
+            let failure = error as NSError
+            log.error("talk screen: the box's gateway list failed (\(failure.domain, privacy: .public) \(failure.code, privacy: .public))")
             return nil
         }
         guard let gateway else {
@@ -219,9 +220,14 @@ final class NeoBox {
         // A cookie pairing made before the gateway's address was kept pairs once more: the box checks the login again
         // and the address is kept, which a Talk call's screen needs (`screenTarget`). A token pairing proves it as is.
         let knowsGateway = UserDefaults.standard.string(forKey: Self.pairedGatewayKey) != nil || login.headers["X-Hermes-Session-Token"] != nil
-        if let box, box.baseURL == login.bff, pairing.gatewayFingerprint() == login.fingerprint, !push.pairingRefused, knowsGateway { return true }
+        let sameLogin = box?.baseURL == login.bff && pairing.gatewayFingerprint() == login.fingerprint && !push.pairingRefused
+        if sameLogin, knowsGateway { return true }
         isPairing = true
         defer { isPairing = false }
+        if sameLogin, let box {
+            await keepAddress(of: login, replacing: box)
+            return true
+        }
         if box != nil {
             await push.forget()
             forgetPairing()
@@ -236,6 +242,28 @@ final class NeoBox {
         } catch {
             pairingFailure = Self.pairingFailure(error)
             return false
+        }
+    }
+
+    /// A working cookie pairing that only lacks the gateway's address pairs again in place: the saved one keeps
+    /// answering calls and Requests until the new one is in hand, and stays when the box can't be reached.
+    private func keepAddress(of login: (bff: URL, headers: [String: String], fingerprint: String, gateway: String), replacing box: PairedBox) async {
+        let token: String
+        do {
+            token = try await pairing.requestGatewayPairing(baseURL: login.bff, credentialHeaders: login.headers)
+        } catch {
+            let failure = error as NSError
+            Self.screenLogger.notice("talk screen: keeping the saved pairing, the new one failed (\(failure.domain, privacy: .public) \(failure.code, privacy: .public))")
+            return
+        }
+        // The saved device's registrations go before its token is replaced, while it can still sign them out.
+        await push.forget()
+        do {
+            let paired = try pairing.keep(token, baseURL: login.bff)
+            UserDefaults.standard.set(login.gateway, forKey: Self.pairedGatewayKey)
+            adopt(paired)
+        } catch {
+            adopt(box)
         }
     }
 

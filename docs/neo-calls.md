@@ -91,7 +91,9 @@ box's call hub knows nothing of them, and a Bot's `show_on_screen` and `end_call
   gateway only when it signs in with the same login (the pairing's fingerprint) at the same address (kept at
   pairing). A pairing from before the address was kept proves it by the session token alone; a cookie pairing from
   then pairs once more (at launch, when Settings opens or Calls from your bots is turned on), so the box checks the
-  login again and the address is kept. Anything else gets no hub call. A call started offline gets it when Try
+  login again and the address is kept. That pairing is replaced in place: the saved one keeps answering calls and
+  Requests until the box hands over the new token, and stays when the box can't be reached
+  (`PairingService.requestGatewayPairing`, then `keep`). Anything else gets no hub call. A call started offline gets it when Try
   Again reconnects.
 - `call.display` and `call.display.clear` go on the screen page of the Neo call screen, before the reply's card;
   Clear clears both. The first item moves the call onto that screen (on its screen page) whatever the layout: the
