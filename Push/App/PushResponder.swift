@@ -117,7 +117,7 @@ enum PushResponder {
         let gateway = center.shared.gateway(notice.gateway?.id)
         let presentation = NoticePresentation(notice, gatewayName: gateway?.name, slot: gateway?.slot,
                                               showDetails: center.shared.preferences.showDetails)
-        return presentation.body == body
+        return (!notice.isMemorySave || presentation.category == .memory) && presentation.body == body
     }
 
     /// Runs one answer, keeping the app alive for it, and says so only if it failed.

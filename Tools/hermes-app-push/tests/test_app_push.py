@@ -278,6 +278,7 @@ def test_a_memory_save_request_has_its_own_category(hermes):
     """An approval titled "Save to memory?" (Ask Before Saving on): MEMORY, Save / Don't Save, no Always."""
     _, handler = hermes
     key, token = make_device(handler, "memory")
+    hidden_key, hidden_token = make_device(handler, "memory-hidden", show_details="never")
     from tools import approval
     from tools.approval_gateway_wait import _await_gateway_decision
     session = "20261016_memory_test"
@@ -295,6 +296,9 @@ def test_a_memory_save_request_has_its_own_category(hermes):
     assert content["body"] == "Vegetarian; avoids flights after 21:00."
     assert "always" not in content["choices"] and content["memory"] is True
     assert content["hidden"] == "Wants to remember something on Test Mac"
+    hidden_push = wait_for(lambda: next(iter(pushes_for(hidden_token, "alert")), None))
+    assert hidden_push["payload"]["aps"]["category"] == "OPEN"
+    assert opened(hidden_key, hidden_push)["id"] == content["id"]
     approval.resolve_gateway_approval(session, "deny", request_id=content["request_id"])
     worker.join(5)
     assert result.get("choice") == "deny"

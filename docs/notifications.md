@@ -582,7 +582,7 @@ answered from the Lock Screen.
   never one tap from the Lock Screen.
 - **Save / Don't Save** answer a "Save to memory?" request like Allow Once and Deny, offered only
   when the body shows the whole entry (240 characters, 80 on the Mac; `PushNotice.savesInBanner`).
-  A longer entry opens the chat's card.
+  A longer entry or turning off Show Message Text opens the chat's card.
 - **Question choices** or **Reply…** can answer a single-part, single-choice or typed `clarify`.
   The app looks up the exact `ledger_id` in the box's read view and calls the experimental
   `request.answer {id, result: {answers}, profile?}`. Without a ledger id, the notice must name

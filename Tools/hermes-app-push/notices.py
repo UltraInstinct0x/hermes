@@ -412,7 +412,8 @@ def apns_request(device: dict, notice: Notice, gateway: dict, open_count: int, r
         category, level, fallback = MEMORY, "active", "Hermes wants to remember something"
     if notice.kind == "widget" and notice.extra.get("widget_type") != "approval":
         level, relevance = "active", 0.8  # a question or a form waits; only approvals are time sensitive
-    if opens_only(notice) or (notice.kind == "approval" and not notice.extra.get("command_is_exact")):
+    if (opens_only(notice) or (notice.kind == "approval" and not notice.extra.get("command_is_exact"))
+            or (category == MEMORY and (device.get("preferences") or {}).get("show_details") == "never")):
         # Answered on its card in the app, never from a banner: even the fallback notification (before
         # the app's extension runs) offers no Allow.
         category = OPEN

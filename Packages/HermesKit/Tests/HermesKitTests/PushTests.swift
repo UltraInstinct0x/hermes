@@ -238,6 +238,8 @@ import Testing
         #expect(memory.actions.map(\.title) == ["Save", "Don't Save"])
         let hidden = NoticePresentation(notice, gatewayName: "Studio Mac", slot: nil, showDetails: .never)
         #expect(hidden.body == "Wants to remember something on Studio Mac")
+        #expect(hidden.categoryIdentifier == "OPEN")
+        #expect(NotificationCatalog.actions(for: hidden.category).isEmpty)
 
         // An entry longer than the body shows opens the card instead of offering Save.
         var long = notice

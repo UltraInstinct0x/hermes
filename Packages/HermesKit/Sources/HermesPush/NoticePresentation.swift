@@ -28,7 +28,7 @@ public struct NoticePresentation: Sendable, Equatable {
         showDetails: PushPreferences.ShowDetails
     ) {
         let gateway = gatewayName ?? notice.gateway?.name
-        let category = Self.category(for: notice)
+        let category = Self.category(for: notice, showDetails: showDetails)
         self.category = category
         categoryIdentifier = category.identifier(slot: slot)
         threadIdentifier = notice.thread.isEmpty ? (notice.chatID ?? "") : notice.thread
@@ -144,10 +144,12 @@ public struct NoticePresentation: Sendable, Equatable {
         }
     }
 
-    public static func category(for notice: PushNotice) -> NotificationCatalog.Category {
+    public static func category(for notice: PushNotice, showDetails: PushPreferences.ShowDetails = .always) -> NotificationCatalog.Category {
         switch notice.kind {
         case .approval:
-            if notice.isMemorySave { notice.savesInBanner ? .memory : .open } else { notice.answersInBanner ? .approval : .open }
+            if notice.isMemorySave {
+                showDetails != .never && notice.savesInBanner ? .memory : .open
+            } else { notice.answersInBanner ? .approval : .open }
         case .question: .question
         case .password: .password
         case .reply: .reply
