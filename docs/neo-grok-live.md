@@ -49,6 +49,13 @@ voice and keeps it out of the microphone.
   result (`speak`) goes in as a "Hermes: ..." message followed by `response.create`, 600 ms later so
   pieces sent together are told as one, and never while a response is running (xAI refuses a second
   one; it's sent when the running one ends).
+- The result is sent once, whole, when Hermes is done (`wantsWholeResult`, as the Codex lane does:
+  `DelegatedSpeech`, `docs/neo-codex-live.md` §2). Hermes clears narration it streamed before a tool,
+  so pieces sent early could be words the answer no longer has.
+- The caption keeps the voice's words up between its sentences and clears 2 s after the last one
+  (`holdsLastWords`, `docs/neo-codex-live.md` §5).
+- A call that ends while Grok Live is still connecting opens nothing more: the start checks after each
+  wait that it's still connecting, so no xAI session runs on after the call.
 - Each function call is run once, whether it arrives as its arguments or as its finished item. A
   call by xAI's own tools is xAI's to run and never reaches the app.
 - The phone-side tools of the #36 follow-up (show on screen, end the call, answer an approval) are
@@ -85,5 +92,4 @@ output and a "Hermes: ..." message each get a short spoken answer (silent PCM). 
 /api/mock/grok-live` lists the calls and each socket's client events (never audio).
 
 What the mock can't show: whether SuperGrok's sign-in is entitled to the realtime voice, xAI's real
-event timing and turn detection, the voice's own judgment of when to call `ask_hermes`, how it tells a
-result sent in several pieces, and echo cancellation on a device. Those need a call on a real box.
+event timing and turn detection, the voice's own judgment of when to call `ask_hermes`, and echo cancellation on a device. Those need a call on a real box.

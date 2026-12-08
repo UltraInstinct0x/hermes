@@ -97,8 +97,14 @@ final class GrokLiveTalk: TalkLiveEngine {
         guard state == .idle else { return }
         state = .connecting
         let status = await backend.grokLiveStatus()
+        // The call can end while the box answers: then nothing opens, so no xAI session runs on after it.
+        guard state == .connecting else { throw CancellationError() }
         guard case .ready(_, _, let voice) = status else { throw Failure.unavailable(status) }
         let socket = try await backend.grokLiveSocket()
+        guard state == .connecting else {
+            socket.cancel(with: .normalClosure, reason: nil)
+            throw CancellationError()
+        }
         self.socket = socket
         socket.resume()
         let update = GrokLiveProtocol.sessionUpdate(
