@@ -11,7 +11,7 @@ final class InlineCameraSession {
     private(set) var isCapturing = false
     private(set) var isFlipping = false
     private(set) var supportedFlashModes: [AVCaptureDevice.FlashMode] = []
-    var flash = AVCaptureDevice.FlashMode.off
+    var flash = AVCaptureDevice.FlashMode.auto
     private var position = AVCaptureDevice.Position.back
     private var generation = 0
     private var catcher: InlinePhotoCapture?
@@ -202,6 +202,7 @@ private nonisolated final class InlinePhotoCapture: NSObject, AVCapturePhotoCapt
 struct InlineCameraPanel: View {
     @Bindable var camera: InlineCameraSession
     let active: Bool
+    let brandAccent: Color
     let onClose: () -> Void
     let onPicture: (Data) -> Void
 
@@ -209,29 +210,10 @@ struct InlineCameraPanel: View {
     @State private var failedShot = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             preview
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            VStack(spacing: 8) {
-                if failedShot {
-                    Text("That picture did not save. Try again.")
-                        .font(.footnote)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .glassEffect(in: Capsule())
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-                HStack {
-                    Button(action: onClose) { InlineMediaChrome(symbol: "chevron.left") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close camera")
-                    Spacer()
-                    shutter
-                    Spacer()
-                    options
-                }
-            }
-            .padding(22)
+            controls
         }
         .task(id: active && scenePhase != .background) {
             if active && scenePhase != .background {
@@ -241,6 +223,8 @@ struct InlineCameraPanel: View {
             }
         }
         .onDisappear { camera.stop() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Camera")
     }
 
     @ViewBuilder
@@ -251,23 +235,55 @@ struct InlineCameraPanel: View {
         case .running:
             InlineVideoPreview(camera: camera)
         case .denied:
-            VStack(spacing: 16) {
-                Text("The camera is off. You can still pick photos from your library.")
+            message("The camera is switched off for Neo. You can turn it on in Settings.") {
                 Button("Open Settings") { DeviceSetup.openSettings(.camera) }
                     .buttonStyle(.borderedProminent)
+                    .tint(brandAccent)
                     .frame(minHeight: 44)
             }
-            .multilineTextAlignment(.center)
-            .padding(24)
         case .unavailable:
-            Text("This device has no camera to use here. You can still attach photos or files.")
-                .multilineTextAlignment(.center)
-                .padding(24)
+            message("This device has no camera to use here. You can still attach photos or files.") { EmptyView() }
                 .accessibilityIdentifier("inlineCameraUnavailable")
         case .paused:
-            Text("The camera is temporarily unavailable. You can still attach photos or files.")
+            message("The camera is temporarily unavailable. You can still attach photos or files.") { EmptyView() }
+        }
+    }
+
+    private func message<Action: View>(_ text: LocalizedStringKey, @ViewBuilder action: () -> Action) -> some View {
+        VStack(spacing: 16) {
+            Text(text)
+                .font(.body)
+                .foregroundStyle(Color(uiColor: .label))
                 .multilineTextAlignment(.center)
-                .padding(24)
+                .fixedSize(horizontal: false, vertical: true)
+            action()
+        }
+        .padding(24)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            Spacer()
+            if failedShot {
+                Text("That picture did not save. Try again.")
+                    .font(.footnote)
+                    .foregroundStyle(Color(uiColor: .label))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .modifier(InlineMediaGlass(shape: Capsule()))
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            HStack {
+                Button(action: onClose) { InlineMediaChrome(symbol: "chevron.left") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close the camera")
+                Spacer()
+                shutter
+                Spacer()
+                options
+            }
+            .padding(.horizontal, 22)
+            .padding(.bottom, 22)
         }
     }
 
@@ -308,6 +324,7 @@ struct InlineCameraPanel: View {
         }
         .disabled(camera.phase != .running || camera.isCapturing || camera.isFlipping)
         .accessibilityLabel("Camera options")
+        .accessibilityHint("Flip the camera or set the flash")
     }
 }
 
@@ -319,6 +336,7 @@ private struct InlineVideoPreview: UIViewRepresentable {
         view.previewLayer.session = camera.session
         view.previewLayer.videoGravity = .resizeAspectFill
         view.camera = camera
+        view.isAccessibilityElement = false
         return view
     }
 

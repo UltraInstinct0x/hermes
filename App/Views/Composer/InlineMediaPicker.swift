@@ -96,7 +96,7 @@ struct InlineMediaPicker: View {
         Group {
             switch kind {
             case .camera:
-                InlineCameraPanel(camera: camera, active: !showsSystemPicker && systemSelection == nil, onClose: onClose) {
+                InlineCameraPanel(camera: camera, active: !showsSystemPicker && systemSelection == nil, brandAccent: brandAccent, onClose: onClose) {
                     onSelect(.capture($0))
                 }
                 .overlay(alignment: .top) { header }
@@ -142,14 +142,16 @@ struct InlineMediaPicker: View {
                 if kind == .camera { camera.stop() }
                 showsSystemPicker = true
             } label: {
-                chrome("arrow.up.right", size: 44)
+                InlineMediaChrome(symbol: "arrow.up.right", size: 32, font: .system(size: 14, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(kind == .camera && camera.phase != .running)
             .accessibilityLabel(kind == .camera ? "Open system Camera" : "Open system Photos")
             .padding(.trailing, 22)
         }
-        .padding(.top, 6)
+        .padding(.top, 10)
     }
 
     private var gallery: some View {
@@ -158,7 +160,7 @@ struct InlineMediaPicker: View {
                 .photosPickerStyle(.inline)
                 .photosPickerAccessoryVisibility(.hidden, edges: .all)
             HStack {
-                Button(action: onClose) { chrome("chevron.left") }
+                Button(action: onClose) { InlineMediaChrome(symbol: "chevron.left") }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close photos")
                 Spacer()
@@ -172,7 +174,7 @@ struct InlineMediaPicker: View {
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(galleryAccent)
+                    .tint(brandAccent)
                     .foregroundStyle(Color(uiColor: .systemBackground))
                 }
             }
@@ -180,13 +182,9 @@ struct InlineMediaPicker: View {
         }
     }
 
-    private var galleryAccent: Color {
+    private var brandAccent: Color {
         if colorScheme == .dark { return Color(red: 128 / 255, green: 128 / 255, blue: 1) }
         return Color(red: 0, green: 0, blue: (contrast == .increased ? 168 : 201) / 255)
-    }
-
-    private func chrome(_ symbol: String, size: CGFloat = 56) -> some View {
-        InlineMediaChrome(symbol: symbol, size: size)
     }
 
     private func setExpanded(_ value: Bool) {
@@ -203,26 +201,35 @@ struct InlineMediaPicker: View {
 struct InlineMediaChrome: View {
     let symbol: String
     var size: CGFloat = 56
+    var font: Font = .title3.weight(.semibold)
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(font)
+            .foregroundStyle(Color(uiColor: .label))
+            .frame(width: size, height: size)
+            .modifier(InlineMediaGlass(shape: Circle(), interactive: true))
+            .contentShape(Circle())
+    }
+}
+
+struct InlineMediaGlass<Surface: Shape>: ViewModifier {
+    let shape: Surface
+    var interactive = false
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
-    var body: some View {
+    func body(content: Content) -> some View {
         if reduceTransparency || contrast == .increased {
-            glyph
-                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                .overlay { Circle().strokeBorder(Color(uiColor: .separator)) }
+            content
+                .background(Color(uiColor: .secondarySystemBackground), in: shape)
+                .overlay { shape.stroke(Color(uiColor: .separator), lineWidth: 1) }
+        } else if interactive {
+            content.glassEffect(.regular.interactive(), in: shape)
         } else {
-            glyph.glassEffect(.regular.interactive(), in: Circle())
+            content.glassEffect(.regular, in: shape)
         }
-    }
-
-    private var glyph: some View {
-        Image(systemName: symbol)
-            .font(size == 56 ? .title3.weight(.semibold) : .body.weight(.semibold))
-            .foregroundStyle(Color(uiColor: .label))
-            .frame(width: size, height: size)
-            .contentShape(Circle())
     }
 }
 

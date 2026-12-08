@@ -9,7 +9,10 @@ final class InlineMediaPickerUITests: XCTestCase {
 
         let grabber = app.buttons["inlineMediaGrabber"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Open system Photos"].exists)
+        let systemPhotos = app.buttons["Open system Photos"]
+        XCTAssertTrue(systemPhotos.exists)
+        XCTAssertGreaterThanOrEqual(systemPhotos.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(systemPhotos.frame.height, 44)
         let privacyNotice = app.buttons["OK"]
         if privacyNotice.waitForExistence(timeout: 3) { privacyNotice.tap() }
         let thumbnail = app.cells.firstMatch
@@ -42,6 +45,7 @@ final class InlineMediaPickerUITests: XCTestCase {
         let placeholder = app.staticTexts["inlineCameraUnavailable"]
         XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Open system Camera"].isEnabled)
+        XCTAssertFalse(app.buttons["Take picture"].isEnabled)
         let grabber = app.buttons["inlineMediaGrabber"]
         attach("camera-inline")
         drag(grabber, by: -100)
@@ -51,7 +55,7 @@ final class InlineMediaPickerUITests: XCTestCase {
 
         drag(grabber, by: 100)
         expect(grabber, label: "Expand picker")
-        app.buttons["Close camera"].tap()
+        app.buttons["Close the camera"].tap()
         XCTAssertTrue(placeholder.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Attach"].isHittable)
     }
