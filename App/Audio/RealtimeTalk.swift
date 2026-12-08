@@ -76,6 +76,8 @@ final class RealtimeTalk: NSObject {
     @ObservationIgnored private var channel: RTCDataChannel?
     @ObservationIgnored private var iceGathered: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var fragments: [(isUser: Bool, text: String, at: Date)] = []
+    /// Hermes Neo: when the last handoff was made, so words heard before it aren't taken for the next one.
+    @ObservationIgnored private var lastDelegationAt = Date.distantPast
     @ObservationIgnored private var eventNumber = 0
     @ObservationIgnored private var speakingSince: Date?
     @ObservationIgnored private var levelWatch: Task<Void, Never>?
@@ -366,6 +368,7 @@ final class RealtimeTalk: NSObject {
             // voice's summary of the person's words can lose their start or be a stray word (Conduit's finding).
             let task = said ? nil : event["delegation"]?["prompt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             heard = ""
+            lastDelegationAt = .now
             onDelegation?(id, prompt, context, task)
         case "error":
             let code = event["error"]?["code"]?.stringValue ?? ""
@@ -393,7 +396,9 @@ final class RealtimeTalk: NSObject {
         }
         let prompt = (turns.last(where: \.isUser)?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let context = VoiceTurn.context(turns)
-        return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context, !prompt.isEmpty)
+        // Only words heard since the last handoff are this one's: an older request must not stand in for it.
+        let fresh = recent.contains { $0.isUser && $0.at > lastDelegationAt }
+        return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context, !prompt.isEmpty && fresh)
     }
 
     private func finish(_ reason: String) {
