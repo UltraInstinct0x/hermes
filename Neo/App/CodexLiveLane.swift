@@ -13,6 +13,10 @@ final class CodexLiveLane: RealtimeLane {
     private var voiceTurnID: String?
     private var muted = false
     private var bargeWatch: Task<Void, Never>?
+    #if DEBUG
+    private weak var talk: RealtimeTalk?
+    private let shapes = CodexEventShapes()
+    #endif
 
     /// The person's level (0…1) that counts as talking over the voice, held for `bargeTicks` × 100 ms once the
     /// voice has spoken for `bargeAfter`; the plugin's desktop half uses 0.11 after 600 ms.
@@ -48,6 +52,10 @@ final class CodexLiveLane: RealtimeLane {
     func answer(offer: String, for talk: RealtimeTalk) async throws -> String {
         let session = try await backend.codexLiveSession(offer: offer, profile: profile)
         threadID = session.threadID
+        #if DEBUG
+        self.talk = talk
+        shapes.start()
+        #endif
         watchForBargeIn(talk)
         return session.answer
     }
@@ -56,6 +64,9 @@ final class CodexLiveLane: RealtimeLane {
     let wantsWholeResult = true
 
     func incoming(_ event: JSONValue) -> JSONValue? {
+        #if DEBUG
+        shapes.record(event, speaking: talk?.isSpeaking ?? false)
+        #endif
         if let turn = CodexLiveEvents.assistantTurnStarted(event) {
             voiceTurnID = turn
         } else if CodexLiveEvents.assistantTurnEnded(event) {
@@ -110,3 +121,36 @@ final class CodexLiveLane: RealtimeLane {
         }
     }
 }
+
+#if DEBUG
+/// Debug builds only: the lane's events by shape (time, type, turn role, text length, whether the voice is heard),
+/// never their words, in the app's Caches (`codex-events.log`), for tracing caption timing on a device:
+/// `xcrun devicectl device copy from --device <id> --domain-type appDataContainer --domain-identifier <bundle id>
+/// --source Library/Caches/codex-events.log --destination <file>`.
+@MainActor
+private final class CodexEventShapes {
+    private var started = Date.now
+    private var handle: FileHandle?
+
+    private var url: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appending(path: "codex-events.log")
+    }
+
+    func start() {
+        started = .now
+        try? handle?.close()
+        guard let url else { return }
+        FileManager.default.createFile(atPath: url.path(), contents: nil)
+        handle = try? FileHandle(forWritingTo: url)
+    }
+
+    func record(_ event: JSONValue, speaking: Bool) {
+        let type = event["type"]?.stringValue ?? "?"
+        guard type != "session.usage.updated", let handle else { return }
+        let role = event["turn"]?["role"]?.stringValue ?? "-"
+        let length = (event["item"]?["text"]?.stringValue ?? event["turn"]?["transcript"]?.stringValue)?.count ?? -1
+        let ms = Int(Date.now.timeIntervalSince(started) * 1000)
+        handle.write(Data("\(ms) \(type) role=\(role) len=\(length) speaking=\(speaking)\n".utf8))
+    }
+}
+#endif

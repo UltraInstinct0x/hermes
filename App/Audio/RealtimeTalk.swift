@@ -81,6 +81,15 @@ final class RealtimeTalk: NSObject {
     @ObservationIgnored private var fragments: [(isUser: Bool, text: String, at: Date)] = []
     /// Hermes Neo: when the last handoff was made, so words heard before it aren't taken for the next one.
     @ObservationIgnored private var lastDelegationAt = Date.distantPast
+    /// Hermes Neo: when the voice's words last came. A pause longer than `newReplyGap` starts a new reply, so the
+    /// caption never carries an old one on, and a shorter one (between sentences) keeps the caption up.
+    @ObservationIgnored private(set) var lastSaidAt = Date.distantPast
+    static let newReplyGap: TimeInterval = 3.5
+    /// Hermes Neo: the voice's words came under `captionHold` ago, so its caption stays up between sentences. It
+    /// turns off at the deadline by itself (`holdExpiry`), so the caption clears in a quiet call too.
+    private(set) var holdsLastWords = false
+    static let captionHold: Duration = .seconds(2)
+    @ObservationIgnored private var holdExpiry: Task<Void, Never>?
     /// Hermes Neo: a result held until it's whole, by delegation, for a lane that reads it once (`wantsWholeResult`).
     @ObservationIgnored private var wholeResults: [String: String] = [:]
     @ObservationIgnored private var eventNumber = 0
@@ -369,7 +378,8 @@ final class RealtimeTalk: NSObject {
             let delta = event["delta"]?.stringValue ?? ""
             fragments.append((isUser, delta, .now))
             if fragments.count > 2000 { fragments.removeFirst(500) }
-            if isUser { heard += delta; saying = "" } else { saying += delta; heard = "" }
+            if !isUser, Date.now.timeIntervalSince(lastSaidAt) > Self.newReplyGap { saying = "" }
+            if isUser { heard += delta; saying = "" } else { saying += delta; heard = ""; lastSaidAt = .now; holdLastWords() }
             #if os(iOS)
             if isUser {
                 personSpoke = true
@@ -416,9 +426,22 @@ final class RealtimeTalk: NSObject {
         return (prompt.isEmpty ? String(context.suffix(400)) : prompt, context, !prompt.isEmpty && fresh)
     }
 
+    /// Keeps the voice's caption up for `captionHold` from now, rearmed by each of its words.
+    private func holdLastWords() {
+        holdsLastWords = true
+        holdExpiry?.cancel()
+        holdExpiry = Task { [weak self] in
+            try? await Task.sleep(for: Self.captionHold)
+            guard !Task.isCancelled else { return }
+            self?.holdsLastWords = false
+        }
+    }
+
     private func finish(_ reason: String) {
         guard state != .ended(reason), state != .idle || connection != nil else { return }
         levelWatch?.cancel()
+        holdExpiry?.cancel()
+        holdsLastWords = false
         lane?.ended()
         channel?.close()
         connection?.close()
