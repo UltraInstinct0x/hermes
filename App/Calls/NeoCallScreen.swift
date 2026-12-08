@@ -368,4 +368,326 @@ struct NeoRoutePicker: UIViewRepresentable {
         view.activeTintColor = active ? .systemBackground : .label
     }
 }
+
+/// Neo's call sheet (`NeoCallScreen`) backed by the app's own `TalkDisplay` session, enabled via
+/// Settings → Calls → "Use Neo Call Sheet" (`NeoCallSheetPreference.key`). Shares the same layout,
+/// colours (`NeoCallTheme`), avatar (`NeoCallAvatar`), chat/captions transcript pager, and controls bar.
+struct NeoTalkCallScreen: View {
+    let session: any TalkDisplay
+
+    @State private var pane: CallContentPane = .transcript
+    @AppStorage("neo.call.transcriptStyle") private var transcriptStyle = NeoCallTranscript.Style.chat.rawValue
+    @State private var isTyping = false
+    @State private var typed = ""
+    @State private var dismissedCard: String?
+    @FocusState private var typingFocused: Bool
+
+    private var isCaptions: Bool { transcriptStyle == NeoCallTranscript.Style.captions.rawValue }
+
+    private var orbState: CallOrbState {
+        switch session.phase {
+        case .connecting: .connecting
+        case .speaking: .speaking
+        case .working: .processing
+        case .listening, .question, .approval, .needsTyping: session.isMuted ? .muted : .listening
+        case .onHold, .offline, .noMicrophone, .failed: .paused
+        }
+    }
+
+    private var showsErrorState: Bool {
+        switch session.phase {
+        case .noMicrophone, .offline, .failed: true
+        default: false
+        }
+    }
+
+    private var transcriptLines: [CallTranscriptLine] {
+        CallTranscriptLine.fromTalk(
+            lines: session.transcriptLines.map { (id: $0.id, isUser: $0.isUser, text: $0.text) },
+            heard: session.heard,
+            botName: session.speakerName
+        )
+    }
+
+    private var displayItems: [CallDisplayItem] {
+        CallDisplayItem.talkCard(session.card, speaker: session.speakerName, dismissed: dismissedCard)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            NeoCallAvatar(botKey: session.chat?.botName, state: orbState)
+                .padding(.vertical, 4)
+                .contentShape(Circle())
+                .onTapGesture {
+                    if session.phase == .speaking { session.interrupt() }
+                }
+            if showsErrorState {
+                ScrollView {
+                    errorContent
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                }
+            } else {
+                running
+            }
+            controls
+        }
+        .background(NeoCallTheme.background)
+        .interactiveDismissDisabled(showsErrorState)
+        .accessibilityAction(.escape) { TalkCenter.shared.isExpanded = false }
+        .sensoryFeedback(.start, trigger: session.startedAt)
+    }
+
+    // MARK: pieces
+
+    private var topBar: some View {
+        HStack {
+            Button {
+                TalkCenter.shared.isExpanded = false
+            } label: {
+                Image(systemName: "chevron.down")
+                    .frame(width: NeoCallTheme.tapTarget, height: NeoCallTheme.tapTarget)
+            }
+            .accessibilityLabel("Hide the call")
+            .accessibilityHint("The call keeps going")
+            Spacer()
+            Text(session.engineName)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: NeoCallTheme.tapTarget)
+                .accessibilityLabel("Engine \(session.engineName)")
+        }
+        .padding(.horizontal, 8)
+        .foregroundStyle(NeoCallTheme.primaryText)
+    }
+
+    @ViewBuilder
+    private var errorContent: some View {
+        switch session.phase {
+        case .noMicrophone:
+            VStack(spacing: 12) {
+                Text(CallPresentation.microphoneExplanation)
+                    .font(.subheadline)
+                    .foregroundStyle(NeoCallTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                Button("Open Settings", action: TalkActions.openSettings)
+                    .buttonStyle(.borderedProminent)
+                    .frame(minHeight: NeoCallTheme.tapTarget)
+                Button("Type Instead") { TalkActions.type(session) }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: NeoCallTheme.tapTarget)
+            }
+            .frame(maxWidth: .infinity)
+        case .offline:
+            failureContent(message: session.status)
+        case .failed(let message):
+            failureContent(message: message.isEmpty ? session.status : message)
+        default:
+            EmptyView()
+        }
+    }
+
+    private func failureContent(message: String) -> some View {
+        VStack(spacing: 12) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(NeoCallTheme.primaryText)
+                .multilineTextAlignment(.center)
+            Button("Try Again", action: session.retry)
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: NeoCallTheme.tapTarget)
+            Button("End", action: TalkCenter.shared.end)
+                .buttonStyle(.bordered)
+                .frame(minHeight: NeoCallTheme.tapTarget)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var running: some View {
+        VStack(spacing: 10) {
+            if session.phase == .onHold {
+                Text("Call on hold.")
+                    .font(.subheadline)
+                    .foregroundStyle(NeoCallTheme.primaryText)
+                    .oldCard()
+            }
+            waitingCard
+            if let notice = session.notice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(NeoCallTheme.secondaryText)
+            }
+            if let note = session.setupNote {
+                VoiceSetupNote(status: note, beforeOpening: { TalkCenter.shared.isExpanded = false })
+            }
+            if session.isLoudRoom {
+                VoiceIsolationButton()
+            }
+            paneContent
+            paneDots
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .onChange(of: displayItems.count) { old, new in
+            withAnimation(.smooth(duration: 0.35)) {
+                pane = CallContentPane.following(current: pane, oldCount: old, newCount: new)
+            }
+        }
+    }
+
+    private var paneContent: some View {
+        TabView(selection: $pane) {
+            Group {
+                if isCaptions {
+                    TalkTexts(session: session, large: true, centered: true)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onAppear { session.showsCaptions = true }
+                } else {
+                    NeoCallTranscript(lines: transcriptLines, style: .chat)
+                        .mask {
+                            VStack(spacing: 0) {
+                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                                Color.black
+                            }
+                        }
+                }
+            }
+            .tag(CallContentPane.transcript)
+            NeoCallDisplayArea(items: displayItems, onClear: { dismissedCard = session.card })
+                .tag(CallContentPane.screen)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var paneDots: some View {
+        HStack(spacing: 8) {
+            ForEach(CallContentPane.allCases) { option in
+                Circle()
+                    .fill(pane == option ? NeoCallTheme.primaryText : NeoCallTheme.secondaryText.opacity(0.4))
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .frame(height: 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(pane == .transcript ? 1 : 2) of 2, \(pane.rawValue)")
+        .accessibilityAdjustableAction { direction in
+            withAnimation(.smooth(duration: 0.35)) { pane = direction == .increment ? .screen : .transcript }
+        }
+    }
+
+    @ViewBuilder
+    private var waitingCard: some View {
+        if let approval = session.pendingApproval {
+            ApprovalCard(
+                approval: approval,
+                asker: session.speakerName,
+                waiting: session.chat?.waitingApprovals ?? [],
+                onChoice: { session.respond($0, to: approval) },
+                onChoiceForAll: session.chat.map { chat in chat.respondToAll }
+            )
+            .id(approval.id)
+        } else if let request = session.pendingRequest, let chat = session.chat {
+            RequestCard(request: request, conversation: chat)
+                .id(request.id)
+        } else if let chat = session.chat, !chat.waitingItems.isEmpty {
+            NeedsYouDock(conversation: chat) { TalkCenter.shared.isExpanded = false }
+        }
+    }
+
+    // MARK: controls
+
+    @ViewBuilder
+    private var controls: some View {
+        if !showsErrorState {
+            VStack(spacing: 10) {
+                if isTyping { typeField }
+                HStack(spacing: 6) {
+                    CallButton(
+                        symbol: session.isMuted ? "mic.slash.fill" : "mic.fill",
+                        label: session.isMuted ? "Muted" : "Mute",
+                        isOn: session.isMuted
+                    ) { session.toggleMute() }
+                    .accessibilityLabel(session.isMuted ? "Unmute" : "Mute")
+                    routeButton
+                    CallButton(symbol: "keyboard", label: "Type", isOn: isTyping) {
+                        isTyping.toggle()
+                        typingFocused = isTyping
+                    }
+                    .accessibilityHint("Type a turn of the call. The bot answers it aloud")
+                    CallButton(
+                        symbol: isCaptions ? "captions.bubble.fill" : "bubble.left.and.text.bubble.right",
+                        label: "View"
+                    ) {
+                        transcriptStyle = (isCaptions ? NeoCallTranscript.Style.chat : .captions).rawValue
+                        pane = .transcript
+                    }
+                    .accessibilityValue(isCaptions ? Text("Captions") : Text("Chat"))
+                    .accessibilityHint("Shows the call as the chat or as large captions")
+                    CallButton(symbol: "phone.down.fill", label: "End", tint: Theme.danger) {
+                        TalkCenter.shared.end()
+                    }
+                    .accessibilityLabel("End call")
+                }
+                .padding(.top, 12)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+                .glassEffect(.regular, in: .rect(cornerRadius: 36))
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var typeField: some View {
+        HStack(spacing: 8) {
+            TextField("Type into the call", text: $typed, axis: .vertical)
+                .lineLimit(1...4)
+                .focused($typingFocused)
+                .submitLabel(.send)
+                .onSubmit(sendTyped)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.composer))
+            Button(action: sendTyped) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.inkForeground)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.ink, in: Circle())
+            }
+            .disabled(typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("Send to the call")
+        }
+    }
+
+    private func sendTyped() {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let chat = session.chat else { return }
+        chat.draft = text
+        chat.send()
+        typed = ""
+    }
+
+    private var routeButton: some View {
+        let filled = session.route.output != .receiver
+        return VStack(spacing: 6) {
+            ZStack {
+                Circle().fill(filled ? Theme.ink : Theme.controlFill)
+                NeoRoutePicker(active: filled)
+            }
+            .frame(width: 56, height: 56)
+            Text("Audio")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+        }
+        .frame(width: 64)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Audio route")
+        .accessibilityHint("Chooses the iPhone, the speaker, AirPlay, Bluetooth or headphones")
+    }
+}
 #endif

@@ -2,6 +2,13 @@ import Foundation
 
 // Hermes Neo: the pure halves of the call screen (App/Calls/NeoCallScreen.swift). The views draw these and hold no logic.
 
+/// Settings flag that swaps the app's default Talk screen for Neo's call sheet (`NeoTalkCallScreen`).
+public enum NeoCallSheetPreference {
+    public static let key = "neo.call.useNeoCallSheet"
+    public static let title = "Use Neo Call Sheet"
+    public static let subtitle = "Use Neo’s call screen as the default call view."
+}
+
 /// One line of the call's transcript as the screen draws it: who said it, and whether it is still being said.
 public struct CallTranscriptLine: Sendable, Equatable, Identifiable {
     public var id: String
@@ -32,6 +39,36 @@ public struct CallTranscriptLine: Sendable, Equatable, Identifiable {
             result.append(CallTranscriptLine(id: "partial", isPerson: true, speaker: personName, text: partial, isLive: true))
         }
         return result
+    }
+
+    /// Talk's transcript lines plus any in-flight `heard` speech, shaped like a box call's transcript.
+    public static func fromTalk(
+        lines: [(id: String, isUser: Bool, text: String)],
+        heard: String,
+        botName: String
+    ) -> [CallTranscriptLine] {
+        let bot = botName.isEmpty ? "Bot" : botName
+        var result = lines.filter { !$0.text.isEmpty }.map {
+            CallTranscriptLine(
+                id: $0.id,
+                isPerson: $0.isUser,
+                speaker: $0.isUser ? personName : bot,
+                text: $0.text
+            )
+        }
+        if !heard.isEmpty {
+            result.append(CallTranscriptLine(id: "partial", isPerson: true, speaker: personName, text: heard, isLive: true))
+        }
+        return result
+    }
+}
+
+public extension CallDisplayItem {
+    /// Wraps a Talk markdown card as a single display item for the call screen's Screen page.
+    static func talkCard(_ markdown: String?, speaker: String, dismissed: String?) -> [CallDisplayItem] {
+        guard let markdown, !markdown.isEmpty, markdown != dismissed else { return [] }
+        let name = speaker.isEmpty ? "Bot" : speaker
+        return [CallDisplayItem(id: "talk-card", kind: .markdown, title: "\(name) showed you a card", body: markdown)]
     }
 }
 
