@@ -38,6 +38,9 @@ class Ledger:
 
     def configure(self, _query, body):
         with self.b["LOCK"]:
+            if body.get("clear_settled") is True:
+                self.rows = {key: row for key, row in self.rows.items() if row["state"] == "open"}
+                self.settled_at = {key: value for key, value in self.settled_at.items() if key in self.rows}
             if "federation" in body:
                 self.federation = bool(body["federation"])
             if "profile_id" in body:

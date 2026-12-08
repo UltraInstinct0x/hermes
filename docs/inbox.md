@@ -395,6 +395,8 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
   sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
   A source that can't be checked is shown separately. Without the box, available chat snapshots
   show open requests without history.
+  With no requests or matching chats, the empty message is a self-sizing list row above
+  **Earlier**, not an overlay; its full text and history scroll together at every text size.
 - **Show** picks which chats the list holds, by the session's `source`
   ([sessions-and-models.md](sessions-and-models.md) §1; `SessionOrigin`, `InboxShow`):
   - **This App**, the default: chats started here, in Hermes Desktop or another API client (no
