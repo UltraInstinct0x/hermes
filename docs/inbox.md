@@ -396,7 +396,8 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
 - **Needs You** shows open requests across connected profiles and gateways, including chats not
   open on this device. It refreshes on connect, when the app returns or the network comes back,
   on request frames, native approval/question events and session changes, and every 30 seconds
-  while visible. Live and unsupported ledger sources are scanned through session snapshots, including
+  while visible. Settled notification links still open the owning chat without showing answer controls.
+  Live and unsupported ledger sources are scanned through session snapshots, including
   native `prompts`, without opening a chat. Successfully checked sessions replace stale box
   requests; an unreachable session never counts as an empty one. Chat answers immediately
   remove the same request from the feed, and stale box copies cannot bring it back.

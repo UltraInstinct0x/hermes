@@ -700,10 +700,11 @@ final class NeedsYouFeed {
                                     approval: approval, clarification: clarification, nativeApproval: nativeApproval))
             }
             guard !Task.isCancelled else { return }
-            guard snapshot?.open.contains(where: { $0.id == row.id }) == true else { return }
+            // Settled notification links still need the owner identity to open their chat.
+            guard let snapshot, (snapshot.open + snapshot.recent).contains(where: { $0.id == row.id }) else { return }
             guard let names else { settle(row); return }
             requestNames[row.id] = names
-            if snapshot?.open.contains(where: { $0.id == row.id }) == true {
+            if snapshot.open.contains(where: { $0.id == row.id }) {
                 nativeClarifications[row.id] = names.clarification
             }
             failedLookups.remove(row.id)

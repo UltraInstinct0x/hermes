@@ -26,6 +26,37 @@ final class RequestCardUITests: XCTestCase {
     }
 
     @MainActor
+    func testSettledRequestLinkStillOpensOwningChatAfterRelaunch() async throws {
+        _ = try await seedNeedsYouRequests([("writer", "Release draft", "approve")])
+        let app = try await showNeedsYou()
+        let card = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
+        XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+        card.buttons["needsYou.expand"].tap()
+        let deny = card.buttons["needsYou.deny"]
+        XCTAssertTrue(deny.waitForExistence(timeout: 25))
+        deny.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 20))
+        let ledger = try await federatedLedger()
+        let settled = try XCTUnwrap(ledger["recent"]?.first { ($0["profile_id"] as? String ?? $0["profile"] as? String) == "writer" })
+        XCTAssertEqual(settled["state"] as? String, "settled")
+        var link = URLComponents()
+        link.scheme = "hermesneo"
+        link.host = "request-lookup"
+        link.queryItems = [
+            URLQueryItem(name: "key", value: try XCTUnwrap(settled["gateway_id"] as? String) + "::writer"),
+            URLQueryItem(name: "request", value: try XCTUnwrap(settled["request_id"] as? String)),
+        ]
+        app.terminate()
+        let relaunched = try await launch(["-HERMES_OPEN", "settings"])
+        XCTAssertTrue(relaunched.navigationBars["Settings"].waitForExistence(timeout: 10))
+        relaunched.open(try XCTUnwrap(link.url))
+        XCTAssertTrue(relaunched.navigationBars["Release draft"].waitForExistence(timeout: 30), "A settled notification opens its chat, not Needs You")
+        XCTAssertFalse(relaunched.buttons["needsYou.allow"].exists)
+        XCTAssertFalse(relaunched.descendants(matching: .any)["requestCard"].exists)
+        relaunched.terminate()
+    }
+
+    @MainActor
     func testNeedsYouEmptyStateKeepsHistoryBelowAtAccessibilitySizes() async throws {
         let stopped = try await mock("stop-turns", [:])
         XCTAssertEqual(stopped, 200)
