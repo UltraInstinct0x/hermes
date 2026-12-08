@@ -402,9 +402,24 @@ def test_sudo_and_clarify(hermes):
                                        if opened(key, p)["kind"] == "question"), None))
         content = opened(key, alert)
         assert content["choices"] == ["main", "release/1.3", "hotfix"]  # at most three as actions
+        assert content["choice_values"] == content["choices"]
         assert content["questions"][0]["choices"][-1] == "other"          # the content extension shows all
         assert alert["payload"]["aps"]["category"] == "QUESTION"
         human.outcome = "submitted"
+
+
+def test_choice_values_are_separate_from_preview_labels(hermes):
+    notices = sys.modules[_core_module().__name__.rsplit(".", 1)[0] + ".notices"]
+    long_choice = "Keep " + "é" * 44
+
+    def question(choices):
+        return notices.question(request_id="question", session_id="chat", chat="Test", gateway_name="Test Mac",
+                                questions=[{"question": "Which one?", "choices": choices}], prompt="", expires_at=None)
+
+    notice = question([long_choice, "Cancel"])
+    assert notice.extra["choices"][0].endswith("…")
+    assert notice.extra["choice_values"] == [long_choice, "Cancel"]
+    assert "choice_values" not in question([SECRET]).extra
 
 
 def test_alert_carries_authoritative_ledger_locator_and_deadline(hermes):

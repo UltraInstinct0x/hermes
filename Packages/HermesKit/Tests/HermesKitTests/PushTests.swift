@@ -151,6 +151,24 @@ import Testing
         #expect(task.interruptionLevel == .passive && !task.plays)
     }
 
+    @Test func remoteQuestionChoiceSendsTheFullValueInsteadOfTheLabel() throws {
+        let value = String(repeating: "a", count: 85) + " original"
+        let label = String(repeating: "a", count: 57) + "…"
+        let data = Data("""
+            {"kind":"question","id":"q","choices":["\(label)","Cancel"],"choice_values":["\(value)","Cancel"]}
+            """.utf8)
+        var notice = try JSONDecoder().decode(PushNotice.self, from: data)
+        #expect(notice.remoteActionChoices == [label, "Cancel"])
+        #expect(notice.remoteChoiceValue(at: 0) == value)
+        #expect(notice.remoteChoiceValue(at: 1) == "Cancel")
+        #expect(notice.remoteChoiceValue(at: 2) == nil)
+        #expect(try JSONDecoder().decode(PushNotice.self, from: JSONEncoder().encode(notice)) == notice)
+        notice.choiceValues = [value]
+        #expect(notice.remoteActionChoices.isEmpty)
+        notice.choiceValues = nil
+        #expect(notice.remoteChoiceValue(at: 0) == nil)
+    }
+
     @Test func thePrimaryBotsNoticeIsKnownByItsChat() {
         let chats = ["20261017_bot_root": "default", "20261017_bot_tip": "default", "20261016_ada": "ada"]
         let names = ["default": "C.O.R.E.", "ada": "Ada"]

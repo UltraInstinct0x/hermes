@@ -128,6 +128,7 @@ public struct PushNotice: Codable, Sendable, Hashable, Identifiable {
 
     // Questions
     public var questions: [Question]
+    public var choiceValues: [String]?
 
     // Replies, tasks, Bot messages
     public var turnID: String?
@@ -175,6 +176,7 @@ public struct PushNotice: Codable, Sendable, Hashable, Identifiable {
         case commandIsExact = "command_is_exact"
         case detail = "description"
         case choices
+        case choiceValues = "choice_values"
         case smartDenied = "smart_denied"
         case surface
         case answer, questions
@@ -268,6 +270,7 @@ public struct PushNotice: Codable, Sendable, Hashable, Identifiable {
         commandIsExact = try c.decodeIfPresent(Bool.self, forKey: .commandIsExact)
         detail = VisibleText.of(try c.decodeIfPresent(String.self, forKey: .detail))
         choices = try c.decodeIfPresent([String].self, forKey: .choices) ?? []
+        choiceValues = try c.decodeIfPresent([String].self, forKey: .choiceValues)
         smartDenied = try c.decodeIfPresent(Bool.self, forKey: .smartDenied) ?? false
         surface = try? c.decodeIfPresent(String.self, forKey: .surface)
         answer = try c.decodeIfPresent(Answer.self, forKey: .answer)
@@ -318,6 +321,7 @@ public struct PushNotice: Codable, Sendable, Hashable, Identifiable {
         try c.encodeIfPresent(commandIsExact, forKey: .commandIsExact)
         try c.encodeIfPresent(detail, forKey: .detail)
         if !choices.isEmpty { try c.encode(choices, forKey: .choices) }
+        try c.encodeIfPresent(choiceValues, forKey: .choiceValues)
         if smartDenied { try c.encode(true, forKey: .smartDenied) }
         try c.encodeIfPresent(surface, forKey: .surface)
         try c.encodeIfPresent(answer, forKey: .answer)
@@ -390,6 +394,19 @@ public struct PushNotice: Codable, Sendable, Hashable, Identifiable {
         if !choices.isEmpty { return Array(choices.prefix(3)) }
         guard questions.count == 1, let first = questions.first, !first.multiSelect else { return [] }
         return Array(first.choices.prefix(3))
+    }
+
+    /// Remote notices without full values cannot safely answer with their preview labels.
+    public var remoteActionChoices: [String] {
+        guard let choiceValues, !choiceValues.contains(where: \.isEmpty),
+              !actionChoices.contains(where: \.isEmpty),
+              choiceValues.count == actionChoices.count else { return [] }
+        return actionChoices
+    }
+
+    public func remoteChoiceValue(at index: Int) -> String? {
+        guard remoteActionChoices.indices.contains(index) else { return nil }
+        return choiceValues?[index]
     }
 }
 

@@ -97,9 +97,9 @@ enum PushResponder {
                 }
             }
         default:
-            if let index = NotificationCatalog.Action.choiceIndex(action), notice.actionChoices.indices.contains(index) {
+            if let index = NotificationCatalog.Action.choiceIndex(action), let value = notice.remoteChoiceValue(at: index) {
                 await answer(notice, center: center, identifier: response.identifier) {
-                    try await answerQuestion(notice, with: notice.actionChoices[index], center: center)
+                    try await answerQuestion(notice, with: value, center: center)
                 }
             } else {
                 // A tap, More Options…, or Open: the chat with its card docked.

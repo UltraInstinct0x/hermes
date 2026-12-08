@@ -285,7 +285,9 @@ def question(*, request_id: str, session_id: str, chat: str, gateway_name: str, 
              prompt: str, expires_at: float | None, bot: str = "") -> Notice:
     first = questions[0] if questions else {}
     text = clip(redact(first.get("question") or prompt), MAX_BODY)
-    choices = [clip(redact(c), 60) for c in (first.get("choices") or [])][:MAX_CHOICES]
+    values = (first.get("choices") or [])[:MAX_CHOICES] if len(questions) == 1 and not first.get("multi_select") else []
+    redacted = [redact(c) for c in values]
+    choices = [clip(c, 60) for c in redacted]
     cleaned = [{"question": clip(redact(q.get("question", "")), MAX_BODY),
                 "choices": [clip(redact(c), 60) for c in (q.get("choices") or [])][:8],
                 "multi_select": bool(q.get("multi_select"))} for q in questions[:4]]
@@ -293,7 +295,7 @@ def question(*, request_id: str, session_id: str, chat: str, gateway_name: str, 
         kind="question", id=request_id, request_id=request_id, session_id=session_id, thread=session_id,
         summary=chat, title=f"{bot} has a question" if bot else "Hermes has a question", subtitle=chat,
         body=text or "Open Hermes to answer.", hidden=f"Has a question on {gateway_name}", expires_at=expires_at,
-        extra={"choices": choices if len(questions) <= 1 and not first.get("multi_select") else [],
+        extra={"choices": choices, **({"choice_values": values} if values and all(choices) and redacted == values else {}),
                "questions": cleaned, **({"bot": bot} if bot else {})})
 
 
@@ -460,6 +462,8 @@ def _fit(aps: dict, content: dict) -> None:
         if not read["chats"] and not read["rooms"]:
             content.pop("read")
             break
+    if "choice_values" in content and payload_size(aps, content) > MAX_PAYLOAD:
+        content.pop("choice_values")
     while payload_size(aps, content) > MAX_PAYLOAD:
         texts = _texts(content)
         if not texts:
