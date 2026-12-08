@@ -404,8 +404,9 @@ struct NeoTalkCallScreen: View {
 
     private var transcriptLines: [CallTranscriptLine] {
         let realtime = (session as? TalkSession)?.realtime
-        let liveHeard = realtime.flatMap { $0.heard.isEmpty ? nil : $0.heard } ?? session.heard
-        let liveSaying = realtime?.saying ?? ""
+        let realtimeHeard = (session.phase == .listening || session.phase == .connecting) ? (realtime?.heard ?? "") : ""
+        let liveHeard = realtimeHeard.isEmpty ? session.heard : realtimeHeard
+        let liveSaying = session.phase == .speaking ? (realtime?.saying ?? "") : ""
         return CallTranscriptLine.fromTalk(
             lines: session.transcriptLines.map { (id: $0.id, isUser: $0.isUser, text: $0.text) },
             heard: liveHeard,
