@@ -37,7 +37,7 @@ final class NeoPhone {
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var handled: PhoneHandledChanges
-    @ObservationIgnored private var observer: NSObjectProtocol?
+    @ObservationIgnored private var observer: (any NSObjectProtocol)?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private let transport = NeoPhoneTransport()
     @ObservationIgnored private let log = Logger(subsystem: "dev.supersaiyan.hermesneo", category: "Phone")
@@ -334,7 +334,7 @@ final class NeoPhone {
             await report(change, .applied, note: nil, result: result.output, itemID: result.itemID, via: link)
             if announce { await NeoPhoneNotifications.announce(change) }
         } catch {
-            let note = (error as? LocalizedError)?.errorDescription ?? "Neo couldn't make that change."
+            let note = (error as? any LocalizedError)?.errorDescription ?? "Neo couldn't make that change."
             await report(change, .failed, note: note, via: link)
             await NeoPhoneNotifications.announceFailure(change, note: note)
         }

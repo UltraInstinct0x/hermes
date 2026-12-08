@@ -30,7 +30,7 @@ final class NeoShortcutRunner {
     nonisolated static let resultHost = "shortcut-result"
     nonisolated static let scheme = "hermesneo"
 
-    private var waiting: [String: CheckedContinuation<String?, Error>] = [:]
+    private var waiting: [String: CheckedContinuation<String?, any Error>] = [:]
 
     var canRun: Bool { UIApplication.shared.applicationState == .active }
 
@@ -70,7 +70,7 @@ final class NeoShortcutRunner {
         return true
     }
 
-    private func finish(token: String, with result: Result<String?, Error>) {
+    private func finish(token: String, with result: Result<String?, any Error>) {
         waiting.removeValue(forKey: token)?.resume(with: result)
     }
 

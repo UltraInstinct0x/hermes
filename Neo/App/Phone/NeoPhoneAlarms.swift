@@ -86,6 +86,19 @@ final class NeoUnsupportedAlarms: NeoPhoneAlarmSource {
 /// AlarmKit needs a metadata type; Neo's alarms carry none.
 nonisolated struct NeoAlarmMetadata: AlarmMetadata {}
 
+/// AlarmKit's manager and configuration aren't Sendable, and its async calls run off the main actor. They are made
+/// from here, off the main actor too, with only Sendable values passed in, so nothing main-actor-isolated is sent.
+nonisolated enum NeoAlarmKitCalls {
+    @concurrent static func requestAuthorization() async throws -> AlarmManager.AuthorizationState {
+        try await AlarmManager.shared.requestAuthorization()
+    }
+
+    @concurrent static func schedule(id: UUID, schedule: Alarm.Schedule, attributes: AlarmAttributes<NeoAlarmMetadata>) async throws {
+        let configuration = AlarmManager.AlarmConfiguration<NeoAlarmMetadata>(schedule: schedule, attributes: attributes)
+        _ = try await AlarmManager.shared.schedule(id: id, configuration: configuration)
+    }
+}
+
 final class NeoAlarmKitSource: NeoPhoneAlarmSource {
     /// Read when used, not when made.
     private var manager: AlarmManager { AlarmManager.shared }
@@ -103,7 +116,7 @@ final class NeoAlarmKitSource: NeoPhoneAlarmSource {
         switch manager.authorizationState {
         case .authorized: return true
         case .denied: return false
-        default: return (try? await manager.requestAuthorization()) == .authorized
+        default: return (try? await NeoAlarmKitCalls.requestAuthorization()) == .authorized
         }
     }
 
@@ -189,9 +202,8 @@ final class NeoAlarmKitSource: NeoPhoneAlarmSource {
         let alert = AlarmPresentation.Alert(title: title, stopButton: stop)
         let attributes = AlarmAttributes<NeoAlarmMetadata>(presentation: AlarmPresentation(alert: alert),
                                                            metadata: NeoAlarmMetadata(), tintColor: .orange)
-        let configuration = AlarmManager.AlarmConfiguration<NeoAlarmMetadata>(schedule: schedule, attributes: attributes)
         let id = UUID()
-        _ = try await manager.schedule(id: id, configuration: configuration)
+        try await NeoAlarmKitCalls.schedule(id: id, schedule: schedule, attributes: attributes)
         let key = id.uuidString.lowercased()
         var records = NeoPhoneAlarmRecord.load(from: defaults)
         records[key] = record

@@ -54,7 +54,7 @@ final class NeoPhoneCalendar {
 
     // MARK: ids
 
-    static func hashed(_ prefix: String, _ parts: String...) -> String {
+    nonisolated static func hashed(_ prefix: String, _ parts: String...) -> String {
         let digest = SHA256.hash(data: Data(parts.joined(separator: "\u{1f}").utf8))
         let base64 = Data(digest).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -67,8 +67,8 @@ final class NeoPhoneCalendar {
         return hashed("e_", event.eventIdentifier ?? event.calendarItemIdentifier, String(Int(occurrence.timeIntervalSince1970)))
     }
 
-    static func reminderID(_ reminder: EKReminder) -> String { hashed("r_", reminder.calendarItemIdentifier) }
-    static func calendarID(_ calendar: EKCalendar) -> String { hashed("c_", calendar.calendarIdentifier) }
+    nonisolated static func reminderID(_ reminder: EKReminder) -> String { hashed("r_", reminder.calendarItemIdentifier) }
+    nonisolated static func calendarID(_ calendar: EKCalendar) -> String { hashed("c_", calendar.calendarIdentifier) }
 
     // MARK: reading
 
@@ -123,10 +123,10 @@ final class NeoPhoneCalendar {
         let open = await fetch(store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil))
         let done = await fetch(store.predicateForCompletedReminders(withCompletionDateStarting: now.addingTimeInterval(-7 * 86_400),
                                                                     ending: nil, calendars: nil))
-        return Array((open + done).lazy.compactMap(Self.snapshot).prefix(Self.reminderLimit))
+        return Array((open + done).prefix(Self.reminderLimit))
     }
 
-    static func snapshot(_ reminder: EKReminder) -> PhoneSnapshot.Reminder? {
+    nonisolated static func snapshot(_ reminder: EKReminder) -> PhoneSnapshot.Reminder? {
         guard let list = reminder.calendar else { return nil }
         var due: String?
         if let parts = reminder.dueDateComponents {
@@ -142,14 +142,22 @@ final class NeoPhoneCalendar {
                      completed: reminder.isCompleted, priority: max(0, min(9, reminder.priority)), due: due)
     }
 
-    private func fetch(_ predicate: NSPredicate) async -> [EKReminder] {
+    /// EventKit answers on its own queue, so the callback is `@Sendable` (not main-actor) and `transform` turns the
+    /// reminders into Sendable values there; the reminders themselves never cross to the main actor.
+    private func fetch<Value: Sendable>(_ predicate: NSPredicate,
+                                        _ transform: @escaping @Sendable ([EKReminder]) -> Value) async -> Value {
         await withCheckedContinuation { continuation in
             // EventKit can call this more than once; only the first counts.
             let once = NeoResumeOnce()
-            store.fetchReminders(matching: predicate) { found in
-                if once.claim() { continuation.resume(returning: found ?? []) }
+            store.fetchReminders(matching: predicate) { @Sendable found in
+                guard once.claim() else { return }
+                continuation.resume(returning: transform(found ?? []))
             }
         }
+    }
+
+    private func fetch(_ predicate: NSPredicate) async -> [PhoneSnapshot.Reminder] {
+        await fetch(predicate) { $0.compactMap(Self.snapshot) }
     }
 
     // MARK: writing
@@ -173,8 +181,12 @@ final class NeoPhoneCalendar {
 
     private func findReminder(_ id: String) async throws -> EKReminder {
         guard remindersAuthorized else { throw NeoPhoneCalendarError.denied }
-        let all = await fetch(store.predicateForReminders(in: nil))
-        guard let reminder = all.first(where: { Self.reminderID($0) == id }) else { throw NeoPhoneCalendarError.notFound }
+        let identifier = await fetch(store.predicateForReminders(in: nil)) { all in
+            all.first { Self.reminderID($0) == id }?.calendarItemIdentifier
+        }
+        guard let identifier, let reminder = store.calendarItem(withIdentifier: identifier) as? EKReminder else {
+            throw NeoPhoneCalendarError.notFound
+        }
         return reminder
     }
 
