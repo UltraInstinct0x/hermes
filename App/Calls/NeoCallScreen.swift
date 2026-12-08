@@ -1,6 +1,7 @@
 #if os(iOS)
 import AVKit
 import HermesBox
+import HermesKit
 import SwiftUI
 
 /// The call: the bot's indicator, transcript or screen, mute, route, End. Hermes Bot's `CallScreen`
@@ -556,6 +557,7 @@ struct NeoTalkCallScreen: View {
             }
             .tag(CallContentPane.transcript)
             NeoCallDisplayArea(items: displayItems, onClear: { dismissedCard = session.card })
+                .environment(\.openURL, OpenURLAction { WebLink.opensFromChat($0) ? .systemAction : .discarded })
                 .tag(CallContentPane.screen)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
