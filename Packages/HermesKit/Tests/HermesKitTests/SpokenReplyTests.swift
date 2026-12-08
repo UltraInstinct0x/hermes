@@ -83,6 +83,19 @@ struct SettledReplyTests {
         #expect(tracker.isDone)
     }
 
+    @Test func aMessageHermesQueuedIsReadFromTheTurnItRunsIn() {
+        // A chat the gateway owns: the message's own turn wrote nothing and went, then Hermes ran
+        // the message in a turn of its own, which streamed nothing and was stored at its end.
+        var tracker = SpokenReplyTracker(earlierTurnIDs: ["t1"])
+        #expect(tracker.update(turnID: "live-A", answer: "", isFinished: false).isEmpty)
+        #expect(tracker.update(turnID: "t1", answer: "An older reply.", isFinished: true, settled: true).isEmpty)
+        #expect(tracker.update(turnID: "live-B", answer: "", isFinished: false).isEmpty)
+        #expect(!tracker.isDone)
+        let said = tracker.update(turnID: "t2", answer: "The NAS is at 61%.", isFinished: true, settled: true)
+        #expect(said.map(\.text) == ["The NAS is at 61%."])
+        #expect(tracker.isDone)
+    }
+
     @Test func aDifferentTurnStillEndsReading() {
         var tracker = SpokenReplyTracker(earlierTurnIDs: [])
         _ = tracker.update(turnID: "live-A", answer: "Checking. Still", isFinished: false)

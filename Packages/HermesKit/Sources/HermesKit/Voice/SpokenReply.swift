@@ -9,6 +9,8 @@ public struct SpokenReplyTracker: Sendable {
     private let earlier: Set<String>
     public private(set) var trackedTurnID: String?
     public private(set) var isDone = false
+    /// The tracked turn has written something: only then does a newer turn end the reading.
+    private var hasAnswer = false
     private var stream: SpokenStream
 
     /// - Parameter earlierTurnIDs: the assistant turns in the chat when the spoken message was sent.
@@ -25,12 +27,18 @@ public struct SpokenReplyTracker: Sendable {
         guard !isDone, !earlier.contains(turnID) else { return [] }
         if let trackedTurnID, trackedTurnID != turnID, settled, trackedTurnID.hasPrefix("live-") {
             self.trackedTurnID = turnID
+        } else if let trackedTurnID, trackedTurnID != turnID, !hasAnswer {
+            // The turn that showed for the message wrote nothing and went: Hermes queued the message
+            // (a chat the gateway owns runs it after its own turn), and this turn is its answer.
+            self.trackedTurnID = turnID
+            stream = SpokenStream(detail: stream.detail, descriptions: stream.descriptions)
         } else if let trackedTurnID, trackedTurnID != turnID {
             // A newer turn (a queued message's) started: the one being read is over.
             isDone = true
             return []
         }
         trackedTurnID = turnID
+        if !answer.isEmpty { hasAnswer = true }
         var ready = stream.update(answer, isFinished: isFinished)
         if isFinished {
             isDone = true

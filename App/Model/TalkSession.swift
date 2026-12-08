@@ -622,7 +622,11 @@ final class TalkSession: Identifiable, TalkDisplay {
         // The live turn, or the stored row it became when it finished.
         guard let turn = snapshot.live ?? (snapshot.isWorking ? nil : snapshot.latest) else { return }
         if let tracked = current.turnID, tracked != turn.id {
-            guard snapshot.live == nil, tracked.hasPrefix("live-"), !knownTurns.contains(turn.id) else { return }
+            // The stored row the live turn became, or, while nothing was said yet, the turn Hermes
+            // ran the queued request in.
+            let settled = snapshot.live == nil && tracked.hasPrefix("live-")
+            guard settled || current.sent == 0, !knownTurns.contains(turn.id) else { return }
+            if !settled { current.turnID = turn.id }
         } else if current.turnID == nil, knownTurns.contains(turn.id) {
             return
         }
@@ -758,6 +762,12 @@ final class TalkSession: Identifiable, TalkDisplay {
             // A turn was sent during the call (spoken, or typed into the call): read its reply.
             expectedReplies += snapshot.sentTurns - lastSentTurns
             lastSentTurns = snapshot.sentTurns
+            // What the chat showed when it went is never its reply, also rows loaded after the call
+            // began: when Hermes queues the message, the newest stored row is an older one.
+            knownTurns.formUnion(conversation.rows.compactMap { item -> String? in
+                if case .assistant(let turn) = item, turn.id != snapshot.live?.id { return turn.id }
+                return nil
+            })
         }
         if realtime != nil {
             followDelegation(snapshot)
