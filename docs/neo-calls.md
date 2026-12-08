@@ -78,3 +78,31 @@ for on a locked phone, then pairs and registers), its status line, the microphon
 1. Settings → Calls → turn on Calls from your bots: "On. Your bots can ring this phone." 2. Test ring, lock the phone: a
 full-screen call with the Hermes ringtone. 3. Answer: the Bot's opener within a few seconds; Mute and End from CallKit
 work. 4. Decline: the box logs `declined`. 5. Let one ring out: a missed call in Recents.
+
+## 7. A Talk call's screen
+
+The app's own Talk calls (Realtime, the Codex lane in `neo-codex-live.md`, Hermes Voice) run on the phone, so the
+box's call hub knows nothing of them, and a Bot's `show_on_screen` and `end_call` (`box/hermes-bot-call-display`,
+`/call/internal/end`) were refused with "no live call". `NeoTalkScreen` (`App/Calls`) fixes that:
+
+- While a Talk call runs to a Bot of the gateway the box serves, it opens the call socket and starts a silent `live`
+  call for `<gatewayId>::<profile>`: no audio and no voice chat on the box, only the record the tools look for. The
+  box paired on a login it checked against its default gateway (the BFF's first), so the Talk backend counts as that
+  gateway only when it signs in with the same login (the pairing's fingerprint) at the same address (kept at
+  pairing). A pairing from before the address was kept proves it by the session token alone; a cookie pairing from
+  then pairs once more (at launch, when Settings opens or Calls from your bots is turned on), so the box checks the
+  login again and the address is kept. That pairing is replaced in place: the saved one keeps answering calls and
+  Requests until the box hands over the new token, and stays when the box can't be reached
+  (`PairingService.requestGatewayPairing`, then `keep`). Anything else gets no hub call. A call started offline gets it when Try
+  Again reconnects.
+- `call.display` and `call.display.clear` go on the screen page of the Neo call screen, before the reply's card;
+  Clear clears both. The first item moves the call onto that screen (on its screen page) whatever the layout: the
+  standard Talk screen and the iPad panel have no screen page. The Bot ending the call (`ended_by_bot`) ends Talk.
+- Talk ending sends `call.end`. A reconnect joins the same call; after the hub's 15 s grace the call has no owner
+  and ends by itself, and Talk goes on without a screen. Refusals (`call_exists` while the Bot rings this phone,
+  `unavailable` for another gateway) leave Talk as it was.
+- While it runs, the hub refuses a ring from that Bot (`call_exists`), so a Bot can't ring a phone already talking
+  to it.
+
+The hub side is pinned by `box/call-hub/tests/talk-screen.test.mjs`. To check on the iPhone: call a Bot, ask it to
+show something on screen; the screen page opens with it. Ask it to hang up; Talk ends.

@@ -231,7 +231,10 @@ struct TalkPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        let usesPanel = WindowLayout.talkArrangement(
+        // Hermes Neo: once the Bot has shown something (`NeoTalkScreen`), the call takes the Neo screen, the one
+        // with a screen page, full screen.
+        let showsBoxScreen = NeoTalkScreen.shared.showsScreen
+        let usesPanel = !showsBoxScreen && WindowLayout.talkArrangement(
             width: size.width, height: size.height,
             isRegularWidth: sizeClass == .regular, isCompactHeight: heightClass == .compact
         ) == .panel
@@ -258,7 +261,7 @@ struct TalkPresentation: ViewModifier {
             )) {
                 Group {
                     if let session = center.session {
-                        if useNeoCallSheet {
+                        if useNeoCallSheet || showsBoxScreen {
                             NeoTalkCallScreen(session: session)
                         } else {
                             TalkScreen(session: session)
