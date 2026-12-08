@@ -242,6 +242,12 @@ final class NeedsYouFeed {
         RequestHistory.entries(local: settlements.map(\.entry), recent: snapshot?.recent ?? [], earlier: earlier)
     }
 
+    var hasUncheckedSources: Bool {
+        !incompleteLegacySources.isEmpty || (snapshot?.sources ?? []).contains {
+            $0.state != .live && $0.state != .unsupported
+        }
+    }
+
     func displayNames(for row: LedgerRow) -> RequestNames? {
         settlements.first { $0.entry.id == row.id }?.names ?? requestNames[row.id]
     }

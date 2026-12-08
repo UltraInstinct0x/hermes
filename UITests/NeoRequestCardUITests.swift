@@ -100,6 +100,18 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
+    func testHubDoesNotSayCaughtUpWhenGatewayIsNotLinkedToBotMode() async throws {
+        let app = try await launch(["-HERMES_BOOTSTRAP_BACKEND", "none"])
+        let hub = app.buttons["needsYou.hub"].firstMatch
+        if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(hub.waitForExistence(timeout: 25))
+        hub.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["needsYou.unlinked"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["All caught up"].exists)
+        XCTAssertTrue(app.staticTexts["Earlier"].exists)
+    }
+
+    @MainActor
     func testSettledRequestLinkStillOpensOwningChatAfterRelaunch() async throws {
         _ = try await seedNeedsYouRequests([("writer", "Release draft", "approve")])
         let app = try await showNeedsYou()

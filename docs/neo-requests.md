@@ -37,7 +37,9 @@ profiles, without repeating the represented Bot row. Groups and unrepresented wa
 keep their existing rows. Responses recheck the exact request and use its owning profile;
 stale requests settle without sending. Earlier entries are receipts, not expandable controls.
 Earlier groups settlements into Today, Yesterday, and Earlier and can load older box entries.
-The hub keeps Earlier visible next to an "All caught up" message when nothing is pending.
+The hub keeps Earlier visible next to an "All caught up" message when all sources were checked
+and nothing is pending. A gateway without Bot Mode offers a setup link instead. If a source
+couldn't be checked, the hub offers to check again.
 The box doesn't report outcomes or answerers. "Answer
 sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
 Per-profile connection diagnostics stay out of this feed; setup details live in Settings.

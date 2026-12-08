@@ -10,29 +10,33 @@ struct NeedsYouHub: View {
 
     private enum Item: Identifiable {
         enum ID: Hashable {
-            case pending, caughtUp, waiting, history
+            case pending, caughtUp, uncheckedSources, waiting, history
             case day(RequestHistory.Day)
             case card(LedgerRow.ID)
             case chat(UUID, String)
             case group(UUID, String)
+            case unlinked(UUID)
         }
 
-        case pending(Int), caughtUp, waiting, history
+        case pending(Int), caughtUp, uncheckedSources, waiting, history
         case day(RequestHistory.Day)
         case card(LedgerRow, date: Date, pending: Bool)
         case chat(BotWorkspace, HermesSession)
         case group(BotWorkspace, GroupRoom)
+        case unlinked(BotWorkspace)
 
         var id: ID {
             switch self {
             case .pending: .pending
             case .caughtUp: .caughtUp
+            case .uncheckedSources: .uncheckedSources
             case .waiting: .waiting
             case .history: .history
             case .day(let day): .day(day)
             case .card(let row, _, _): .card(row.id)
             case .chat(let workspace, let session): .chat(workspace.id, session.stableID)
             case .group(let workspace, let room): .group(workspace.id, room.id)
+            case .unlinked(let workspace): .unlinked(workspace.id)
             }
         }
     }
@@ -90,8 +94,12 @@ struct NeedsYouHub: View {
         let pending = open.map {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }
-        var items: [Item] = [.pending(pending.count + chats.count)] + pending
-        if pending.isEmpty, chats.isEmpty { items.append(.caughtUp) }
+        let unlinked = workspaces.filter { $0.roster == nil }
+        var items: [Item] = [.pending(pending.count + chats.count)]
+        if feed.hasUncheckedSources { items.append(.uncheckedSources) }
+        items += unlinked.map(Item.unlinked)
+        items += pending
+        if pending.isEmpty, chats.isEmpty, unlinked.isEmpty, !feed.hasUncheckedSources { items.append(.caughtUp) }
         if !chats.isEmpty { items += [.waiting] + chats }
         items.append(.history)
         let now = Date.now
@@ -121,6 +129,19 @@ struct NeedsYouHub: View {
                 .padding(12)
                 .surface(radius: Theme.Radius.card)
                 .accessibilityIdentifier("needsYou.caughtUp")
+        case .uncheckedSources:
+            let status = SetupStatus.unknown(id: "needs-you.coverage", title: String(localized: "Request sources"),
+                                             reason: String(localized: "Couldn't check some request sources."))
+            SetupNote(status: status, actionTitle: String(localized: "Check again")) {
+                Task { await app.refreshLedger() }
+            }
+        case .unlinked(let workspace):
+            let status = GatewaySetup.needsBotMode(id: "needs-you.\(workspace.id)", title: String(localized: "Needs You"),
+                                                   workspace.setup.facts)
+            SetupNote(status: status, actionTitle: status.fix?.title) {
+                router?.sheet = .editGateway(workspace.bot)
+            }
+            .accessibilityIdentifier("needsYou.unlinked")
         case .waiting:
             Text("Waiting chats")
                 .font(.subheadline.weight(.semibold))
