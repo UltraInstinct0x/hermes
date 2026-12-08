@@ -690,7 +690,7 @@ struct NeoTalkCallScreen: View {
                 .lineLimit(1)
         }
         .frame(width: 64)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel("Audio route")
         .accessibilityHint("Chooses the iPhone, the speaker, AirPlay, Bluetooth or headphones")
     }
