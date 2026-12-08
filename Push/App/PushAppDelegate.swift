@@ -31,6 +31,8 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping @Sendable (UIBackgroundFetchResult) -> Void
     ) {
+        // Hermes Neo: a Bot's change for this phone woke the app (Neo/App/Phone, docs/neo-phone.md §3).
+        if let phone = userInfo["neoPhone"] as? [String: Any] { return NeoPhone.wake(phone, completion: completionHandler) }
         guard let notice = NotificationDelegate.notice(from: userInfo, isRemote: true) else {
             completionHandler(.noData)
             return

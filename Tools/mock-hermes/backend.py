@@ -4243,6 +4243,11 @@ def main():
         spec.loader.exec_module(kanban)
         kanban.install(globals(), gateway, chats)
         globals()["MOCK_KANBAN"] = kanban
+        # Phone for your Bots (docs/neo-phone.md): the box plugin hermes-bot-phone's routes on Bot Mode.
+        spec = importlib.util.spec_from_file_location("mock_phone", here / "phone.py")
+        phone = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(phone)
+        phone.install(globals())
         spec = importlib.util.spec_from_file_location("mock_inspector", here / "inspector.py")
         inspector = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(inspector)

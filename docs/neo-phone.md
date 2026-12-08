@@ -1,0 +1,133 @@
+# Neo: Phone for your Bots
+
+Neo's iPhone is a connected app for the person's Bots. The person chooses what it shares (calendar,
+reminders, alarms and timers, a list of Shortcuts); Neo sends a copy to the box plugin
+`hermes-bot-phone` (hermes-bot-app `box/hermes-bot-phone/`). A Bot reads that copy with its tools and
+asks for changes there. Neo applies a change with Apple's APIs when the box wakes it, or when it
+comes to the foreground. It replaces screen control (hermes-phone-use) for these jobs.
+
+The model follows Hermes Conduit's phone sharing ([kaishi00/hermes-conduit](https://github.com/kaishi00/hermes-conduit),
+MIT License, Copyright (c) 2026 kaishi00). The EventKit source, the AlarmKit source, the Shortcuts runner and the
+clock-time maths are adapted from its app; each file says so in its header.
+
+iPhone only: the Mac never asks for or reads the calendar.
+
+## 1. Settings
+
+Settings → Calls → Phone for your Bots (`NeoPhoneSettingsView`, `Neo/App/Phone/NeoPhoneSettings.swift`):
+
+- **Share with your Bots**: Calendar, Reminders, Alarms and timers, Shortcuts, each off by default. Turning
+  one on asks iOS first (Full Access for Calendars and Reminders, AlarmKit for alarms); a refusal leaves
+  it off and says where to allow it. Turning one off removes its copy from the box at the next sync;
+  turning everything off tells the box to forget this phone (`POST /forget`).
+- **Add without asking** (off by default): new events, reminders, alarms and timers apply at once and
+  Neo posts a line saying what it did. Updates, completions, deletions, cancelling an alarm and running
+  a shortcut always ask.
+- **Shortcuts Bots can run**: names as in the Shortcuts app, with an optional note for the Bots. Only
+  listed shortcuts run, and each run asks first.
+- **Waiting for you**: the changes waiting for an answer, each with Approve (Run) and Decline.
+- **Recently**: what Neo did or turned down this run.
+
+What is shared: events from 7 days back to 60 days ahead (3,000 at most), open reminders and those
+completed in the last week (2,000 at most), the alarms and timers Neo set (AlarmKit doesn't list
+others), the listed Shortcuts. Ids are one-way hashes of EventKit's (`e_`, `r_`, `c_`).
+
+## 2. Applying a change
+
+`NeoPhone` (`Neo/App/Phone/NeoPhone.swift`) decides with `PhoneGate` (HermesBox, tested in
+`PhoneTests.swift`). The phone is where the person's choices are enforced; the box's `auto` flag is a
+hint:
+
+| The phone has | The change | Neo |
+|---|---|---|
+| the area turned off | any | answers `failed` with the reason, without asking |
+| a shortcut not on its list | `run_shortcut` | answers `failed`, without asking |
+| Add without asking on, and the box says `auto` | an add | applies it, then posts "Done for your Bot" |
+| anything else | any | waits for Approve or Decline |
+| the change already answered, or past its time | any | nothing |
+
+Each change applies at most once: its id is claimed before it runs and kept (the last 300) in
+`neo.phone.handled.v1`. Approve and Decline answer the change the person saw, by id; a change that
+isn't waiting any more does nothing. An outcome the box didn't get is sent again at the next sync.
+
+- Calendar and reminders: `NeoPhoneCalendar` (EventKit). An event's id names one occurrence; an update
+  or delete of a repeating event changes that one, or it and the ones after (`span: future`). A
+  read-only calendar refuses.
+- Alarms and timers: `NeoPhoneAlarmSources` (AlarmKit, iOS 26). A timer is an alarm at now plus its
+  length. Labels are kept on the phone (`neo.phone.alarms.v1`), as AlarmKit doesn't return them.
+- Shortcuts: `NeoShortcutRunner` opens `shortcuts://x-callback-url/run-shortcut` with the input as text;
+  the Shortcuts app answers on `hermesneo://shortcut-result/{done,cancelled,failed}?token=…`, and only
+  a token Neo made finishes a run. iOS runs another app's shortcut only while Neo is on screen, so Run
+  opens Neo.
+
+## 3. The box and the wake
+
+The plugin's routes (`/api/plugins/hermes-bot-phone/`), in `PhoneLink` (HermesBox):
+
+| Call | When |
+|---|---|
+| `POST /sync {device, sharing, datasets}` → `{ok, changes}` | Settings opens, a choice changes, the app comes to the foreground (once a minute at most), pull to refresh |
+| `GET /changes?device=` → `{ok, changes}` | a push woke the app, an answer from a cold start |
+| `POST /outcome {device_id, change_id, outcome, note?, result?, item_id?}` | after each change |
+| `POST /forget {device_id}` | everything turned off |
+| `GET /info` → `{ok, version, wake}` | the setup row |
+
+Paired with the box on the same host, Neo calls them through the BFF with its device token (the BFF
+passes `/api/*` to Bot Mode); otherwise straight to Bot Mode with its sign-in. Both reach the same
+`hermes serve`. The client keeps redirects on the same server (`SameOriginRedirects`).
+
+The device id is random (`ph-` and 24 hex characters), made once; never the device's own.
+
+The wake: the plugin posts `phone.changes` to the BFF's push intake (through `hermes-bot-push`); the BFF
+sends it to the Neo device tokens it holds. An add the box marked `auto` goes as a background push
+(`content-available`), anything else as an alert with the approval category. Either brings
+`{neoPhone: {changeId, kind, deviceId}}` to `PushAppDelegate`, and Neo fetches `/changes`. The device
+token reaches the box while anything is shared, even with Requests off
+(`PushRegistrar.setDeviceTokenWanted`).
+
+## 4. Notifications
+
+| Category | From | Actions |
+|---|---|---|
+| `neo.phone.change` | the box's alert, or Neo for a change a sync found without its push | Approve (needs the phone unlocked), Decline |
+| `neo.phone.run` | the same, for `run_shortcut` | Run (opens Neo), Decline |
+
+A tap opens the answer in Neo (an alert over any screen). Changes made without asking, and changes
+that failed, post a plain line in the `neo.phone` thread.
+
+## 5. Setup
+
+The state shows at the top of the page (`NeoPhone.setup`, a `SetupSection`). It isn't listed in
+Settings → Setup, to keep Neo's changes out of upstream's Setup code.
+
+| State | Told by | The page shows |
+|---|---|---|
+| Not set up | nothing shared | "Nothing on this iPhone is shared with your Bots." |
+| Not set up | the plugin's routes answer 404 without the plugin's own refusal | the steps: install and enable `hermes-bot-phone`, restart the gateway |
+| Partly set up | a shared area lost its iOS permission | where to allow it, Open Settings |
+| Can't check | the sync failed (gateway out of reach, sign-in refused) | the reason, Retry, Copy Details |
+| Partly set up | not paired with the box, or `/info` says `wake` isn't `ready` | "changes wait until you open Neo" |
+| Ready | shared, paired, `wake: ready` | "Changes reach this phone right away." |
+
+## 6. Local mock
+
+`Tools/mock-hermes/phone.py`, installed by `backend.py`, serves the plugin's routes on the Bot Mode mock,
+shaped like the plugin, refusals included (`invalid` 400, `too_many_devices` 409, `not_found` 404, 401
+without a sign-in). Mock-only:
+
+- `POST /api/mock/phone/change {kind, fields, target?, summary, reason?, auto?}` queues a change as a
+  Bot's tool would, for the device seen last;
+- `GET /api/mock/phone/state` lists the devices, what they sent and every change's state;
+- `POST /api/mock/phone/plugin {installed?, wake?}` takes the plugin away (Hermes's 404) or changes
+  `/info`'s wake state.
+
+The mock has no BFF, so nothing wakes the simulator: a sync on the foreground or pull to refresh brings
+the change, and Neo posts its notification. `xcrun simctl push` with
+`{"aps": {"content-available": 1}, "neoPhone": {"changeId": "…"}}` plays a wake.
+
+Tests: `python3 -I -m unittest discover -s Tools/mock-hermes/tests -p test_phone.py`.
+
+## 7. What needs Goku's iPhone
+
+The real wake (APNs from the box), AlarmKit ringing, Approve from a locked phone, the Shortcuts app's
+callback, and EventKit against a real account (iCloud, Exchange, read-only calendars).

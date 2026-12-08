@@ -64,6 +64,7 @@ struct NeoCallsSettingsSection: View {
             Text(CallOwnerCopy.footnote)
         }
         NeoRequestsSettingsSection(box: box)
+        NeoPhoneSettingsRow()
     }
 }
 

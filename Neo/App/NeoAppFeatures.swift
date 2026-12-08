@@ -23,6 +23,7 @@ final class NeoAppFeatures {
     func start(model: AppModel) {
         #if os(iOS)
         watchRelay.start(model: model)
+        NeoPhone.shared.start(model: model)
         #endif
     }
 

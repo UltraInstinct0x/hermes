@@ -1,0 +1,59 @@
+"""Phone for your Bots (docs/neo-phone.md): the mock of the box plugin's routes, over real HTTP."""
+
+from test_sending import MockCase
+
+BASE = "/api/plugins/hermes-bot-phone"
+DEVICE = "ph-0123456789abcdef"
+
+
+def snapshot(**sharing):
+    flags = {key: sharing.get(key, False) for key in ("calendar", "reminders", "alarms", "shortcuts", "auto_add")}
+    return {"device": {"id": DEVICE, "name": "iPhone", "time_zone": "Europe/Istanbul", "app_version": "1"},
+            "sharing": flags,
+            "datasets": {"calendars": [{"id": "c_home", "kind": "event", "title": "Home", "writable": True, "default": True}],
+                         "events": {"from": "2026-12-01T00:00:00+03:00", "to": "2027-02-01T00:00:00+03:00", "items": []},
+                         "shortcuts": [{"name": "Lights Off"}]}}
+
+
+class Phone(MockCase):
+    def setUp(self):
+        self.call("POST", "/api/mock/phone/plugin", {"installed": True, "wake": "ready"})
+
+    def test_sync_keeps_only_what_is_shared_and_hands_over_changes(self):
+        status, body = self.call("POST", f"{BASE}/sync", snapshot(calendar=True, auto_add=True))
+        self.assertEqual((status, body), (200, {"ok": True, "changes": []}))
+        state = self.call("GET", "/api/mock/phone/state")[1]
+        self.assertEqual(set(state["datasets"][DEVICE]), {"calendars", "events"}, "shortcuts aren't shared")
+
+        status, queued = self.call("POST", "/api/mock/phone/change", {
+            "kind": "add_event", "summary": 'Add "Lunch"', "fields": {"title": "Lunch", "start": "2026-12-09T12:30:00+03:00"}})
+        self.assertEqual((status, queued["status"]), (200, "queued"))
+        changes = self.call("GET", f"{BASE}/changes?device={DEVICE}")[1]["changes"]
+        self.assertEqual([c["id"] for c in changes], [queued["change_id"]])
+        self.assertTrue(changes[0]["auto"])
+
+        answer = {"device_id": DEVICE, "change_id": queued["change_id"], "outcome": "applied", "item_id": "e_1"}
+        self.assertEqual(self.call("POST", f"{BASE}/outcome", answer)[1], {"ok": True, "state": "applied"})
+        self.assertTrue(self.call("POST", f"{BASE}/outcome", answer)[1]["duplicate"], "a second answer is a no-op")
+        self.assertEqual(self.call("GET", f"{BASE}/changes?device={DEVICE}")[1]["changes"], [])
+
+    def test_refusals_match_the_plugin(self):
+        status, body = self.call("POST", f"{BASE}/sync", {"device": {"id": "x"}, "sharing": {}})
+        self.assertEqual((status, body["error"]), (400, "invalid"))
+        status, body = self.call("POST", f"{BASE}/outcome",
+                                 {"device_id": DEVICE, "change_id": "ch_doesnotexist", "outcome": "applied"})
+        self.assertEqual((status, body["error"]), (404, "not_found"))
+        self.assertEqual(self.call("GET", f"{BASE}/info", headers={"X-Hermes-Session-Token": "wrong"})[0], 401)
+
+        self.call("POST", "/api/mock/phone/plugin", {"installed": False})
+        self.assertEqual(self.call("GET", f"{BASE}/info"), (404, {"detail": "Not Found"}))
+
+    def test_forget_drops_the_device_and_its_waiting_changes(self):
+        self.call("POST", f"{BASE}/sync", snapshot(reminders=True))
+        queued = self.call("POST", "/api/mock/phone/change", {"kind": "delete_reminder", "summary": "Delete",
+                                                              "target": {"reminder_id": "r_1"}})[1]
+        self.assertEqual(queued["status"], "waiting_for_approval", "a delete always asks")
+        self.assertEqual(self.call("POST", f"{BASE}/forget", {"device_id": DEVICE})[1], {"ok": True, "forgotten": True})
+        state = self.call("GET", "/api/mock/phone/state")[1]
+        self.assertNotIn(DEVICE, state["datasets"])
+        self.assertEqual(next(c for c in state["changes"] if c["id"] == queued["change_id"])["state"], "lost")

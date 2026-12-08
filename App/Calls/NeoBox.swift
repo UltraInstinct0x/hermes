@@ -253,6 +253,18 @@ final class NeoBox {
         return ledgerBackend
     }
 
+    /// "Phone for your Bots" through the box (docs/neo-phone.md §3): the BFF passes `/api/*` to this gateway's Bot Mode,
+    /// with this phone's device token instead of the Bot Mode sign-in. Nil when not paired with the box on that host
+    /// (any host when `backend` is nil: a notification's answer before the app's gateways are loaded).
+    func phoneLink(for backend: BackendClient?, transport: any HTTPTransport) -> PhoneLink? {
+        restoreIfNeeded()
+        guard let bff = links.bff, backend == nil || bff.baseURL.host() == backend?.baseURL.host() else { return nil }
+        let authorizer = pairing.authorizer()
+        let base = bff.baseURL
+        return PhoneLink(baseURL: base, transport: transport,
+                         headers: { await authorizer.authorize(URLRequest(url: base)).allHTTPHeaderFields ?? [:] })
+    }
+
     func deviceTokenReceived(_ token: Data) {
         let hex = ActivityPushTokens.hex(token)
         Task { [push] in await push.deviceTokenReceived(hex) }
