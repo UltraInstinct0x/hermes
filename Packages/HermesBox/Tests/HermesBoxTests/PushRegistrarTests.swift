@@ -14,6 +14,7 @@ private final class FakeBox: PushServing, @unchecked Sendable {
     var registrationFailure: BFFError?
     var failRegister = false
     var failUnregister = false
+    var beforeFailure: (@MainActor @Sendable () async -> Void)?
     var afterUnregister: (@MainActor @Sendable () async -> Void)?
     var test = APNsTestResult(alert: .init(sent: true, status: 200, via: nil), activity: .init(sent: true, status: 200, via: "update"))
 
@@ -21,12 +22,18 @@ private final class FakeBox: PushServing, @unchecked Sendable {
     var unregistrations: [APNsUnregistration] { lock.withLock { _unregistrations } }
 
     func apnsStatus() async throws -> APNsStatus? {
-        if let statusFailure { throw statusFailure }
+        if let statusFailure {
+            await beforeFailure?()
+            throw statusFailure
+        }
         return status
     }
 
     func apnsRegister(_ registration: APNsRegistration) async throws {
-        if let registrationFailure { throw registrationFailure }
+        if let registrationFailure {
+            await beforeFailure?()
+            throw registrationFailure
+        }
         if failRegister { throw BFFError.unreachable(detail: "down") }
         lock.withLock { _registrations.append(registration) }
     }
@@ -241,6 +248,37 @@ struct PushRegistrarTests {
         await rig.registrar.start(preferences: .suggested)
         #expect(!rig.registrar.pairingRefused && rig.registrar.pushTokensEnabled)
         #expect(rig.box.registrations.last?.pushToStartTokens == ["requests": "r1"])
+    }
+
+    @Test(arguments: [true, false])
+    func aLateRefusalDoesNotDisableTheReplacementPairing(duringRegistration: Bool) async {
+        let rig = Rig()
+        let registrar = rig.registrar
+        await registrar.start(preferences: .suggested)
+
+        let replacement = FakeBox()
+        replacement.status = enabledStatus()
+        rig.box.beforeFailure = { [weak registrar] in
+            guard let registrar else { return }
+            await registrar.forget()
+            registrar.attach(replacement)
+            await registrar.start(preferences: .suggested)
+        }
+        let refusal = BFFError.envelope(code: "forbidden", message: "Requires device", status: 403)
+        if duringRegistration {
+            rig.box.registrationFailure = refusal
+            await registrar.deviceTokenReceived("old")
+        } else {
+            rig.box.statusFailure = refusal
+            await registrar.refreshStatus()
+        }
+
+        #expect(!registrar.pairingRefused && registrar.pushTokensEnabled)
+        #expect(rig.state.serverEnabled == true)
+        #expect(registrar.diagnostics.lastError == nil)
+        #expect(replacement.registrations.count == 1)
+        await registrar.deviceTokenReceived("new")
+        #expect(replacement.registrations.last?.deviceToken == "new")
     }
 
     @Test func tokensAreSentWithTheirKindAndTheDeviceTokenOnlyWhenAlertsAreOn() async {

@@ -131,6 +131,7 @@ public final class PushRegistrar {
     @ObservationIgnored public var onGateChange: (@MainActor (Bool) -> Void)?
 
     @ObservationIgnored private var api: (any PushServing)?
+    @ObservationIgnored private var pairingGeneration = 0
     @ObservationIgnored private let platform: any RemoteNotificationPlatform
     @ObservationIgnored private var state: any PushStateStoring
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -177,6 +178,7 @@ public final class PushRegistrar {
 
     /// The BFF client exists (the phone is paired) or is gone (unpaired).
     public func attach(_ api: (any PushServing)?) {
+        pairingGeneration += 1
         self.api = api
         pairingRefused = false
         if api == nil {
@@ -286,8 +288,10 @@ public final class PushRegistrar {
     /// Re-read the box's view of this device (Settings does it when it opens).
     public func refreshStatus() async {
         guard let api else { return }
+        let generation = pairingGeneration
         do {
             let status = try await api.apnsStatus()
+            guard generation == pairingGeneration else { return }
             pairingRefused = false
             if let status, status.enabled {
                 let before = pushTokensEnabled
@@ -305,11 +309,9 @@ public final class PushRegistrar {
                 update { $0.serverLastPush = nil }
                 notifyGate(before)
             }
-        } catch BFFError.envelope(_, _, 401), BFFError.envelope(_, _, 403),
-                BFFError.unexpectedStatus(401), BFFError.unexpectedStatus(403) {
-            markPairingRefused()
         } catch {
-            update { $0.lastError = "Could not reach your box to read the push status." }
+            guard generation == pairingGeneration else { return }
+            handlePairingError(error, message: "Could not reach your box to read the push status.")
         }
         let allowed = await currentNotificationsAllowed()
         update { $0.notificationsAllowed = allowed }
@@ -376,27 +378,31 @@ public final class PushRegistrar {
 
     private func send(_ registration: APNsRegistration) async {
         guard !isForgetting, !pairingRefused, let api else { return }
+        let generation = pairingGeneration
         var registration = registration
         registration.topic = topic
         do {
             try await api.apnsRegister(registration)
-            if !pairingRefused { update { $0.lastError = nil } }
-        } catch BFFError.envelope(_, _, 401), BFFError.envelope(_, _, 403),
-                BFFError.unexpectedStatus(401), BFFError.unexpectedStatus(403) {
-            markPairingRefused()
+            guard generation == pairingGeneration, !pairingRefused else { return }
+            update { $0.lastError = nil }
         } catch {
-            if !pairingRefused {
-                update { $0.lastError = "Could not tell your box about this phone's push tokens. Reopen the app to retry." }
-            }
+            guard generation == pairingGeneration else { return }
+            handlePairingError(error, message: "Could not tell your box about this phone's push tokens. Reopen the app to retry.")
         }
     }
 
-    private func markPairingRefused() {
-        let before = pushTokensEnabled
-        pairingRefused = true
-        setServerEnabled(nil)
-        update { $0.lastError = "Your box did not accept this phone. Check again to reconnect." }
-        notifyGate(before)
+    private func handlePairingError(_ error: any Error, message: String) {
+        switch error {
+        case BFFError.envelope(_, _, 401), BFFError.envelope(_, _, 403),
+             BFFError.unexpectedStatus(401), BFFError.unexpectedStatus(403):
+            let before = pushTokensEnabled
+            pairingRefused = true
+            setServerEnabled(nil)
+            update { $0.lastError = "Your box did not accept this phone. Check again to reconnect." }
+            notifyGate(before)
+        default:
+            if !pairingRefused { update { $0.lastError = message } }
+        }
     }
 
     private func setServerEnabled(_ value: Bool?) {
