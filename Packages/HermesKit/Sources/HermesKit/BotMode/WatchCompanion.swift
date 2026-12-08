@@ -80,10 +80,18 @@ public enum WatchCompanion {
         }
 
         public init?(row: LedgerRow, snapshot: JSONValue, gateway: UUID? = nil, source: String, now: Date = .now) {
-            guard row.state == "open", let sessionID = row.sessionID, !sessionID.isEmpty,
-                  let request = row.openRequest(in: snapshot) else { return nil }
+            guard row.state == "open", let sessionID = row.sessionID, !sessionID.isEmpty else { return nil }
             id = Self.identity(of: row, gateway: gateway)
             self.source = source
+            guard let request = row.openRequest(in: snapshot) else {
+                guard row.kind == "approval" || row.kind == "clarify",
+                      let prompt = LedgerRow.nativePrompt(in: snapshot, sessionID: sessionID, requestID: row.requestID,
+                                                          generation: nil, kind: row.kind) else { return nil }
+                expiresAt = prompt["expires_at"]?.doubleValue ?? row.expiresAt
+                guard !Self.isExpired(at: now, expiresAt: expiresAt) else { return nil }
+                content = .openOnPhone(isApproval: row.kind == "approval")
+                return
+            }
             expiresAt = request.params["expires_at"]?.doubleValue ?? row.expiresAt
             if Self.isExpired(at: now, expiresAt: expiresAt) { return nil }
 

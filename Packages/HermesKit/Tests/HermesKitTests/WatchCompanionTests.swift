@@ -178,6 +178,23 @@ import Testing
     #expect(card.result(for: .clarify(["words": .text("Draft"), "format": .choices(["Other"])])) == nil)
 }
 
+@Test(arguments: ["approval", "clarify"])
+func watchShowsLiveNativePromptsWithoutOfferingFrameAnswers(kind: String) throws {
+    let row = try watchRow(kind: kind, requestID: "native-id")
+    let snapshot = try #require(JSONValue.parse("""
+    {"session_id":"backups","execution_generation":7,"prompts":[
+        {"prompt_id":"native-id","kind":"\(kind)","execution_generation":7,"expires_at":100}
+    ]}
+    """))
+    let card = try #require(WatchCompanion.RequestCard(row: row, snapshot: snapshot, source: "Backups",
+                                                       now: Date(timeIntervalSince1970: 99)))
+    #expect(card.content == .openOnPhone(isApproval: kind == "approval"))
+    #expect(card.result(for: .approval(.once)) == nil)
+    #expect(WatchCompanion.RequestCard(row: row, snapshot: snapshot, source: "Backups", now: Date(timeIntervalSince1970: 100)) == nil)
+    let unrelated = try watchRow(kind: kind, requestID: "other-native-id")
+    #expect(WatchCompanion.RequestCard(row: unrelated, snapshot: snapshot, source: "Backups", now: Date(timeIntervalSince1970: 99)) == nil)
+}
+
 private func watchRow(kind: String, requestID: String, session: String = "backups", ledger: String = "box-ledger-id") throws -> LedgerRow {
     try JSONDecoder().decode(LedgerRow.self, from: Data("""
         {"ledger_id":"\(ledger)","request_id":"\(requestID)","gateway_id":"home","profile":"ops",

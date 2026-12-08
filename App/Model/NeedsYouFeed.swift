@@ -73,6 +73,14 @@ final class NeedsYouFeed {
         case end
     }
 
+    private static func ledgerBackend(for roster: BotRoster) -> BackendClient {
+        #if os(iOS)
+        NeoBox.shared.ledgerBackend(for: roster.backendClient)
+        #else
+        roster.backendClient
+        #endif
+    }
+
     @ObservationIgnored private var routes = LedgerRouteCache<Route>()
     @ObservationIgnored private var failedLookups: Set<LedgerRow.ID> = []
     @ObservationIgnored private var cursors: [UUID: Cursor] = [:]
@@ -97,7 +105,7 @@ final class NeedsYouFeed {
         var snapshots: [LedgerSnapshot] = []
         for workspace in workspaces {
             guard let roster = workspace.roster, !Task.isCancelled else { continue }
-            let backend = roster.backendClient
+            let backend = Self.ledgerBackend(for: roster)
             var coverage: [LedgerSource] = []
             do {
                 if let box = try await backend.federatedLedger() {
@@ -545,7 +553,7 @@ final class NeedsYouFeed {
 
     #if os(iOS)
     func openStoredChat(_ session: String, gateway: String, profile: String, boxHost: String, app: AppModel, window: UUID?) async -> Bool {
-        let backends = app.workspaces.values.compactMap { $0.roster?.backendClient }.filter { $0.baseURL.host() == boxHost }
+        let backends = app.workspaces.values.compactMap(\.roster).map(Self.ledgerBackend).filter { $0.baseURL.host() == boxHost }
         var installs: Set<String> = []
         for backend in backends {
             let install = try? await Self.withRoute(.box(backend, gateway)) { request in
@@ -663,7 +671,7 @@ final class NeedsYouFeed {
                 if case .end? = cursors[key] { continue }
                 let before: String?
                 if case .box(let cursor)? = cursors[key] { before = cursor } else { before = nil }
-                if let page = try? await roster.backendClient.federatedLedgerHistory(before: before) {
+                if let page = try? await Self.ledgerBackend(for: roster).federatedLedgerHistory(before: before) {
                     rows += page.requests.filter { $0.state != "open" }
                     cursors[key] = page.nextBefore.map(Cursor.box) ?? .end
                 }

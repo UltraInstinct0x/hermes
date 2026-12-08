@@ -10,6 +10,7 @@ private final class FakeBox: PushServing, @unchecked Sendable {
     private var _registrations: [APNsRegistration] = []
     private var _unregistrations: [APNsUnregistration] = []
     var status: APNsStatus?
+    var statusFailure: BFFError?
     var failRegister = false
     var failUnregister = false
     var afterUnregister: (@MainActor @Sendable () async -> Void)?
@@ -18,7 +19,10 @@ private final class FakeBox: PushServing, @unchecked Sendable {
     var registrations: [APNsRegistration] { lock.withLock { _registrations } }
     var unregistrations: [APNsUnregistration] { lock.withLock { _unregistrations } }
 
-    func apnsStatus() async throws -> APNsStatus? { status }
+    func apnsStatus() async throws -> APNsStatus? {
+        if let statusFailure { throw statusFailure }
+        return status
+    }
 
     func apnsRegister(_ registration: APNsRegistration) async throws {
         if failRegister { throw BFFError.unreachable(detail: "down") }
@@ -181,6 +185,35 @@ struct PushRegistrarTests {
         rig.platform.allow = false
         await rig.registrar.start(preferences: .suggested)
         #expect(rig.platform.asked == 1 && rig.platform.registered == 0)
+    }
+
+    @Test func recheckingPushAfterTheBoxEnablesItSendsAllKnownTokens() async {
+        let rig = Rig()
+        let enabled = rig.box.status
+        rig.box.status = nil
+        await rig.registrar.start(preferences: .suggested)
+        await rig.registrar.deviceTokenReceived("dd")
+        await rig.registrar.handle(.pushToStart(kind: .requests, token: "r1"))
+        #expect(rig.box.registrations.isEmpty)
+        rig.box.status = enabled
+        await rig.registrar.preferencesChanged(.suggested)
+        #expect(rig.box.registrations.last?.deviceToken == "dd")
+        #expect(rig.box.registrations.last?.pushToStartTokens == ["requests": "r1"])
+    }
+
+    @Test func aRefusedDeviceStopsRegistrationUntilTheAppReplacesThePairing() async {
+        let rig = Rig()
+        await rig.registrar.start(preferences: .suggested)
+        let registrations = rig.box.registrations
+        rig.box.statusFailure = .envelope(code: "forbidden", message: "Requires device", status: 403)
+        await rig.registrar.start(preferences: .suggested)
+        #expect(rig.registrar.pairingRefused && !rig.registrar.pushTokensEnabled)
+        #expect(rig.box.registrations.count == registrations.count)
+        rig.box.statusFailure = nil
+        rig.registrar.attach(rig.box)
+        await rig.registrar.start(preferences: .suggested)
+        #expect(!rig.registrar.pairingRefused && rig.registrar.pushTokensEnabled)
+        #expect(rig.box.registrations.count == registrations.count + 1)
     }
 
     @Test func tokensAreSentWithTheirKindAndTheDeviceTokenOnlyWhenAlertsAreOn() async {

@@ -74,9 +74,10 @@ public struct PairingService: Sendable {
 
     /// An authorizer for the paired box: bearer when a device token exists, otherwise tailnet identity.
     public func authorizer() -> any BFFAuthorizer {
-        let secrets = self.secrets
-        return DeviceBearer { try? secrets.read(SecretAccount.deviceToken) }
+        DeviceBearer { deviceToken() }
     }
+
+    public func deviceToken() -> String? { try? secrets.read(SecretAccount.deviceToken) }
 
     /// A pairing saved by an older build is readable only while the phone is unlocked: make it readable after the first
     /// unlock. Called after a successful read, so the phone is unlocked now. Failing to upgrade is not worth a message.
