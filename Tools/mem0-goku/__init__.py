@@ -38,10 +38,21 @@ from agent.secret_scope import get_secret
 from hermes_constants import get_default_hermes_root, get_hermes_home, profile_name_for_home
 from utils import atomic_json_write, read_json_or_empty
 
-try:  # a package when Hermes loads the plugin, a bare module in some test setups
+try:  # a package when Hermes loads the plugin
     from .retry_queue import DROP, OK, RETRY, RetryQueue
-except ImportError:  # pragma: no cover
-    from retry_queue import DROP, OK, RETRY, RetryQueue
+except ImportError:
+    # hermes-bot-fleet's provisioning check loads this file as a bare module (no package), so the
+    # sibling is loaded by path rather than relying on the plugin folder being on sys.path.
+    import importlib.util as _importlib_util
+    import sys as _sys
+
+    _spec = _importlib_util.spec_from_file_location(
+        f"{__name__}_retry_queue", Path(__file__).resolve().with_name("retry_queue.py"))
+    _retry_module = _importlib_util.module_from_spec(_spec)
+    _sys.modules[_spec.name] = _retry_module
+    _spec.loader.exec_module(_retry_module)
+    DROP, OK, RETRY, RetryQueue = (_retry_module.DROP, _retry_module.OK, _retry_module.RETRY,
+                                   _retry_module.RetryQueue)
 
 logger = logging.getLogger(__name__)
 
@@ -485,8 +496,8 @@ class Mem0GokuMemoryProvider(MemoryProvider):
                 queue.drain(self._deliver, budget=5)
 
         thread = spawn_context_thread(_run, name=name)
+        thread.start()  # started before it is tracked, so shutdown never joins an unstarted thread
         self._track(thread, op)
-        thread.start()
         return thread
 
     def _drain_queue_soon(self) -> None:
@@ -494,8 +505,8 @@ class Mem0GokuMemoryProvider(MemoryProvider):
         if queue is None or self._is_breaker_open() or not queue.has_due():
             return
         thread = spawn_context_thread(lambda: queue.drain(self._deliver, budget=5), name="mem0-retry")
-        self._track(thread, None)
         thread.start()
+        self._track(thread, None)
 
     # -- recall --------------------------------------------------------------------------------
 
