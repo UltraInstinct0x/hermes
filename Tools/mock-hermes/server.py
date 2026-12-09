@@ -561,6 +561,14 @@ def seed():
         "last_status": "error", "last_error": "ssh: connect to host nas.local port 22: Connection refused", "deliver": "local",
         "model": None, "live_execution": None,
     }
+    # A script-only job (`no_agent`): no session per run, only output docs (search.py SCRIPT_JOBS).
+    JOBS["job_watchdog"] = {
+        "id": "job_watchdog", "name": "Disk watchdog", "prompt": "", "script": "disk_watchdog.sh", "no_agent": True,
+        "skills": [], "schedule": {"kind": "interval", "minutes": 30, "display": "every 30m"}, "schedule_display": "every 30m",
+        "repeat": {"times": None, "completed": 96}, "enabled": True, "state": "scheduled",
+        "created_at": iso(NOW - 2 * DAY), "next_run_at": iso(NOW + 15 * 60), "last_run_at": iso(NOW - 15 * 60),
+        "last_status": "ok", "last_error": None, "deliver": "local", "model": None, "live_execution": None,
+    }
 
 
 def iso(seconds):

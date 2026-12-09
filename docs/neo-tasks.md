@@ -133,10 +133,35 @@ outcome, asked line), then cards, each hidden when it has no source:
 - **Learned:** "Made a skill: name" for each `skill_manage` create that landed
   (`AssistantTurn.createdSkills`). Memory saves are left out.
 - **Then:** "Runs again 18:00" from the routine's next run. Hidden for cards and sessions.
-- **Open the run's chat:** the Bot's own Bot Chat selects it in Bots mode; any other chat opens in
-  Chats, read in the profile that keeps it (`openLedgerChat`, as `NeedsYouFeed.openChat`).
+- **Output:** a script-only run's instead of its chat (§4a).
+- **Open the run's chat:** for a run with a chat. The Bot's own Bot Chat selects it in Bots mode;
+  any other chat opens in Chats, read in the profile that keeps it (the run's, else the Bot's;
+  `openLedgerChat`, as `NeedsYouFeed.openChat`). On iPhone the pages over Tasks (this detail,
+  Routines, Past runs, a gateway job's runs) go first, through the screens' own state and without
+  a slide, then the chat opens, never behind them (`NeoNavUnwind`). From the Routines sheet or its
+  Past runs the sheet closes first, then the same. The asked line's Needs You and Open the card do
+  the same.
 
 While the stored chat is read the cards show `SkeletonRows`.
+
+### 4a. Script-only runs
+
+A routine with `no_agent: true` runs its script and no agent, so it leaves no chat; an agent
+routine whose script gate says `wakeAgent=false` leaves none either. Hermes saves each fire's
+output as a document, and its runs route (`GET /api/cron/jobs/{id}/runs`, `hermes_cli/web_routers/
+cron.py` `_cron_output_run_row`) lists it with `source: "cron_output"`, an id `cron_output:<job>:
+<stamp>` (or `…:exec:<n>` for a fire that left no doc), `message_count: 0`, no `profile`, the
+status only in the title (`FAILED · <error>`) and as `preview` the doc collapsed to 180 characters,
+its `# Cron Job: … **Mode:** no_agent (script)` header first. Opening that id as a chat answered
+"Session not found".
+
+The app decides per run, never per routine (`ScriptRunOutput`, `CronRun.isScriptOnly`): such a run
+has no chat, so it has no Open the run's chat, and its detail shows an **Output** card: the preview
+without its header, as Markdown, in a box of at most 240 pt that scrolls. Its row's line is that
+output's first line; `FAILED · …` reads as the error. Silent fires ("silent (empty output)",
+"wakeAgent=false") are empty runs and aren't shown. Routines' run lists open such a run in place
+(`TaskRunsSection`, `RoutineRunsView`). No route at the pinned Hermes returns a doc's full text,
+so the card says Hermes lists the start of it.
 
 ## 5. Refresh and bounds
 

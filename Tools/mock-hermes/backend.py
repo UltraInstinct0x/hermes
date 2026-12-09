@@ -454,6 +454,12 @@ def seed():
         "schedule": "0 8 * * 1", "repeat": "forever", "deliver": "bot-chat", "enabled": True, "state": "scheduled",
         "next_run_at": iso(NOW + 2 * DAY), "last_run_at": None, "last_status": None,
     }
+    # A script-only routine (`no_agent`): its runs have no session, only output docs (search.py SCRIPT_JOBS).
+    CRON["ops"]["job_heartbeat"] = {
+        "job_id": "job_heartbeat", "name": "[bot:ops] NAS heartbeat", "prompt": "", "script": "nas_heartbeat.sh",
+        "no_agent": True, "schedule": "every 30m", "repeat": "forever", "deliver": "origin", "enabled": True,
+        "state": "scheduled", "next_run_at": iso(NOW + 18 * 60), "last_run_at": iso(NOW - 12 * 60), "last_status": "ok",
+    }
     add_message(chat, "user", "[Webhook delivery: deploys]\nBuild **41** shipped to staging.", NOW - 7 * HOUR + 60)
     add_message(chat, "user", "[System: Your previous response was truncated by the output length limit. Continue exactly "
                 "where you left off.]", NOW - 7 * HOUR + 120)

@@ -48,6 +48,7 @@ struct TaskFeedDetailView: View {
                 }
                 if !todos.isEmpty { todosCard(todos) }
                 if !entry.helpers.isEmpty || !liveHelpers.isEmpty { helpersCard(entry, live: liveHelpers) }
+                if entry.isScriptOnly { outputCard(entry) }
                 if let skills = detail?.createdSkills, !skills.isEmpty { learnedCard(skills) }
                 if entry.card == nil, let next = entry.nextRunAt { thenCard(next) }
                 if let session = entry.sessionID {
@@ -154,6 +155,32 @@ struct TaskFeedDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(Text("Opens the helper's chat"))
+            }
+        }
+    }
+
+    /// A script-only run has no chat: what it printed shows here, as far as Hermes's runs list
+    /// gives it (§4a). Bounded, so a long one scrolls inside the card.
+    @ViewBuilder
+    private func outputCard(_ entry: TaskFeedEntry) -> some View {
+        card(title: String(localized: "Output")) {
+            if let output = entry.output {
+                ScrollView {
+                    MarkdownView(text: VisibleText.of(output))
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 240)
+                .fixedSize(horizontal: false, vertical: true)
+                .scrollBounceBehavior(.basedOnSize)
+                .accessibilityIdentifier("tasks.output")
+                Text("A script ran with no chat. Hermes lists the start of what it printed.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+            } else {
+                Text("A script ran with no chat, and Hermes lists nothing it printed.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondaryText)
             }
         }
     }

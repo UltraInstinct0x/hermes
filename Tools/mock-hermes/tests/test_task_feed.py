@@ -40,6 +40,38 @@ class TaskFeedSources(MockCase):
         self.assertEqual(flight["repeat"], "once")
         self.assertTrue(flight["next_run_at"])
 
+    def test_a_script_only_routines_runs_are_output_docs_with_no_session(self):
+        # `_list_cron_output_runs` and `_reconcile_cron_runs` at the pinned Hermes: rows in session shape
+        # with source cron_output, a cron_output: id, no profile and no error; the status only in the title.
+        for path, name, profile in (("/api/cron/jobs/job_heartbeat/runs?profile=ops&limit=20", "[bot:ops] NAS heartbeat", "ops"),
+                                    ("/api/cron/jobs/job_watchdog/runs?limit=20", "Disk watchdog", None)):
+            status, body = self.call("GET", path)
+            self.assertEqual(status, 200)
+            runs = body["runs"]
+            self.assertTrue(runs)
+            self.assertEqual([run["started_at"] for run in runs], sorted((run["started_at"] for run in runs), reverse=True))
+            for run in runs:
+                self.assertEqual(run["source"], "cron_output")
+                self.assertTrue(run["id"].startswith(f"cron_output:{path.split('/')[4]}:"))
+                self.assertEqual((run["message_count"], run["ended_at"]), (0, run["started_at"]))
+                self.assertNotIn("profile", run)
+                self.assertNotIn("error", run)
+                self.assertLessEqual(len(run["preview"] or ""), 180)
+                # Nothing to open: the gateway has no session by that id.
+                query = f"?profile={profile}" if profile else ""
+                status, _ = self.call("GET", f"/api/sessions/{run['id']}/messages{query}")
+                self.assertEqual(status, 404)
+            ok = runs[0]
+            self.assertTrue(ok["preview"].startswith(f"# Cron Job: {name} **Job ID:** "))
+            self.assertIn("**Mode:** no_agent (script) --- ", ok["preview"])
+            self.assertEqual(ok["title"], ok["preview"])
+            self.assertTrue(any("**Status:** silent (" in (run["preview"] or "") for run in runs))
+            failed = next(run for run in runs if run["title"].startswith("FAILED · "))
+            self.assertIn("**Status:** script failed", failed["preview"])
+        _, body = self.call("GET", "/api/cron/jobs/job_heartbeat/runs?profile=ops&limit=20")
+        fire = next(run for run in body["runs"] if run["id"].startswith("cron_output:job_heartbeat:exec:"))
+        self.assertEqual((fire["title"], fire["preview"]), ("FAILED · Script timed out after 120s", "Script timed out after 120s"))
+
     def test_todays_quiet_and_failed_runs_and_the_removed_routines_run(self):
         status, body = self.call("GET", "/api/cron/jobs/job_digest/runs?profile=researcher&limit=5")
         self.assertEqual(status, 200)

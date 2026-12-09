@@ -24,6 +24,10 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
     /// The run's stored chat, and the profile that keeps it.
     public var sessionID: String?
     public var profile: String?
+    /// A script-only run (`ScriptRunOutput`): it has no chat, and this is what its script printed,
+    /// as far as Hermes's runs row shows it. Nil when it printed nothing to show.
+    public var output: String?
+    public var isScriptOnly = false
     /// The routine this run belongs to, when the gateway still lists it.
     public var routineID: String?
     /// When that routine runs again ("Then", run detail).

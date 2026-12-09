@@ -446,6 +446,8 @@ struct TaskRunsSection: View {
     /// When the run going on now started (`live_execution`).
     var runningSince: Date?
     let open: (CronRun) -> Void
+    /// Script-only runs opened in place: they have no chat, only what the script printed.
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         if let runs = runs.map({ CronRun.withLiveRun($0, runningSince: runningSince) }), !runs.isEmpty {
@@ -454,6 +456,13 @@ struct TaskRunsSection: View {
                     if run.isLive, run.sessionID == nil {
                         // Its chat isn't listed yet: nothing to open, but nothing wrong either.
                         RunRow(run: run, opens: false)
+                    } else if run.isScriptOnly {
+                        Button {
+                            if expanded.remove(run.id) == nil { expanded.insert(run.id) }
+                        } label: {
+                            RunRow(run: run, opens: false, isExpanded: expanded.contains(run.id))
+                        }
+                        .buttonStyle(.plain)
                     } else {
                         Button {
                             open(run)
@@ -467,11 +476,15 @@ struct TaskRunsSection: View {
             } header: {
                 Text("Recent runs · \(count(runs))")
             } footer: {
-                #if os(macOS)
-                Text("Each run is a chat; click one to read it or continue it.")
-                #else
-                Text("Each run is a chat; tap one to read it or continue it.")
-                #endif
+                if runs.allSatisfy(\.isScriptOnly) {
+                    Text("Each run is a script with no chat; it shows what Hermes lists of its output.")
+                } else {
+                    #if os(macOS)
+                    Text("Each run is a chat; click one to read it or continue it.")
+                    #else
+                    Text("Each run is a chat; tap one to read it or continue it.")
+                    #endif
+                }
             }
         } else if runs == nil, !failed, isConnected {
             Section("Recent runs") {
