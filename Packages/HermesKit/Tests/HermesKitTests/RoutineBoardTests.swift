@@ -42,9 +42,9 @@ struct RoutineBoardTests {
         #expect(RoutineBoard.shown(rows, pill: .all) == rows)
     }
 
-    @Test func withBotModeThePillsAreAllEachBotThenAutomations() {
-        #expect(RoutineBoard.pills(bots: ["researcher", "ops"]) == [.all, .bot("researcher"), .bot("ops"), .automations])
-        #expect(RoutineBoard.pills(bots: []) == [.all, .automations])
+    @Test func withBotModeThePillsAreAutomationsAllThenEachBot() {
+        #expect(RoutineBoard.pills(bots: ["researcher", "ops"]) == [.automations, .all, .bot("researcher"), .bot("ops")])
+        #expect(RoutineBoard.pills(bots: []) == [.automations, .all])
     }
 
     // A job no Bot owns is an Automation, never dropped: untagged, or tagged for a Bot the

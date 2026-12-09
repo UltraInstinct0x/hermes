@@ -1,7 +1,7 @@
 import Foundation
 
 /// Routines (`docs/neo-tasks.md` §10): every scheduled job the gateway has, with Bot Mode's pills
-/// on top. A job is the gateway's own (`GET /api/jobs`, what Routines lists without Bot Mode) or
+/// on top (Automations, All, each Bot). A job is the gateway's own (`GET /api/jobs`, what Routines lists without Bot Mode) or
 /// one a Bot keeps in its own profile (`cron.manage list` with `profile`). No job is left out
 /// because no Bot owns it: those are Automations.
 public enum RoutineBoard {
@@ -66,10 +66,11 @@ public enum RoutineBoard {
         }
     }
 
-    /// The pills: none without Bot Mode (a plain list), otherwise All, each Bot, then Automations.
+    /// The pills: none without Bot Mode (a plain list), otherwise Automations, All, then each Bot.
+    /// All stays the one chosen until another is.
     public static func pills(bots: [String]?) -> [Pill] {
         guard let bots else { return [] }
-        return [.all] + bots.map(Pill.bot) + [.automations]
+        return [.automations, .all] + bots.map(Pill.bot)
     }
 
     /// The owner of one of the gateway's own jobs: the Bot its name is tagged for

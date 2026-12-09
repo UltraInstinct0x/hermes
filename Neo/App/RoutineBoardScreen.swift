@@ -3,7 +3,7 @@ import HermesPush
 import SwiftUI
 
 /// Routines with Bot Mode (`docs/neo-tasks.md` §10): every scheduled job the gateway has, with
-/// pills for All, each Bot and Automations (the gateway's jobs no Bot owns), each row labelled with
+/// pills for Automations (the gateway's jobs no Bot owns), All and each Bot, each row labelled with
 /// its owner. The gateway's own jobs open, pause, run and delete as in Routines without Bot Mode
 /// (`TasksView`); a Bot's as in that Bot's Routines sheet.
 struct RoutineBoardScreen: View {

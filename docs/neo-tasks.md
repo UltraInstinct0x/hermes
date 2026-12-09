@@ -211,8 +211,8 @@ Tasks screen, a plain list ([tasks.md](tasks.md)). With Bot Mode the jobs each B
 own profile (`cron.manage list` with `profile`) join them, and pills separate them
 (`RoutineBoardScreen`, `RoutineBoardModel`, `RoutineBoard`):
 
-- **Pills:** All, each shown Bot (at most 12, as in Tasks), then **Automations**: the gateway's
-  own jobs no Bot owns. A gateway job belongs to a Bot when its name is tagged for it
+- **Pills:** **Automations** (the gateway's own jobs no Bot owns), All, then each shown Bot (at
+  most 12, as in Tasks). All is chosen until another pill is. A gateway job belongs to a Bot when its name is tagged for it
   (`[bot:<name>]`, how the app names a Bot's routine); every other job, untagged or tagged for a
   Bot that isn't shown, is an Automation. No job is left out. `cron.manage` with the gateway's own
   profile reads the same `jobs.json` as `/api/jobs`, so a job both list shows once, as the
