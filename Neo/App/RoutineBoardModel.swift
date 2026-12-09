@@ -4,7 +4,7 @@ import Observation
 import os
 
 /// Routines with Bot Mode (`docs/neo-tasks.md` §10): every scheduled job the gateway has, its own
-/// and each Bot's, with pills for All, each Bot and Automations. The gateway's own jobs are read and
+/// and each Bot's, with pills for Automations, All and each Bot. The gateway's own jobs are read and
 /// changed through the same `TasksModel` Routines uses without Bot Mode; each Bot's through that
 /// Bot's own `RoutinesModel`, the one its Routines sheet uses, so a switch flips at once and a
 /// refusal puts it back the same way here. This model gathers them, keeps the pill and says what

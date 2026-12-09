@@ -24,6 +24,10 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
     /// The run's stored chat, and the profile that keeps it.
     public var sessionID: String?
     public var profile: String?
+    /// A script-only run (`ScriptRunOutput`): it has no chat, and this is what its script printed,
+    /// as far as Hermes's runs row shows it. Nil when it printed nothing to show.
+    public var output: String?
+    public var isScriptOnly = false
     /// The routine this run belongs to, when the gateway still lists it.
     public var routineID: String?
     /// When that routine runs again ("Then", run detail).
@@ -115,8 +119,8 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
 
 /// What woke a Bot (`docs/neo-tasks.md` §1): the row's header after the Bot's name.
 public enum WakeReason: Hashable, Sendable {
-    /// One of its routines. `oneTime` is a routine set to run once (`repeat == "once"`); `selfSet` one a Bot
-    /// set for itself (`CronDeliveries.Job.setByBot`).
+    /// One of its routines. `oneTime` is a routine set to run once (`BotRoutine.isOneTime`); `selfSet` a
+    /// one-time routine a Bot set for itself (`CronDeliveries.Job.setByBot`, `isSelfSetFollowUp`).
     case routine(oneTime: Bool, selfSet: Bool = false)
     case card
     /// A message on another surface, by the session's `source` (`telegram`, `webhook`…).

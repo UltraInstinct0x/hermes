@@ -196,8 +196,13 @@ public struct CronRun: Identifiable, Hashable, Sendable {
     public var messageCount: Int?
     /// The profile whose store holds the run's chat (`profile`), when Hermes says.
     public var profile: String?
+    /// A script-only run's row id (`cron_output:<job>:<stem>`): it has output, no chat.
+    public var outputID: String?
 
-    public var id: String { sessionID ?? "\(startedAt?.timeIntervalSince1970 ?? 0)" }
+    public var id: String { sessionID ?? outputID ?? "\(startedAt?.timeIntervalSince1970 ?? 0)" }
+
+    /// A run with no session: what the script printed is its `summary`.
+    public var isScriptOnly: Bool { outputID != nil }
 
     /// How long it ran.
     public var duration: TimeInterval? {
@@ -228,8 +233,9 @@ public struct CronRun: Identifiable, Hashable, Sendable {
     }
 
     public init(sessionID: String?, startedAt: Date?, endedAt: Date? = nil, summary: String? = nil, failed: Bool = false, error: String? = nil,
-                messageCount: Int? = nil, profile: String? = nil) {
+                messageCount: Int? = nil, profile: String? = nil, outputID: String? = nil) {
         self.sessionID = sessionID
+        self.outputID = outputID
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.summary = summary
@@ -258,16 +264,20 @@ public struct CronRun: Identifiable, Hashable, Sendable {
         let reason = (json["end_reason"]?.stringValue ?? "").lowercased()
         let error = json["error"]?.stringValue ?? json["last_error"]?.stringValue
         let id = json["id"]?.stringValue ?? json["session_id"]?.stringValue
+        // A script-only run's output doc (`source: cron_output`) has no session behind its id.
+        let output = ScriptRunOutput(json: json)
         self.init(
-            sessionID: (id?.isEmpty ?? true) || json["kind"]?.stringValue == "output" ? nil : id,
+            sessionID: (id?.isEmpty ?? true) || output != nil ? nil : id,
             startedAt: date(json["started_at"] ?? json["timestamp"] ?? json["ran_at"]),
             endedAt: date(json["ended_at"] ?? json["finished_at"]),
-            summary: (json["summary"]?.stringValue ?? json["preview"]?.stringValue ?? json["output"]?.stringValue)
+            summary: output != nil ? output?.text : (json["summary"]?.stringValue ?? json["preview"]?.stringValue ?? json["output"]?.stringValue)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 },
-            failed: ["error", "failed", "failure"].contains(status) || reason.contains("error") || reason.contains("fail") || (error?.isEmpty == false),
-            error: error.flatMap { $0.isEmpty ? nil : $0 },
+            failed: (output?.failed ?? false) || ["error", "failed", "failure"].contains(status) || reason.contains("error")
+                || reason.contains("fail") || (error?.isEmpty == false),
+            error: (error ?? output?.reason).flatMap { $0.isEmpty ? nil : $0 },
             messageCount: json["message_count"]?.truncatedIntValue,
-            profile: json["profile"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            profile: json["profile"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
+            outputID: output == nil ? nil : id
         )
     }
 }

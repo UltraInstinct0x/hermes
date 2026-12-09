@@ -108,18 +108,25 @@ public enum TaskFeedBuilder {
                 if let id = run.sessionID { claimed.insert(id) }
                 let isLive = isLive(run, row: run.sessionID.flatMap { rows[$0] }, now: now)
                 guard isLive || (!run.isEmpty && (run.startedAt ?? .distantPast) >= since) else { continue }
-                let key = run.sessionID ?? "\(Int(run.startedAt?.timeIntervalSince1970 ?? 0))"
+                let key = run.sessionID ?? run.outputID ?? "\(Int(run.startedAt?.timeIntervalSince1970 ?? 0))"
                 var entry = TaskFeedEntry(
                     id: "run:\(routine.id):\(key)", bot: bot,
-                    wake: .routine(oneTime: routine.isOneTime, selfSet: deliveries.setByBot(routine.id)),
+                    wake: .routine(oneTime: routine.isOneTime,
+                                   selfSet: routine.isSelfSetFollowUp(setByBot: deliveries.setByBot(routine.id))),
                     title: routine.title, startedAt: run.startedAt, endedAt: run.endedAt,
                     sessionID: run.sessionID, profile: run.profile ?? bot, routineID: routine.id,
                     nextRunAt: routine.isPaused ? nil : routine.nextRunAt)
+                // A script-only run has no chat to read: what it printed stands for the reply (§4a).
+                if run.isScriptOnly {
+                    entry.isScriptOnly = true
+                    entry.output = run.summary
+                }
+                let reply = run.isScriptOnly ? run.summary : run.sessionID.flatMap { replies[$0] }
                 let delivery = deliveries.run(sessionIDs: run.sessionID.map { [$0] } ?? [], jobID: routine.id,
                                               startedAt: run.startedAt)
                 entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil)
                     : run.failed ? .failed(run.error ?? String(localized: "The run stopped with an error."))
-                    : outcome(delivery, job: deliveries.jobs[routine.id], reply: run.sessionID.flatMap { replies[$0] })
+                    : outcome(delivery, job: deliveries.jobs[routine.id], reply: reply)
                 entries.append(entry)
             }
         }

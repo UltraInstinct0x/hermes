@@ -3,7 +3,7 @@ import HermesPush
 import SwiftUI
 
 /// Routines with Bot Mode (`docs/neo-tasks.md` §10): every scheduled job the gateway has, with
-/// pills for All, each Bot and Automations (the gateway's jobs no Bot owns), each row labelled with
+/// pills for Automations (the gateway's jobs no Bot owns), All and each Bot, each row labelled with
 /// its owner. The gateway's own jobs open, pause, run and delete as in Routines without Bot Mode
 /// (`TasksView`); a Bot's as in that Bot's Routines sheet.
 struct RoutineBoardScreen: View {
@@ -78,6 +78,7 @@ struct RoutineBoardScreen: View {
         .animation(reduceMotion ? nil : Theme.cardMotion, value: rows.map(\.id))
         .background(Theme.canvas)
         .navigationTitle("Routines")
+        .neoPlaceScroll("routines.\(workspace.id)")
         .accessibilityIdentifier("routines.content")
         .toolbar { ToolbarItem(placement: .primaryAction) { newButton(model) } }
         .modifier(DeleteDialog(removing: $removing, shows: opened == nil, delete: delete))
@@ -144,6 +145,11 @@ struct RoutineBoardScreen: View {
                     run.open(in: workspace)
                 }
             }
+        }
+        .neoNavUnwinds {
+            opened = nil
+            adding = nil
+            pastRuns = nil
         }
         .alert(model.refusal?.change.title ?? "", isPresented: refusalBinding(model), presenting: model.refusal) { refusal in
             refusalButtons(refusal, model: model)

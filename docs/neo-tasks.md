@@ -17,9 +17,11 @@ and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskF
   wake and the sections follow it. Hidden when the gateway has one Bot.
 - **Wakes next:** the earliest next run among the chosen Bots' running routines ("18:00 · Research
   Buddy · Daily digest"), and below it the next follow-up, when that is another routine
-  (`NextWake.pick`): "Follow-up it set itself: …" for a routine a Bot set for itself (§3), else
-  "One-time: …" for one set to run once. The first line ends "· Follow-up it set itself" or
-  "· One-time" the same way. Paused routines, routines with no next run and next
+  (`NextWake.pick`): a follow-up is a routine set to run once (`repeat: "once"`, or a one-shot
+  schedule, "once at …" / "once in …"). "Follow-up it set itself: …" when a Bot set it for itself
+  (§3), else "One-time: …". A repeating routine is never a follow-up, even one a Bot made from a
+  chat (it has an `origin` too): it is a routine that hasn't run yet. The first line ends
+  "· Follow-up it set itself" or "· One-time" the same way. Paused routines, routines with no next run and next
   runs already past (a stale schedule) are left out; no card when nothing is scheduled.
 - **Now, Today, Yesterday** by the person's calendar (`TaskFeedSections`). A live row is under Now
   whatever day it started; older rows are left out.
@@ -112,7 +114,7 @@ Deviations from the design canvas (drawn → v1 → what unlocks it):
 | Drawn | v1 | Unlocked by |
 |---|---|---|
 | "Sent you a summary / the result" | v2: "Sent you: <the reply's first line>", from the box's harness route; without it, the reply's first line | Done (box plugin, not a fork) |
-| "Follow-up it set for itself" | v2: "Follow-up it set itself" for a routine with an `origin`. A follow-up a Bot sets from the app's own chats has none (`_origin_from_env` stamps none for the API server) and reads "One-time routine" | Hermes recording who created a job |
+| "Follow-up it set for itself" | v2: "Follow-up it set itself" for a one-time routine with an `origin` (a repeating one with an `origin` reads as a routine). A follow-up a Bot sets from the app's own chats has none (`_origin_from_env` stamps none for the API server) and reads "One-time routine" | Hermes recording who created a job |
 | "Decided: …" | Dropped | No source |
 | "Stayed quiet" everywhere | Routine runs only (from the ledger, else `CronSilence`); chats and cards have no delivery record | v3 |
 | Every wake in a reused chat | A session row proves only its first wake; later wakes in the same Telegram chat or Bot Chat aren't shown unless live | v3 |
@@ -131,10 +133,35 @@ outcome, asked line), then cards, each hidden when it has no source:
 - **Learned:** "Made a skill: name" for each `skill_manage` create that landed
   (`AssistantTurn.createdSkills`). Memory saves are left out.
 - **Then:** "Runs again 18:00" from the routine's next run. Hidden for cards and sessions.
-- **Open the run's chat:** the Bot's own Bot Chat selects it in Bots mode; any other chat opens in
-  Chats, read in the profile that keeps it (`openLedgerChat`, as `NeedsYouFeed.openChat`).
+- **Output:** a script-only run's instead of its chat (§4a).
+- **Open the run's chat:** for a run with a chat. The Bot's own Bot Chat selects it in Bots mode;
+  any other chat opens in Chats, read in the profile that keeps it (the run's, else the Bot's;
+  `openLedgerChat`, as `NeedsYouFeed.openChat`). On iPhone the pages over Tasks (this detail,
+  Routines, Past runs, a gateway job's runs) go first, through the screens' own state and without
+  a slide, then the chat opens, never behind them (`NeoNavUnwind`). From the Routines sheet or its
+  Past runs the sheet closes first, then the same. The asked line's Needs You and Open the card do
+  the same.
 
 While the stored chat is read the cards show `SkeletonRows`.
+
+### 4a. Script-only runs
+
+A routine with `no_agent: true` runs its script and no agent, so it leaves no chat; an agent
+routine whose script gate says `wakeAgent=false` leaves none either. Hermes saves each fire's
+output as a document, and its runs route (`GET /api/cron/jobs/{id}/runs`, `hermes_cli/web_routers/
+cron.py` `_cron_output_run_row`) lists it with `source: "cron_output"`, an id `cron_output:<job>:
+<stamp>` (or `…:exec:<n>` for a fire that left no doc), `message_count: 0`, no `profile`, the
+status only in the title (`FAILED · <error>`) and as `preview` the doc collapsed to 180 characters,
+its `# Cron Job: … **Mode:** no_agent (script)` header first. Opening that id as a chat answered
+"Session not found".
+
+The app decides per run, never per routine (`ScriptRunOutput`, `CronRun.isScriptOnly`): such a run
+has no chat, so it has no Open the run's chat, and its detail shows an **Output** card: the preview
+without its header, as Markdown, in a box of at most 240 pt that scrolls. Its row's line is that
+output's first line; `FAILED · …` reads as the error. Silent fires ("silent (empty output)",
+"wakeAgent=false") are empty runs and aren't shown. Routines' run lists open such a run in place
+(`TaskRunsSection`, `RoutineRunsView`). No route at the pinned Hermes returns a doc's full text,
+so the card says Hermes lists the start of it.
 
 ## 5. Refresh and bounds
 
@@ -197,6 +224,11 @@ column. A row pushes its detail; the orange line goes to Needs You; helper rows 
   one per Bot per refresh.
 - The Board card that needs Ada's answer shows "Asked you: … · Needs You", which opens Needs You.
 - A row opens its detail; Open the run's chat opens the run; Back returns to Tasks.
+- Ops's "NAS heartbeat" (a script-only routine in the mock) shows its output in its row and in an
+  Output card, with no Open the run's chat; its failed fire says the ssh error in red, its silent
+  one isn't listed. The gateway's "Disk watchdog" opens its runs in place under Routines.
+- On iPhone, Open the run's chat from a run's detail, from Routines over Tasks, from Past runs or
+  from the Routines sheet: the pages and the sheet go, and the chat is on top.
 - Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each
   row as one element with its hint, Reduce Motion stills the shimmer.
 - Without Bot Mode: the unlinked note. With the mock's Board turned off: no card rows, no line.
@@ -209,8 +241,8 @@ Tasks screen, a plain list ([tasks.md](tasks.md)). With Bot Mode the jobs each B
 own profile (`cron.manage list` with `profile`) join them, and pills separate them
 (`RoutineBoardScreen`, `RoutineBoardModel`, `RoutineBoard`):
 
-- **Pills:** All, each shown Bot (at most 12, as in Tasks), then **Automations**: the gateway's
-  own jobs no Bot owns. A gateway job belongs to a Bot when its name is tagged for it
+- **Pills:** **Automations** (the gateway's own jobs no Bot owns), All, then each shown Bot (at
+  most 12, as in Tasks). All is chosen until another pill is. A gateway job belongs to a Bot when its name is tagged for it
   (`[bot:<name>]`, how the app names a Bot's routine); every other job, untagged or tagged for a
   Bot that isn't shown, is an Automation. No job is left out. `cron.manage` with the gateway's own
   profile reads the same `jobs.json` as `/api/jobs`, so a job both list shows once, as the

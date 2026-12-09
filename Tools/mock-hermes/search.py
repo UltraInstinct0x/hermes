@@ -27,6 +27,7 @@ def install(backend_globals, gateway_module):
     B, G = backend_globals, gateway_module
     B["HTTP_ROUTES"][("GET", "/api/sessions/search")] = search
     seed()
+    seed_script_runs()
     seed_runs()
     seed_bot_runs()
 
@@ -158,11 +159,81 @@ def seed_bot_runs():
     B["add_message"](sid, "user", prompt, start)
     B["add_message"](sid, "assistant", answer, start + 11)
     B["STORED"][sid]["ended_at"] = start + 11
+    for job_id, docs in SCRIPT_ROWS.items():
+        rows.setdefault(job_id, []).extend(docs)
     for job_id in (job_id for jobs in B["CRON"].values() for job_id in jobs):
         runs = rows.setdefault(job_id, [])
         runs.sort(key=lambda r: r["started_at"], reverse=True)
         B["HTTP_ROUTES"][("GET", f"/api/cron/jobs/{job_id}/runs")] = lambda q, body, runs=runs: (
             200, {"runs": runs[:run_limit(q)], "limit": run_limit(q)})
+
+
+# Script-only routines (`no_agent`) as Hermes runs them (`cron/scheduler.py` `_run_no_agent_job`): no session, one
+# output doc per fire under `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md`, a silent fire's included. The runs route
+# lists each doc as a row in /api/sessions shape with source `cron_output` (`hermes_cli/web_routers/cron.py`
+# `_cron_output_run_row`): id `cron_output:<job>:<stem>`, no profile, no error, the preview the doc's first 180
+# characters with whitespace collapsed (its `# Cron Job` header first), the title that preview. A doc a failed
+# fire wrote is titled `FAILED · <error>`, and a failed fire with no doc is `cron_output:<job>:exec:<n>` with the
+# error as its preview (`_reconcile_cron_runs`). No route returns a doc whole. (profile, job id, name, fires:
+# (minutes ago, kind, text)); profile None is the gateway's own.
+SCRIPT_JOBS = [
+    ("ops", "job_heartbeat", "[bot:ops] NAS heartbeat", [
+        (12, "ok", "tank ONLINE 71% · backup ONLINE 41%\nscrub repaired 0B"),
+        (42, "silent", "empty output"),
+        (72, "failed", "ssh: connect to host nas.local port 22: Connection refused"),
+        (102, "no_doc", "Script timed out after 120s"),
+    ]),
+    (None, "job_watchdog", "Disk watchdog", [
+        (15, "ok", "/ 61% · /data 83% (warn at 85%)"),
+        (45, "silent", "wakeAgent=false"),
+        (75, "failed", "df: /data: No such file or directory"),
+    ]),
+]
+SCRIPT_ROWS = {}  # a Bot's job id -> its doc rows, joined to its runs route by seed_bot_runs
+
+
+def output_doc(name, job_id, ran, kind, text):
+    """The doc `_run_no_agent_job` writes for a fire (`_job_doc_header` and its four shapes)."""
+    header = (f"# Cron Job: {name}\n\n**Job ID:** {job_id}\n**Run Time:** "
+              f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ran))}\n**Mode:** no_agent (script)\n")
+    if kind == "ok":
+        return f"{header}\n---\n\n{text}\n"
+    if kind == "failed":
+        return f"{header}**Status:** script failed\n\n{text}\n"
+    return f"{header}**Status:** silent ({text})\n"
+
+
+def output_preview(raw, max_chars=180):
+    """`_cron_output_run_preview`: whitespace collapsed, cut at 180 characters with an ellipsis."""
+    preview = re.sub(r"\s+", " ", raw).strip()
+    return preview if len(preview) <= max_chars else preview[: max_chars - 1].rstrip() + "…"
+
+
+def output_row(row_id, started_at, title, preview):
+    """`_cron_output_run_row` with its id."""
+    return {"id": row_id, "title": title, "preview": preview or None, "source": "cron_output",
+            "started_at": started_at, "last_active": started_at, "ended_at": started_at, "input_tokens": 0,
+            "output_tokens": 0, "message_count": 0, "tool_call_count": 0, "model": None, "cwd": None,
+            "archived": False, "is_active": False}
+
+
+def seed_script_runs():
+    now = time.time()
+    for profile, job_id, name, fires in SCRIPT_JOBS:
+        rows = []
+        for index, (minutes, kind, text) in enumerate(fires):
+            ran = now - minutes * 60
+            if kind == "no_doc":
+                rows.append(output_row(f"cron_output:{job_id}:exec:{index}", ran, f"FAILED · {text}", text))
+                continue
+            stem = time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(ran))
+            preview = output_preview(output_doc(name, job_id, ran, kind, text))
+            title = f"FAILED · {text}" if kind == "failed" else preview
+            rows.append(output_row(f"cron_output:{job_id}:{stem}", ran, title, preview))
+        if profile is None:
+            G.JOB_RUNS[job_id] = rows
+        else:
+            SCRIPT_ROWS[job_id] = rows
 
 
 def run_limit(query):

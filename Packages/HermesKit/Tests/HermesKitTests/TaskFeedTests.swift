@@ -522,20 +522,48 @@ private func job(_ id: String, setByBot: Bool = false, localOnly: Bool = false) 
         let flight = try routine("job_flight", title: "Flight", repeat: "once", next: "2026-12-09T15:30:00Z")
         let watch = try routine("job_watch", title: "Watch", next: "2026-12-09T16:00:00Z")
         let digest = try routine("job_digest", title: "Digest", next: "2026-12-09T15:10:00Z")
-        let read = try deliveries([delivered("e1", job: "job_watch", session: "w", minutesAgo: 10, "delivered")],
-                                  jobs: [job("job_watch", setByBot: true), job("job_digest")])
-        let entries = build(routines: ["researcher": [watch]], runs: ["job_watch": [run("w", minutesAgo: 10)]],
+        let read = try deliveries([delivered("e1", job: "job_flight", session: "f", minutesAgo: 10, "delivered")],
+                                  jobs: [job("job_flight", setByBot: true), job("job_digest")])
+        let entries = build(routines: ["researcher": [flight]], runs: ["job_flight": [run("f", minutesAgo: 10)]],
                             deliveries: ["researcher": read])
-        #expect(entries[0].wake == .routine(oneTime: false, selfSet: true))
-        // A recurring routine the Bot set is a follow-up; it comes before a later one-time one.
+        #expect(entries[0].wake == .routine(oneTime: true, selfSet: true))
+        // The one-time routine the Bot set is the follow-up, after the next wake.
         let wake = try #require(NextWake.pick(routines: [("researcher", digest), ("researcher", flight), ("researcher", watch)],
-                                              setByBot: ["job_watch"], now: now))
-        #expect(wake.next.routine.id == "job_digest" && !wake.next.setByBot)
-        #expect(wake.followUp?.routine.id == "job_flight" && wake.followUp?.setByBot == false)
-        let selfSet = try #require(NextWake.pick(routines: [("researcher", digest), ("researcher", watch)],
-                                                 setByBot: ["job_watch"], now: now))
-        #expect(selfSet.followUp?.routine.id == "job_watch" && selfSet.followUp?.isFollowUp == true)
-        let alone = try #require(NextWake.pick(routines: [("researcher", watch)], setByBot: ["job_watch"], now: now))
-        #expect(alone.next.setByBot && alone.followUp == nil)
+                                              setByBot: ["job_flight"], now: now))
+        #expect(wake.next.routine.id == "job_digest" && !wake.next.isSelfSetFollowUp)
+        #expect(wake.followUp?.routine.id == "job_flight" && wake.followUp?.isSelfSetFollowUp == true)
+        let alone = try #require(NextWake.pick(routines: [("researcher", flight)], setByBot: ["job_flight"], now: now))
+        #expect(alone.next.isSelfSetFollowUp && alone.followUp == nil)
     }
+
+    // A daily job a Bot made from a chat carries an `origin` (`set_by_bot`), but it repeats: it is no
+    // follow-up, it just hasn't run yet ("Follow-up it set itself: Tomorrow 4:00 · n8n-backup-daily").
+    @Test func aRepeatingRoutineWithAnOriginIsNoFollowUp() throws {
+        let backup = try routine("job_backup", title: "n8n-backup-daily", next: "2026-12-10T04:00:00Z")
+        let digest = try routine("job_digest", title: "Digest", next: "2026-12-09T15:10:00Z")
+        let wake = try #require(NextWake.pick(routines: [("researcher", digest), ("researcher", backup)],
+                                              setByBot: ["job_backup"], now: now))
+        #expect(wake.next.routine.id == "job_digest")
+        #expect(wake.followUp == nil)
+        let alone = try #require(NextWake.pick(routines: [("researcher", backup)], setByBot: ["job_backup"], now: now))
+        #expect(alone.next.setByBot && !alone.next.isFollowUp && !alone.next.isSelfSetFollowUp)
+
+        let read = try deliveries([delivered("e1", job: "job_backup", session: "b", minutesAgo: 10, "delivered")],
+                                  jobs: [job("job_backup", setByBot: true)])
+        let entries = build(routines: ["researcher": [backup]], runs: ["job_backup": [run("b", minutesAgo: 10)]],
+                            deliveries: ["researcher": read])
+        #expect(entries[0].wake == .routine(oneTime: false, selfSet: false))
+    }
+
+    // A one-shot schedule is one-time even where `repeat` doesn't say "once".
+    @Test func aOneShotScheduleIsOneTime() throws {
+        let data = try JSONSerialization.data(withJSONObject: ["job_id": "j", "name": "Check", "schedule": "once at 2026-12-10 04:00",
+                                                               "repeat": "1 times", "enabled": true])
+        let value = try #require(JSONValue.parse(data))
+        let check = try #require(BotRoutine(json: value))
+        #expect(check.isOneTime)
+        #expect(check.isSelfSetFollowUp(setByBot: true) && !check.isSelfSetFollowUp(setByBot: false))
+        #expect(try !routine("d", title: "Daily").isOneTime)
+    }
+
 }

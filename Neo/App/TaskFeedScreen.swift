@@ -49,7 +49,7 @@ struct TaskFeedScreen: View {
                                 TaskFeedRow(entry: entry, roster: workspace.roster) {
                                     opened = entry.id
                                 } openNeedsYou: {
-                                    workspace.pick(.needsYou)
+                                    model.openNeedsYou()
                                 }
                             }
                         }
@@ -63,6 +63,7 @@ struct TaskFeedScreen: View {
         }
         .background(Theme.canvas)
         .navigationTitle("Tasks")
+        .neoPlaceScroll("tasks.\(workspace.id)")
         .accessibilityIdentifier("tasks.feedContent")
         .refreshable { await model.refresh() }
         .onAppear { model.start() }
@@ -75,6 +76,10 @@ struct TaskFeedScreen: View {
         }
         .navigationDestination(isPresented: $showsRoutines) {
             RoutineBoardScreen(workspace: workspace)
+        }
+        .neoNavUnwinds {
+            opened = nil
+            showsRoutines = false
         }
     }
 
@@ -207,7 +212,7 @@ private struct NextWakeCard: View {
 
     /// "Follow-up it set itself" wins over "One-time": a Bot's own follow-ups are usually one-time too.
     private func kind(_ wake: NextWake.Wake) -> String? {
-        if wake.setByBot { return String(localized: "Follow-up it set itself") }
+        if wake.isSelfSetFollowUp { return String(localized: "Follow-up it set itself") }
         return wake.routine.isOneTime ? String(localized: "One-time") : nil
     }
 
