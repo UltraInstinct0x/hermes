@@ -51,7 +51,7 @@ final class NeoRequestCardUITests: XCTestCase {
             ("writer", "Release question", "clarify dose"), ("ops", "Build approval", "approve"),
         ])
         let app = try await launch(["-HERMES_OPEN", "bots"])
-        let hub = app.buttons["needsYou.hub"].firstMatch
+        let hub = needsYouHub(in: app)
         if !hub.isHittable {
             let back = app.navigationBars.buttons.element(boundBy: 0)
             XCTAssertTrue(back.waitForExistence(timeout: 10))
@@ -149,7 +149,7 @@ final class NeoRequestCardUITests: XCTestCase {
         app.buttons["Send answer"].tap()
         XCTAssertTrue(request.waitForNonExistence(timeout: 15))
 
-        let hub = app.buttons["needsYou.hub"].firstMatch
+        let hub = needsYouHub(in: app)
         if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
         XCTAssertTrue(hub.waitForExistence(timeout: 25))
         hub.tap()
@@ -161,7 +161,7 @@ final class NeoRequestCardUITests: XCTestCase {
     @MainActor
     func testHubShowsAGroupWithAnApprovalAndOpensIt() async throws {
         let app = try await launch(["-HERMES_OPEN", "bots"])
-        let hub = app.buttons["needsYou.hub"].firstMatch
+        let hub = needsYouHub(in: app)
         if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
         let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Launch crew'")).firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 25))
@@ -186,7 +186,7 @@ final class NeoRequestCardUITests: XCTestCase {
     @MainActor
     func testHubDoesNotSayCaughtUpWhenGatewayIsNotLinkedToBotMode() async throws {
         let app = try await launch(["-HERMES_BOOTSTRAP_BACKEND", "none"])
-        let hub = app.buttons["needsYou.hub"].firstMatch
+        let hub = needsYouHub(in: app)
         if !hub.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
         XCTAssertTrue(hub.waitForExistence(timeout: 25))
         hub.tap()
@@ -644,5 +644,11 @@ final class NeoRequestCardUITests: XCTestCase {
     @MainActor
     private func element(_ app: XCUIApplication, _ format: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: format)).firstMatch
+    }
+
+    /// Needs You: the sidebar's row on iPad and Mac, the nav's slot 4 (its default pin) on iPhone.
+    @MainActor
+    private func needsYouHub(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier IN %@", ["needsYou.hub", "neoNav.slot4"])).firstMatch
     }
 }

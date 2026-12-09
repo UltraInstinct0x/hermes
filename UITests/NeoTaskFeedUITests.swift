@@ -23,7 +23,8 @@ final class NeoTaskFeedUITests: XCTestCase {
         ]
         app.launch()
 
-        let tasks = app.buttons["tasks.feed"].firstMatch
+        // Tasks: the sidebar's row on iPad and Mac, the nav's slot 2 (its default pin) on iPhone.
+        let tasks = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["tasks.feed", "neoNav.slot2"])).firstMatch
         XCTAssertTrue(tasks.waitForExistence(timeout: 30))
         tasks.tap()
         XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 10))
