@@ -43,14 +43,25 @@ Last updated 2026-12-09.
 - `hermes-bot-app`: [#174](https://github.com/UltraInstinct0x/hermes-bot-app/pull/174) SOUL rich output, [#179](https://github.com/UltraInstinct0x/hermes-bot-app/pull/179) call-hub archive via `session.mutate`, [#180](https://github.com/UltraInstinct0x/hermes-bot-app/pull/180) Twenty mail and calendar feed (S35 Phase 2, deployed), [#181](https://github.com/UltraInstinct0x/hermes-bot-app/pull/181) harness rules (S35 Phase 3, deployed 2026-12-09, all rules in `shadow`), [#183](https://github.com/UltraInstinct0x/hermes-bot-app/pull/183) disposable-gateway S35 probes, [#185](https://github.com/UltraInstinct0x/hermes-bot-app/pull/185) Grok Live relay (deployed 2026-12-09).
 - Still waiting on Goku's real-device checks: the `hermesbot` call (#34), and the Talk changes above.
 
-**In flight / ready for review**
+**Shipped since (2026-12-09)**
 
-1. Phone as a connected app: [`hermes` #39](https://github.com/UltraInstinct0x/hermes/pull/39) and [`hermes-bot-app` #184](https://github.com/UltraInstinct0x/hermes-bot-app/pull/184), both ready. Merge only after Goku decides on the privacy points in #184 (approval text through APNs in the clear, every Bot with the phone tools sees `pending`). Ship the BFF change and the Neo build together: the box sends a phone change only to the matching registration.
-2. Upstream compare branches ready for Goku to open: [`command_is_exact`](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:hermes-app-push-command-is-exact) and the [`CFBundleDisplayName` brand seam](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:app-display-name-seam).
+- `hermes` into `neo`: [#39](https://github.com/UltraInstinct0x/hermes/pull/39) phone for your Bots (sealed phone-change pushes, "Phone change alerts" setting), [#45](https://github.com/UltraInstinct0x/hermes/pull/45) queue docs, [#46](https://github.com/UltraInstinct0x/hermes/pull/46) Tasks feed v1, [#47](https://github.com/UltraInstinct0x/hermes/pull/47) Tasks v2 ("Sent you", "Couldn't send", "Follow-up it set itself"), [#48](https://github.com/UltraInstinct0x/hermes/pull/48) honest coverage lines and Routines for every Bot, [#49](https://github.com/UltraInstinct0x/hermes/pull/49) bottom nav with pinned slots, [#50](https://github.com/UltraInstinct0x/hermes/pull/50) script-run output inline, run chats on top, one title and scroll memory per place.
+- `hermes-bot-app` (deployed 2026-12-09): [#184](https://github.com/UltraInstinct0x/hermes-bot-app/pull/184) phone plugin and BFF sealing, [#186](https://github.com/UltraInstinct0x/hermes-bot-app/pull/186) harness runs route (`delivery_outcome`, no fork PR needed).
+
+**In flight**
+
+1. **Nav cleanup** (`neo-nav-cleanup`): old rows and the Chats | Bots switch leave the list, filter pills on top, one navigation stack per slot (an edge swipe never changes place), the list composer becomes "Search or ask Hermes".
 
 **Next, in order**
 
-1. **Tasks feed v1:** the sidebar's Tasks spot (kept empty by #44) becomes a read-only run log per Bot: what woke it, what it worked on, what it sent or asked, when it wakes next. No new store (S35 decision 1): it reads sessions, cron jobs and runs, Kanban cards, helpers and the ledger.
-2. **Harness rules out of shadow:** after a week (from 2026-12-09), count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
-3. **Tasks feed v2 (fork PR):** expose `delivery_outcome` on cron runs and `cron_job_id` on session list rows, so the feed can say "sent" or "stayed quiet" and name the routine.
-4. **Optional:** Test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
+1. **Full script output:** a `hermes-bot-harness` route that returns a cron output doc's text, so a script-only run shows its whole output (the runs API keeps a 180-character preview, about 50 characters of output).
+2. **Library** (slot 3 default): the search-or-ask results move here and a tapped result switches the nav to Library; media, artifacts and files indexed on the device.
+3. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
+4. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
+5. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
+
+**Waiting on Goku**
+
+- Real-device checks: the `hermesbot` call (#34), the Talk changes (#38, #41, #42), the first real phone change through `hermesbot`.
+- Upstream compare branches to open: [`command_is_exact`](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:hermes-app-push-command-is-exact) and the [`CFBundleDisplayName` brand seam](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:app-display-name-seam). Also the `CronRun` script-output fix from #50, which fixes the same bug in upstream's Tasks.
+- `hermes-bot-app` open PRs: #176 (push plugins counted by role) and #153 (Bloub vendor, idle since 2026-10-25): merge, rework or close.
