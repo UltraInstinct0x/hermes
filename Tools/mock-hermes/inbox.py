@@ -49,20 +49,25 @@ def list_sessions(query, body):
     if limit < 1 or limit > 100:
         return 422, {"detail": [{"loc": ["query", "limit"], "msg": "Input should be less than or equal to 100"}]}
     profile = arg("profile", "default") or "default"
-    if profile != "default":
-        return 200, {"sessions": [], "total": 0, "limit": limit, "offset": offset, "storage": {}}
     archived = arg("archived", "exclude")
     now = time.time()
-    with G.LOCK:
-        rows = []
-        for s in G.SESSIONS.values():
-            if s.get("hidden") and not s.get("pinned"):
-                continue
-            if archived == "exclude" and s.get("archived") and not s.get("pinned"):
-                continue
-            if archived == "only" and not s.get("archived"):
-                continue
-            rows.append(dashboard_row(s, now))
+    if profile != "default":
+        # A Bot's own store (backend.py's STORED): `_open_session_db_for_profile`.
+        if profile not in B["PROFILES"]:
+            return 404, {"detail": f"Profile '{profile}' does not exist."}
+        with B["LOCK"]:
+            rows = [profile_row(s, profile, now) for s in B["STORED"].values() if listed(s, profile)]
+    else:
+        with G.LOCK:
+            rows = []
+            for s in G.SESSIONS.values():
+                if s.get("hidden") and not s.get("pinned"):
+                    continue
+                if archived == "exclude" and s.get("archived") and not s.get("pinned"):
+                    continue
+                if archived == "only" and not s.get("archived"):
+                    continue
+                rows.append(dashboard_row(s, now))
     key = "last_active" if arg("order", "created") == "recent" else "started_at"
     rows.sort(key=lambda r: r.get(key) or 0, reverse=True)
     page = rows[offset:offset + limit]
@@ -73,11 +78,33 @@ def list_sessions(query, body):
     return 200, {"sessions": page, "total": len(rows), "limit": limit, "offset": offset, "storage": {}}
 
 
+def listed(s, profile):
+    """A Bot's row in its own list: not hidden (its Bot Chat is), and a helper's run only where that
+    profile shows them (`subagent_listing_scope`, `sessions.show_subagents`)."""
+    if s["profile"] != profile or s.get("hidden"):
+        return False
+    return s["source"] != "subagent" or profile in B["SHOW_SUBAGENTS"]
+
+
+def profile_row(s, profile, now):
+    """A Bot's stored session as the dashboard lists it, `parent_session_id` and `created_source` included."""
+    last = B["freshest"](s)
+    return {
+        "id": s["id"], "source": s["source"], "created_source": s["source"], "title": s["title"],
+        "started_at": s["started_at"], "ended_at": s.get("ended_at"), "end_reason": s.get("end_reason"),
+        "message_count": len(s["messages"]), "parent_session_id": s.get("parent_session_id"),
+        "last_active": last, "last_activity_at": last, "last_read_at": None, "preview": B["preview_of"](s),
+        "unread": False, "is_active": s.get("ended_at") is None and now - last < 300, "archived": False, "pinned": False,
+        "profile": profile, "is_default_profile": False,
+    }
+
+
 def dashboard_row(s, now):
     """hermes_state_sessions.py's row plus what the router adds; `unread` is session_unread()."""
     row = {k: v for k, v in s.items() if not k.startswith("_")}
     # The dashboard sends the stored cells, `created_source` among them; the API server's rows leave it out.
     row["created_source"] = s.get("_created_source") or s["source"]
+    row.setdefault("parent_session_id", None)
     read = s.get("_last_read_at")
     last = s["_last"]
     row.update({

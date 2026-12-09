@@ -98,7 +98,16 @@ BOT_RUNS = [
     ("job_watch", 0, 18, "MLX 0.31 is out: faster quantized matmul on M4.", None),
     ("job_reading", "friday", 9, None, "The reading list folder was moved. Nothing was sent."),
     ("job_disks", None, 12, "tank 71% · backup 41%. The last scrub repaired 0B.", None),
+    # Today's quiet run and failed run, by minutes ago so they stay today however early it is
+    # (Tasks, docs/neo-tasks.md §3).
+    ("job_digest", "100m", 7, "[SILENT]", None),
+    ("job_disks", "70m", 4, None, "The NAS didn't answer over SSH. Nothing was sent."),
 ]
+
+# A run of a one-time routine Hermes has since removed: its session stays, and no job's runs claim
+# it (Tasks, docs/neo-tasks.md §2).
+ORPHAN_RUN = ("researcher", "cron_job_gone_flight", "Check the flight to Porto", 150,
+              "Check TP1950 is on time and say if not.", "TP1950 left on time; it lands at 14:05.")
 
 
 def seed_bot_runs():
@@ -116,6 +125,8 @@ def seed_bot_runs():
             continue
         if ago is None:
             start = datetime.datetime.fromisoformat(job["last_run_at"]).timestamp() - 3
+        elif isinstance(ago, str) and ago.endswith("m"):
+            start = now - int(ago[:-1]) * 60
         else:
             if ago == "friday":
                 ago = (time.localtime().tm_wday - 4) % 7
@@ -128,6 +139,7 @@ def seed_bot_runs():
         sid = f"cron_{job_id}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(start))}"
         name = job["name"].split("] ", 1)[-1]
         B["add_session"](profile, name, source="cron", started=start, sid=sid)
+        B["STORED"][sid]["ended_at"] = start + seconds
         if answer or error:
             B["add_message"](sid, "user", job["prompt"], start)
         if answer:
@@ -138,6 +150,12 @@ def seed_bot_runs():
             "last_active": start + seconds, "message_count": count, "preview": job["prompt"][:60] if count else "",
             "end_reason": "error" if error else "cron_complete", "error": error, "cron_job_id": job_id,
             "is_active": False, "scheduler_owned": True, "profile": profile})
+    profile, sid, name, minutes, prompt, answer = ORPHAN_RUN
+    start = now - minutes * 60
+    B["add_session"](profile, name, source="cron", started=start, sid=sid)
+    B["add_message"](sid, "user", prompt, start)
+    B["add_message"](sid, "assistant", answer, start + 11)
+    B["STORED"][sid]["ended_at"] = start + 11
     for job_id in (job_id for jobs in B["CRON"].values() for job_id in jobs):
         runs = rows.setdefault(job_id, [])
         runs.sort(key=lambda r: r["started_at"], reverse=True)

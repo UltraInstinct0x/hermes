@@ -202,8 +202,11 @@ def seed():
             summary="Running swift test · 212 of 240 passed. Two failures in ReconnectTests are the old sleep timer; fixing next.")
     LOGS[reconnect["id"]] = ["Building for debugging...", "Test Suite ReconnectTests started", "✔ testBackoffCaps (0.02 s)",
                              "✘ testResumeAfterSleep: timeout", "… 212 of 240 passed"]
+    # Asked for on Telegram: the card names the chat that made it (`session_id`, kanban_db.py), which
+    # seed_worker_chats stores in Ops's profile (Tasks, docs/neo-tasks.md §2).
     swift_collections = new_card("hermes-app", "t_1b5577d0", "Bump swift-collections to 1.2", "running", assignee="ops",
-                                 created=t - 2 * 3600, started_at=t - 14 * 60, last_heartbeat_at=t - 9 * 60)
+                                 created=t - 2 * 3600, started_at=t - 14 * 60, last_heartbeat_at=t - 9 * 60,
+                                 session_id="tg_ops_bump")
     add_run(swift_collections, status="running", started=t - 14 * 60, beat=t - 9 * 60, summary="Resolving packages…")
     LOGS[swift_collections["id"]] = ["Fetching https://github.com/apple/swift-collections", "Resolving packages…"]
 
@@ -235,6 +238,11 @@ def seed():
     emit(review, "review_requested", {"reviewer": "scout"}, at=t - 10 * 60)
     emit(review, "pr_acceptance", receipt(True), at=t - 10 * 60)
     add_comment(review, "scout", "Checked every screen in both appearances. The two colour fixes match the tokens doc.", t - 10 * 60)
+
+    # Finished by Research Buddy twenty minutes ago, so Tasks has a card done today whatever the hour.
+    new_card("hermes-app", "t_5a0c7e21", "Summarise the KV cache paper", "done", assignee="researcher",
+             created=t - 3 * 3600, started_at=t - 50 * 60, completed_at=t - 20 * 60, workspace_kind="scratch",
+             summary="Prefix reuse cuts time to first token by 38% on long prompts; notes are in the card.")
 
     done_titles = [("Snapshot the onboarding screens", "default"), ("Cache Bot faces on disk", "default"),
                    ("Translate the Settings strings", "writer"), ("Rotate the APNs key", "ops"),
@@ -879,6 +887,15 @@ def seed_worker_chats():
     B["add_message"](sid, "user", "Work on t_4d90a91c: Fix the reconnect after sleep.", ts=time.time() - 6 * 60)
     B["add_message"](sid, "assistant", "Reproduced it: after sleep the socket keeps its old backoff. Running swift test now.",
                      ts=time.time() - 20)
+    # The Telegram chat that asked Ops for the swift-collections card.
+    if "ops" in B.get("PROFILES", {}):
+        asked = "tg_ops_bump"
+        with B["LOCK"]:
+            B["STORED"].pop(asked, None)
+            B["add_session"]("ops", "Bump swift-collections", source="telegram", started=time.time() - 20 * 60, sid=asked)
+        B["add_message"](asked, "user", "Can you bump swift-collections to 1.2 in the app?", ts=time.time() - 20 * 60)
+        B["add_message"](asked, "assistant", "Made a card for it on the Hermes App board; I'm on it.", ts=time.time() - 20 * 60 + 12)
+        B["STORED"][asked]["ended_at"] = time.time() - 20 * 60 + 12
 
 
 def chat_turn(sid, text):
