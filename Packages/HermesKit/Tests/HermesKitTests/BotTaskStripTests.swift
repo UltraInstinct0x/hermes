@@ -85,17 +85,19 @@ struct BotTaskStripTests {
         ]
         let strip = BotTaskStrip(profile: "writer", sources: [try source("app", cards)], now: now)
 
-        #expect(strip.sections.map(\.group) == [.needsYou, .running, .review, .ready, .waiting, .done])
+        #expect(strip.sections.map(\.group) == [.needsYou, .stopped, .running, .review, .ready, .waiting, .done])
         func ids(_ group: BotTaskStrip.Group) -> Set<String> {
             Set(strip.sections.first { $0.group == group }?.cards.map(\.card.id) ?? [])
         }
-        #expect(ids(.needsYou) == ["n", "g"])
+        // A card that gave up or a flaky block is stopped, not waiting on you (`BoardCardAttention`).
+        #expect(ids(.needsYou) == ["n"])
+        #expect(ids(.stopped) == ["g", "b"])
         #expect(ids(.running) == ["ru", "st"])
         #expect(ids(.review) == ["v"])
         #expect(ids(.ready) == ["r"])
-        #expect(ids(.waiting) == ["t", "tr", "sc", "b", "w"])
+        #expect(ids(.waiting) == ["t", "tr", "sc", "w"])
         #expect(ids(.done) == ["d"])
-        #expect(strip.sections.map(\.count) == [2, 2, 1, 1, 5, 1])
+        #expect(strip.sections.map(\.count) == [1, 2, 2, 1, 1, 4, 1])
         #expect(strip.count == 12)
         if case .stale = strip.card("app/st")?.state {} else { Issue.record("a quiet run reads as stale") }
         if case .gaveUp(let tries) = strip.card("app/g")?.state { #expect(tries == 3) } else { Issue.record("gave up") }

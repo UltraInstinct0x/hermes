@@ -214,26 +214,32 @@ cards left out and done cards for 24 hours. The line counts the groups ("2 need 
 
 | Group | Cards |
 |---|---|
-| Needs you | Waiting for an answer, or stopped after its tries |
+| Needs you | Waiting for an answer (`BoardCardAttention.needsYou`, the rule Needs You and its badge use too) |
+| Stopped | Stopped after a flaky failure (`block_kind: transient`) or after its tries: nobody is asked anything, so not orange ("Stopped", "Stopped after 2 tries") |
 | Running | Running, quiet ones too ("No word for 9 minutes") |
 | In review | Review |
 | Ready | Ready |
-| Waiting | To do, triage, scheduled, blocked for a while, after other cards, split |
+| Waiting | To do, triage, scheduled, after other cards, split |
 | Done | Done in the last 24 hours |
 
 The list shows group headers when there is more than one group, five cards and every card that
 needs you, then Show All N Cards. With cards from more than one board, each row names its board.
-A row is the card's title and its state badge, as the Board draws it. At the accessibility sizes
-the badge grows with its text and wraps, so "Stopped after 3 tries" reads whole.
+A row is the card's title (at most two lines) and its state badge, as the Board draws it. At the
+accessibility sizes the badge grows with its text and wraps, so "Stopped after 3 tries" reads whole.
+The open list over the pill is as wide as it's designed to be (382 pt, the column at the largest
+sizes), centred on the pill and kept 16 pt inside the screen, whatever the pill's own width
+(`BotCardsPanelPlacement`): a panel as narrow as a one-group pill wrapped every title a word a
+line and cut the badge to "Sto…" (2026-12-09).
 
 | Action | Call | Notes |
 |---|---|---|
 | Read the cards | `GET /boards` and `GET /workflow`, then `GET /board?board=` for each board | Again every 30 s while the chat is on screen (not while a Mac app is behind other apps), and at once when the gateway comes back. Cards after others read `GET /tasks/{id}` for how many are still open, as the Board does |
-| Inspect | No call | Opens the card on its project's Board (`openCard`). A tap on the row on iOS; Return on the Mac |
-| Open Chat | `GET /api/sessions?source=kanban&cwd_prefix=…` for a card run in this gateway's profile, else the card's `session_id` | Only on a card with a chat, looked up when the list opens |
+| Inspect | No call (`GET /boards` when the card's board isn't known) | Opens the card on its Board (`openCard`): its project's, or in Neo a board no project owns by its slug (`BoardAddress`, Hermes's `default` board). A tap on the row on iOS; Return on the Mac |
+| Open Chat | `GET /api/sessions?source=kanban&cwd_prefix=…` for a card run in this gateway's profile, else the card's `session_id`; in Neo `GET /tasks/{id}` for whose chat that is | Only on a card with a chat, looked up when the list opens. Neo opens the `session_id` in the profile that made the card (`BoardCardChatOwner`, `docs/board.md` §1) |
+| Retry | `PATCH /tasks/{id}?board= {status: "ready"}` | Only on a stopped card whose workflow allows Blocked → Ready. "Ready · now" until Hermes answers; a refusal says "Couldn't retry it." |
 | Mark Done | `PATCH /tasks/{id}?board= {status: "done"}` | Only where the board's workflow allows a move to Done, never on a done card. The card reads "Done · now" at once and stays in place; a spinner takes the menu's place after 0.5 s. Then the board is read again |
 
-On iOS a row's ellipsis or a long press offers Inspect, Open Chat and Mark Done; a row with only
+On iOS a row's ellipsis or a long press offers Inspect, Open Chat, Retry and Mark Done; a row with only
 Inspect has no ellipsis. On the Mac the buttons show under the pointer or with focus, each with a
 help tag, and a right click offers the same. Up and Down move between cards, Esc closes the popover.
 

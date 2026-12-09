@@ -118,6 +118,7 @@ enum BoardCopy {
     static func line(_ group: BotTaskStrip.Group, count: Int) -> String {
         switch group {
         case .needsYou: count == 1 ? String(localized: "1 needs you") : String(localized: "\(count) need you")
+        case .stopped: String(localized: "\(count) stopped")
         case .running: String(localized: "\(count) running")
         case .review: String(localized: "\(count) in review")
         case .ready: String(localized: "\(count) ready")
@@ -130,6 +131,7 @@ enum BoardCopy {
     static func name(_ group: BotTaskStrip.Group) -> String {
         switch group {
         case .needsYou: String(localized: "Needs you")
+        case .stopped: String(localized: "Stopped")
         case .running: String(localized: "Running")
         case .review: String(localized: "In review")
         case .ready: String(localized: "Ready")
@@ -154,6 +156,9 @@ enum BoardCopy {
             return (String(localized: "\(done) of \(total) done"), nil, .neutral)
         case .idle:
             return (BoardColumn(key: item.card.column, label: "").title, nil, .neutral)
+        case .blocked:
+            // A flaky block: stopped, like a card that gave up (`BoardCardAttention`).
+            return (String(localized: "Stopped"), "pause.circle.fill", .neutral)
         default:
             guard let badge = badge(for: item.state, checks: nil, now: now) else {
                 return (BoardColumn(key: item.card.column, label: "").title, nil, .neutral)

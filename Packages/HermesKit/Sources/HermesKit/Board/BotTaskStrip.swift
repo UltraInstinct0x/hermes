@@ -7,8 +7,10 @@ import Foundation
 public struct BotTaskStrip: Hashable, Sendable {
     /// The groups, in the order the line and the list show them.
     public enum Group: Int, CaseIterable, Comparable, Hashable, Sendable {
-        /// Waiting for an answer, or stopped after its tries.
+        /// Waiting for an answer (`BoardCardAttention.needsYou`).
         case needsYou
+        /// Stopped after a flaky failure or its tries: retry or mark done, nobody is asked.
+        case stopped
         /// Running, quiet ones included.
         case running
         case review
@@ -48,6 +50,8 @@ public struct BotTaskStrip: Hashable, Sendable {
         public var group: Group
         /// The workflow lets a person move it to Done from where it is.
         public var canMarkDone: Bool
+        /// A stopped card the workflow lets a person send back to Ready.
+        public var canRetry = false
 
         /// Boards keep their own cards, so the id carries the board.
         public var id: String { board + "/" + card.id }
@@ -84,7 +88,8 @@ public struct BotTaskStrip: Hashable, Sendable {
                 let entry = Card(
                     card: card, board: source.board.slug, boardName: source.board.name ?? source.board.slug,
                     projectID: source.board.projectID ?? card.projectID, state: state, group: group,
-                    canMarkDone: card.column != "done" && source.workflow.allows(from: card.column, to: "done")
+                    canMarkDone: card.column != "done" && source.workflow.allows(from: card.column, to: "done"),
+                    canRetry: source.workflow.allowsRetry(card)
                 )
                 grouped[group, default: []].append(entry)
                 boards.insert(source.board.slug)
@@ -98,8 +103,10 @@ public struct BotTaskStrip: Hashable, Sendable {
 
     /// Which group a card is in; nil for a card done more than a day ago (or at no known time).
     static func group(_ card: BoardCard, state: BoardCardState, now: Date) -> Group? {
+        if let attention = card.attention { return attention == .needsYou ? .needsYou : .stopped }
         switch state {
-        case .needsYou, .gaveUp: return .needsYou
+        case .needsYou: return .needsYou
+        case .gaveUp: return .stopped
         case .running, .stale: return .running
         case .review: return .review
         case .done(let at):

@@ -475,6 +475,7 @@ private struct BotCardRow: View {
     private var refusal: BotCardsModel.Refusal? { model.refusals[item.id] }
     private var hasChat: Bool { model.chats[item.id] != nil }
     private var offersDone: Bool { item.canMarkDone && !isSaving }
+    private var offersRetry: Bool { item.canRetry && !isSaving }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -483,6 +484,7 @@ private struct BotCardRow: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(item.group == .done ? Theme.secondaryText : Theme.primaryText)
                     .multilineTextAlignment(.leading)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 stateLine
                 if let refusal {
@@ -534,6 +536,9 @@ private struct BotCardRow: View {
             if hasChat {
                 Button(String(localized: "Open Chat")) { model.openChat(item) }
             }
+            if offersRetry {
+                Button(String(localized: "Retry")) { retry() }
+            }
             if offersDone {
                 Button(String(localized: "Mark Done")) { markDone() }
             }
@@ -549,6 +554,7 @@ private struct BotCardRow: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
         return layout {
             badge
+                .layoutPriority(1)
             if namesBoard {
                 Text(item.boardName)
                     .font(.caption)
@@ -561,7 +567,11 @@ private struct BotCardRow: View {
     @ViewBuilder
     private var badge: some View {
         if isSaving {
-            BotCardBadge(title: String(localized: "Done · now"), symbol: "checkmark", style: .neutral)
+            if model.savingTo[item.id] == "ready" {
+                BotCardBadge(title: String(localized: "Ready · now"), symbol: "arrow.clockwise", style: .neutral)
+            } else {
+                BotCardBadge(title: String(localized: "Done · now"), symbol: "checkmark", style: .neutral)
+            }
         } else if item.group == .running {
             // Running counts up: once a minute, and only while the row is on screen.
             TimelineView(.everyMinute) { context in
@@ -586,6 +596,10 @@ private struct BotCardRow: View {
                 hoverButton("Inspect", symbol: "arrow.right.circle") { model.inspect(item) }
                 if hasChat {
                     hoverButton("Open Chat", symbol: "bubble.left") { model.openChat(item) }
+                }
+                if item.canRetry {
+                    hoverButton("Retry", symbol: "arrow.clockwise") { retry() }
+                        .disabled(isSaving)
                 }
                 if item.canMarkDone {
                     hoverButton("Mark Done", symbol: "checkmark.circle") { markDone() }
@@ -637,6 +651,9 @@ private struct BotCardRow: View {
         if hasChat {
             Button(String(localized: "Open Chat"), systemImage: "bubble.left") { model.openChat(item) }
         }
+        if offersRetry {
+            Button(String(localized: "Retry"), systemImage: "arrow.clockwise") { retry() }
+        }
         if offersDone {
             Button(String(localized: "Mark Done"), systemImage: "checkmark.circle") { markDone() }
         }
@@ -646,8 +663,16 @@ private struct BotCardRow: View {
         Task { await model.markDone(item) }
     }
 
+    private func retry() {
+        Task { await model.retry(item) }
+    }
+
     private var spokenLabel: String {
-        if isSaving { return String(localized: "\(item.card.title), Done, saving") }
+        if isSaving {
+            return model.savingTo[item.id] == "ready"
+                ? String(localized: "\(item.card.title), Ready, saving")
+                : String(localized: "\(item.card.title), Done, saving")
+        }
         var parts = [item.card.title, BoardCopy.spoken(item, now: model.now)]
         if namesBoard { parts.append(String(localized: "\(item.boardName) board")) }
         if let refusal { parts.append(refusal.words) }

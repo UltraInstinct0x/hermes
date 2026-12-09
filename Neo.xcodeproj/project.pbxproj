@@ -264,6 +264,7 @@
 		94FDDCE750AC8B7ADB96E6C9 /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE6E994B00715B16F3334D5 /* WidgetStore.swift */; };
 		9510BD17BDF3AF90CB189559 /* SearchPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE22E11047693AECC480C3E9 /* SearchPalette.swift */; };
 		9602BD546F3E6B8E88F54058 /* GraphAudioDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F6561D6823861AB1D48F215 /* GraphAudioDevice.swift */; };
+		968C824E99E1B842BA64045A /* BotWorkspace+CardChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1213E23BAAE5D46719A0F19C /* BotWorkspace+CardChat.swift */; };
 		96DAA9F5DAC0A3A49E4608F5 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77887F65F2F3C7C072F694AF /* VoiceRecorder.swift */; };
 		96DE1AD3FAB578565F82BFA8 /* ScrollRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6529EDC7F38883CD1B4CD09 /* ScrollRun.swift */; };
 		9700EAFDDFBE745FF9537E50 /* CommandViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F374229475B62454D0434765 /* CommandViews.swift */; };
@@ -550,6 +551,7 @@
 		0FEA17A0022E751697D8C9D4 /* RequestCardUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestCardUITests.swift; sourceTree = "<group>"; };
 		10F59289CFCBE41BFA015525 /* ThingsWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThingsWidgets.swift; sourceTree = "<group>"; };
 		1212F8195830ECC3B0CC580D /* NeoClientIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoClientIdentity.swift; sourceTree = "<group>"; };
+		1213E23BAAE5D46719A0F19C /* BotWorkspace+CardChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BotWorkspace+CardChat.swift"; sourceTree = "<group>"; };
 		12D6F47CA9431B118482A257 /* MacSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSearchField.swift; sourceTree = "<group>"; };
 		14530C6428410E220EFE0E45 /* BotEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotEditorView.swift; sourceTree = "<group>"; };
 		1480AD6D369A5E3875A2E76B /* NeoRequestSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoRequestSources.swift; sourceTree = "<group>"; };
@@ -1367,6 +1369,7 @@
 			isa = PBXGroup;
 			children = (
 				E146EA9C1CEB3B2365BB9416 /* Phone */,
+				1213E23BAAE5D46719A0F19C /* BotWorkspace+CardChat.swift */,
 				A4681DD5C1B873B3FA5A5A10 /* CodexLiveLane.swift */,
 				A1A351BBAFD484907F59FA9A /* ConversationModel+Compaction.swift */,
 				B31E4E47085CE3402F88C016 /* ConversationModel+Ledger.swift */,
@@ -2277,6 +2280,7 @@
 				A36CB9E9476CD37F84CC5739 /* BotRosterSections.swift in Sources */,
 				F862570F38569A29FD0AF749 /* BotSheet.swift in Sources */,
 				18423BCB77166E3691FEFEE1 /* BotVoiceModel.swift in Sources */,
+				968C824E99E1B842BA64045A /* BotWorkspace+CardChat.swift in Sources */,
 				58FD907BD7B2CE20BBE89297 /* BotWorkspace.swift in Sources */,
 				B0F184621267109942102E38 /* BrowserController.swift in Sources */,
 				C03B5A0F810AB434D6630539 /* BrowserControllerScript.swift in Sources */,

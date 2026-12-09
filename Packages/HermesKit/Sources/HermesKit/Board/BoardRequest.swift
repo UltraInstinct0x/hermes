@@ -46,11 +46,11 @@ public struct BoardRequest: Identifiable, Hashable, Sendable {
         self.askedAt = askedAt
     }
 
-    /// A card waiting on a person: `blocked`, and not a block that clears on its own (`transient`)
-    /// or a run that gave up (`BoardCard.needsPerson`). A card blocked twice for the same reason
-    /// moves to Triage (`block_loop_detected`) and is left to the Board.
+    /// A card waiting on a person (`BoardCardAttention.needsYou`, the rule the card badge uses
+    /// too): not a flaky block (`transient`) or a run that gave up, which are stopped. A card
+    /// blocked twice for the same reason moves to Triage (`block_loop_detected`) and is left to the Board.
     public static func isWaiting(_ card: BoardCard) -> Bool {
-        card.column == "blocked" && card.needsPerson
+        card.attention == .needsYou
     }
 
     /// The request a card's detail describes, or nil when it no longer waits on a person.

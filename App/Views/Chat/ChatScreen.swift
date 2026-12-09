@@ -776,9 +776,10 @@ struct ChatScreen: View {
     private var botCardsPanel: some View {
         if botCardsPanelIsOpen, let botCards, let pill = botCardsPillFrame,
            case .bar(_, _, let isLarge) = botCardsPlacement {
+            let placed = BotCardsPanelPlacement.place(pill: pill, layer: botCardsLayerFrame, isLarge: isLarge)
             BotCardsPanel(model: botCards, isLarge: isLarge, maxHeight: botCardsPanelHeight(below: pill))
-                .frame(width: pill.width)
-                .padding(.leading, max(0, pill.minX - botCardsLayerFrame.minX))
+                .frame(width: placed.width)
+                .padding(.leading, placed.leading)
                 .padding(.top, max(0, pill.minY - botCardsLayerFrame.minY))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.92, anchor: panelAnchor(pill)).combined(with: .opacity))
