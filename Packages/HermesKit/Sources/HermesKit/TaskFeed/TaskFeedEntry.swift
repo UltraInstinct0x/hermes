@@ -115,8 +115,8 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
 
 /// What woke a Bot (`docs/neo-tasks.md` §1): the row's header after the Bot's name.
 public enum WakeReason: Hashable, Sendable {
-    /// One of its routines. `oneTime` is a routine set to run once (`repeat == "once"`); `selfSet` one a Bot
-    /// set for itself (`CronDeliveries.Job.setByBot`).
+    /// One of its routines. `oneTime` is a routine set to run once (`BotRoutine.isOneTime`); `selfSet` a
+    /// one-time routine a Bot set for itself (`CronDeliveries.Job.setByBot`, `isSelfSetFollowUp`).
     case routine(oneTime: Bool, selfSet: Bool = false)
     case card
     /// A message on another surface, by the session's `source` (`telegram`, `webhook`…).

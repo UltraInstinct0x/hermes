@@ -17,9 +17,11 @@ and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskF
   wake and the sections follow it. Hidden when the gateway has one Bot.
 - **Wakes next:** the earliest next run among the chosen Bots' running routines ("18:00 · Research
   Buddy · Daily digest"), and below it the next follow-up, when that is another routine
-  (`NextWake.pick`): "Follow-up it set itself: …" for a routine a Bot set for itself (§3), else
-  "One-time: …" for one set to run once. The first line ends "· Follow-up it set itself" or
-  "· One-time" the same way. Paused routines, routines with no next run and next
+  (`NextWake.pick`): a follow-up is a routine set to run once (`repeat: "once"`, or a one-shot
+  schedule, "once at …" / "once in …"). "Follow-up it set itself: …" when a Bot set it for itself
+  (§3), else "One-time: …". A repeating routine is never a follow-up, even one a Bot made from a
+  chat (it has an `origin` too): it is a routine that hasn't run yet. The first line ends
+  "· Follow-up it set itself" or "· One-time" the same way. Paused routines, routines with no next run and next
   runs already past (a stale schedule) are left out; no card when nothing is scheduled.
 - **Now, Today, Yesterday** by the person's calendar (`TaskFeedSections`). A live row is under Now
   whatever day it started; older rows are left out.
@@ -112,7 +114,7 @@ Deviations from the design canvas (drawn → v1 → what unlocks it):
 | Drawn | v1 | Unlocked by |
 |---|---|---|
 | "Sent you a summary / the result" | v2: "Sent you: <the reply's first line>", from the box's harness route; without it, the reply's first line | Done (box plugin, not a fork) |
-| "Follow-up it set for itself" | v2: "Follow-up it set itself" for a routine with an `origin`. A follow-up a Bot sets from the app's own chats has none (`_origin_from_env` stamps none for the API server) and reads "One-time routine" | Hermes recording who created a job |
+| "Follow-up it set for itself" | v2: "Follow-up it set itself" for a one-time routine with an `origin` (a repeating one with an `origin` reads as a routine). A follow-up a Bot sets from the app's own chats has none (`_origin_from_env` stamps none for the API server) and reads "One-time routine" | Hermes recording who created a job |
 | "Decided: …" | Dropped | No source |
 | "Stayed quiet" everywhere | Routine runs only (from the ledger, else `CronSilence`); chats and cards have no delivery record | v3 |
 | Every wake in a reused chat | A session row proves only its first wake; later wakes in the same Telegram chat or Bot Chat aren't shown unless live | v3 |

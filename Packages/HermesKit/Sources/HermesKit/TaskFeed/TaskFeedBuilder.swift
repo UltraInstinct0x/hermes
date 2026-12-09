@@ -111,7 +111,8 @@ public enum TaskFeedBuilder {
                 let key = run.sessionID ?? "\(Int(run.startedAt?.timeIntervalSince1970 ?? 0))"
                 var entry = TaskFeedEntry(
                     id: "run:\(routine.id):\(key)", bot: bot,
-                    wake: .routine(oneTime: routine.isOneTime, selfSet: deliveries.setByBot(routine.id)),
+                    wake: .routine(oneTime: routine.isOneTime,
+                                   selfSet: routine.isSelfSetFollowUp(setByBot: deliveries.setByBot(routine.id))),
                     title: routine.title, startedAt: run.startedAt, endedAt: run.endedAt,
                     sessionID: run.sessionID, profile: run.profile ?? bot, routineID: routine.id,
                     nextRunAt: routine.isPaused ? nil : routine.nextRunAt)
