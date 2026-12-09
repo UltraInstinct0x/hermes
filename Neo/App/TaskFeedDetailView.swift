@@ -1,0 +1,207 @@
+import HermesKit
+import HermesPush
+import SwiftUI
+
+/// A run's detail (`docs/neo-tasks.md` §4): what woke the Bot, its to-dos, its helpers, what it
+/// learned and when it runs again, each card shown only when there's something to show, then the
+/// run's chat.
+struct TaskFeedDetailView: View {
+    let model: TaskFeedModel
+    let workspace: BotWorkspace
+    let entryID: String
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        let entry = model.entries(app: app, calendar: calendar).first { $0.id == entryID }
+        Group {
+            if let entry {
+                content(entry)
+                    .task(id: entry.sessionID) { await model.loadDetail(entry) }
+            } else {
+                StateMessage(symbol: "checklist", title: String(localized: "This run isn't in Tasks anymore"),
+                             message: String(localized: "Tasks shows today and yesterday."))
+            }
+        }
+        .background(Theme.canvas)
+        .navigationTitle("Run")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func content(_ entry: TaskFeedEntry) -> some View {
+        let detail = entry.sessionID.flatMap { model.details[$0] }
+        let conversation = model.loadedConversation(for: entry)
+        let todos = conversation.map(\.livePlan).flatMap { $0.isEmpty ? nil : $0 } ?? detail?.todos ?? []
+        let liveHelpers = conversation?.helpers.tracker.orderedTeams.flatMap { team in
+            team.order.compactMap { team.helpers[$0] }
+        } ?? []
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header(entry)
+                wokeFor(entry)
+                if entry.sessionID != nil, detail == nil, conversation == nil,
+                   !model.unreadableDetails.contains(entry.sessionID ?? "") {
+                    SkeletonRows(count: 2)
+                }
+                if !todos.isEmpty { todosCard(todos) }
+                if !entry.helpers.isEmpty || !liveHelpers.isEmpty { helpersCard(entry, live: liveHelpers) }
+                if let skills = detail?.createdSkills, !skills.isEmpty { learnedCard(skills) }
+                if entry.card == nil, let next = entry.nextRunAt { thenCard(next) }
+                if let session = entry.sessionID {
+                    Button("Open the run's chat", systemImage: "bubble.left.and.text.bubble.right") {
+                        model.openChat(session, profile: entry.profile ?? entry.bot, title: entry.title)
+                    }
+                    .cardButton()
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("tasks.openChat")
+                }
+            }
+            .frame(maxWidth: 660, alignment: .leading)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("tasks.detail")
+    }
+
+    private func header(_ entry: TaskFeedEntry) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(TaskFeedFormat.bot(entry.bot, roster: workspace.roster)) · \(TaskFeedFormat.wake(entry.wake))")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+            Text(VisibleText.of(entry.title))
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            TaskFeedOutcomeLine(outcome: entry.outcome, lineLimit: nil)
+            if let asked = entry.asked {
+                Button {
+                    workspace.pick(.needsYou)
+                } label: {
+                    Text("Asked you: \(VisibleText.of(asked)) · Needs You")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.warning)
+                        .multilineTextAlignment(.leading)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func wokeFor(_ entry: TaskFeedEntry) -> some View {
+        card(title: String(localized: "Woke for")) {
+            Text(wokeLine(entry))
+                .font(.subheadline)
+            if let card = entry.card {
+                Button("Open the card", systemImage: "rectangle.on.rectangle") { model.openCard(card) }
+                    .frame(minHeight: 44)
+            } else if entry.routineID != nil {
+                Button("Open routine", systemImage: "calendar.badge.clock") { model.openRoutine(entry) }
+                    .frame(minHeight: 44)
+            }
+        }
+    }
+
+    private func wokeLine(_ entry: TaskFeedEntry) -> String {
+        let when = entry.startedAt.map { TaskFeedFormat.when($0, calendar: calendar) }
+        let what: String = switch entry.wake {
+        case .routine: String(localized: "The routine \(VisibleText.of(entry.title))")
+        case .card: String(localized: "The card \(VisibleText.of(entry.title))")
+        case .platform: String(localized: "A message on \(TaskFeedFormat.wake(entry.wake))")
+        case .chat: String(localized: "A message in \(VisibleText.of(entry.title))")
+        }
+        return when.map { "\(what) · \($0)" } ?? what
+    }
+
+    private func todosCard(_ todos: [PlanItem]) -> some View {
+        let done = todos.filter { $0.status == .completed }.count
+        return card(title: String(localized: "To-dos · \(done) of \(todos.count) done")) {
+            ForEach(todos) { item in
+                Label {
+                    Text(VisibleText.of(item.content))
+                        .strikethrough(item.status == .cancelled)
+                } icon: {
+                    Image(systemName: symbol(item.status))
+                        .foregroundStyle(item.status == .completed ? Theme.primaryText : Theme.secondaryText)
+                }
+                .font(.subheadline)
+                .accessibilityLabel(Text("\(VisibleText.of(item.content)), \(statusLabel(item.status))"))
+            }
+        }
+    }
+
+    private func helpersCard(_ entry: TaskFeedEntry, live: [Helper]) -> some View {
+        card(title: String(localized: "Helpers")) {
+            ForEach(live) { helper in
+                HStack(spacing: 6) {
+                    if helper.status.isLive {
+                        ShimmerText(text: VisibleText.of(helper.goal), font: .subheadline, tone: .row)
+                    } else {
+                        Text(VisibleText.of(helper.goal)).font(.subheadline).lineLimit(2)
+                    }
+                }
+            }
+            ForEach(entry.helpers) { helper in
+                Button {
+                    model.openChat(helper.sessionID, profile: entry.profile ?? entry.bot, title: helper.title)
+                } label: {
+                    Label(VisibleText.of(helper.title), systemImage: "person.2")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("Opens the helper's chat"))
+            }
+        }
+    }
+
+    private func learnedCard(_ skills: [String]) -> some View {
+        card(title: String(localized: "Learned")) {
+            ForEach(skills, id: \.self) { name in
+                Label(String(localized: "Made a skill: \(VisibleText.of(name))"), systemImage: "book.closed")
+                    .font(.subheadline)
+            }
+        }
+    }
+
+    private func thenCard(_ next: Date) -> some View {
+        card(title: String(localized: "Then")) {
+            Text("Runs again \(TaskFeedFormat.when(next, calendar: calendar))")
+                .font(.subheadline)
+        }
+    }
+
+    private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .surface(radius: Theme.Radius.card)
+    }
+
+    private func symbol(_ status: PlanItem.Status) -> String {
+        switch status {
+        case .completed: "checkmark.circle.fill"
+        case .inProgress: "circle.dashed"
+        case .cancelled: "xmark.circle"
+        case .pending: "circle"
+        }
+    }
+
+    private func statusLabel(_ status: PlanItem.Status) -> String {
+        switch status {
+        case .completed: String(localized: "done")
+        case .inProgress: String(localized: "in progress")
+        case .cancelled: String(localized: "cancelled")
+        case .pending: String(localized: "to do")
+        }
+    }
+}

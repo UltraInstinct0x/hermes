@@ -21,6 +21,9 @@ struct QuickOpenView: View {
 
     enum Item: Hashable {
         case newChat, newBot, tasks, skills, pairDevice, settings
+        #if HERMES_NEO
+        case feed
+        #endif
         case bot(String)
         case session(String)
         case gateway(UUID)
@@ -235,6 +238,9 @@ struct QuickOpenView: View {
         case .newChat: "square.and.pencil"
         case .newBot: "plus"
         case .tasks: "calendar.badge.clock"
+        #if HERMES_NEO
+        case .feed: "checklist"
+        #endif
         case .skills: "book.closed"
         case .pairDevice: "qrcode"
         case .settings: "gearshape"
@@ -388,6 +394,9 @@ struct QuickOpenView: View {
             Row(item: .pairDevice, title: String(localized: "Pair a Device")),
             Row(item: .settings, title: String(localized: "Settings"), shortcut: "⌘,"),
         ]
+        #if HERMES_NEO
+        rows.insert(Row(item: .feed, title: String(localized: "Tasks")), at: rows.firstIndex { $0.item == .tasks }.map { $0 + 1 } ?? rows.endIndex)
+        #endif
         return rows
     }
 
@@ -434,6 +443,11 @@ struct QuickOpenView: View {
         case .tasks:
             workspace.selection = .tasks
             dismiss()
+        #if HERMES_NEO
+        case .feed:
+            workspace.selection = .feed
+            dismiss()
+        #endif
         case .skills:
             workspace.selection = .skills
             dismiss()
