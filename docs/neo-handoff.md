@@ -52,13 +52,13 @@ Last updated 2026-12-09.
 
 1. **Tasks fixes** (`neo-tasks-chats-output`): chats from Discord, Telegram and the app leave Tasks (only `cron`, `kanban` and `subagent` sessions count, [Neo tasks](neo-tasks.md) §2); #53's two stale UI tests use the pills and slot 1's pin.
    - **Full script output: done, without box code.** No cron route serves an output doc, but the dashboard's own file preview (`GET /api/fs/read-text`, which the Inspector already uses) reads it at `<hermes_home>/cron/output/<job>/<stem>.md`, the home from `GET /api/cron/jobs/{id}`; refusals keep the preview ([Neo tasks](neo-tasks.md) §4a). No `hermes-bot-harness` route is needed.
+2. **Library v1** (`neo-library-v1`, in review): slot 3's default, the search-or-ask results hand off to it, artifacts, media and files from the newest page of each recent chat indexed on the device (metadata only, per gateway), and the nav's Tasks dot lit only by Tasks' allowlist ([Neo library](neo-library.md); what's left in its §6).
 
 **Next, in order**
 
-1. **Library** (slot 3 default): the search-or-ask results move here and a tapped result switches the nav to Library; media, artifacts and files indexed on the device.
-2. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
-3. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
-4. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
+1. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
+2. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
+3. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
 
 **Waiting on Goku**
 
