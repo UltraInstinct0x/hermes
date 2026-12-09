@@ -243,6 +243,7 @@ def seed():
     new_card("hermes-app", "t_5a0c7e21", "Summarise the KV cache paper", "done", assignee="researcher",
              created=t - 3 * 3600, started_at=t - 50 * 60, completed_at=t - 20 * 60, workspace_kind="scratch",
              summary="Prefix reuse cuts time to first token by 38% on long prompts; notes are in the card.")
+    seed_default_board(t)
 
     done_titles = [("Snapshot the onboarding screens", "default"), ("Cache Bot faces on disk", "default"),
                    ("Translate the Settings strings", "writer"), ("Rotate the APNs key", "ops"),
@@ -288,6 +289,35 @@ def board_card(card):
     if card.get("consecutive_failures"):
         d["warnings"] = {"count": 1, "kinds": {"repeated_failures": 1}, "latest_at": now(), "highest_severity": "error"}
     return d
+
+
+# The card Goku met on 2026-12-09, renamed for the mock: made by one Bot (Research Buddy, `researcher`) from its own
+# chat for another (Ada, `writer`), on Hermes's `default` board, which no project owns. Its `session_id` is a chat
+# only Research Buddy's profile has (`_persisted_session_id`), so Open Chat in the gateway's own profile opened an
+# empty chat. It stopped after a flaky failure and its tries (`block_kind: transient`). Ada's own worker then made a
+# follow-up card that inherits the chat (`inherit_creator_origin`): `created_by` is Ada, the chat still Research
+# Buddy's, and its `created` event names the card it came from (`creator_task_id`).
+ORIGIN_CHAT = "local-9dc5e9690f3b4a2c"
+STOPPED_CARD = "t_074be986"
+FOLLOW_UP_CARD = "t_074be987"
+
+
+def seed_default_board(t):
+    BOARDS["default"] = {"slug": "default", "name": "Default", "project_id": None, "default_workdir": None,
+                         "created_at": t - 60 * 86400}
+    stopped = new_card("default", STOPPED_CARD, "Draft the 2.4 release notes from the merged PRs", "blocked",
+                       assignee="writer", created=t - 5 * 3600, workspace_kind="scratch", created_by="researcher",
+                       session_id=ORIGIN_CHAT, block_kind="transient", consecutive_failures=2,
+                       last_failure_error="The model provider timed out twice.")
+    emit(stopped, "created", {"assignee": "writer", "status": "ready"}, at=t - 5 * 3600)
+    for attempt in range(2):
+        add_run(stopped, status="crashed", started=t - (4 - attempt) * 3600, ended=t - (4 - attempt) * 3600 + 300,
+                outcome="crashed", error="The model provider timed out.")
+    emit(stopped, "blocked", {"reason": "The model provider timed out twice.", "kind": "transient", "recurrences": 1,
+                              "source_status": "running"}, at=t - 3 * 3600)
+    follow_up = new_card("default", FOLLOW_UP_CARD, "Check the release notes' links", "todo", assignee="writer",
+                         created=t - 4 * 3600, workspace_kind="scratch", created_by="writer", session_id=ORIGIN_CHAT)
+    emit(follow_up, "created", {"assignee": "writer", "status": "todo", "creator_task_id": STOPPED_CARD}, at=t - 4 * 3600)
 
 
 def board_of(query, body=None):
@@ -887,6 +917,16 @@ def seed_worker_chats():
     B["add_message"](sid, "user", "Work on t_4d90a91c: Fix the reconnect after sleep.", ts=time.time() - 6 * 60)
     B["add_message"](sid, "assistant", "Reproduced it: after sleep the socket keeps its old backoff. Running swift test now.",
                      ts=time.time() - 20)
+    # Research Buddy's own chat that made the default board's cards: only its profile has it.
+    if "researcher" in B.get("PROFILES", {}):
+        with B["LOCK"]:
+            B["STORED"].pop(ORIGIN_CHAT, None)
+            B["add_session"]("researcher", "Release notes from the merged PRs", source="desktop",
+                             started=time.time() - 5 * 3600 - 120, sid=ORIGIN_CHAT)
+        B["add_message"](ORIGIN_CHAT, "user", "Have Ada draft the 2.4 release notes from the merged PRs.",
+                         ts=time.time() - 5 * 3600 - 120)
+        B["add_message"](ORIGIN_CHAT, "assistant", "Made a card for Ada on the default board: she'll draft them from the merged PRs.",
+                         ts=time.time() - 5 * 3600)
     # The Telegram chat that asked Ops for the swift-collections card.
     if "ops" in B.get("PROFILES", {}):
         asked = "tg_ops_bump"

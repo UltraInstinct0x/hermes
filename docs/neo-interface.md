@@ -168,7 +168,7 @@ Deviations from the navigation rules board (drawn → this build → what unlock
 | Bots' grid and + in the top bar | Bots keep search and New in the bottom bar; All Bots is in the gateway menu | PR 3 (Bots) |
 | The list's composer: mic and Talk | One line with Send or Talk; dictation is the keyboard's | Reusing `ComposerView` on a draft that opens on send |
 | Routines row with its count | The row without a count | A count of every Bot's and the gateway's jobs |
-| A Board pin with no board used yet | Opens Projects | — (opening a board makes it) |
+| A Board pin with no board used yet | Opens the gateway's default board (`board:default`, `BoardAddress`), never made from here; the last board used once there is one | — |
 
 ## Composer
 

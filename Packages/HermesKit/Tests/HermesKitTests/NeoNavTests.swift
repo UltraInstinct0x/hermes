@@ -155,7 +155,19 @@ struct NeoNavPlaceTests {
 struct NeoNavBoardTests {
     @Test func theLastBoardWhileItsProjectIsListed() {
         #expect(NeoNavBoard.project(lastUsed: "p", listed: { $0 == "p" }) == "p")
-        #expect(NeoNavBoard.project(lastUsed: "gone", listed: { $0 == "p" }) == nil)
-        #expect(NeoNavBoard.project(lastUsed: nil, listed: { _ in true }) == nil)
+        // No board used yet, or its project gone: the gateway's default board, not Projects.
+        #expect(NeoNavBoard.project(lastUsed: "gone", listed: { $0 == "p" }) == "board:default")
+        #expect(NeoNavBoard.project(lastUsed: nil, listed: { _ in true }) == "board:default")
+        // A board no project owns, used last, opens again.
+        #expect(NeoNavBoard.project(lastUsed: "board:ops", listed: { _ in false }) == "board:ops")
+        #expect(NeoNavStacks.rootSelection(for: .board, lastBoard: NeoNavBoard.project(lastUsed: nil, listed: { _ in false })) == .board("board:default"))
+    }
+
+    @Test func boardAddresses() {
+        #expect(BoardAddress.slug("board:default") == "default")
+        #expect(BoardAddress.slug("p_123") == nil)
+        #expect(BoardAddress.slug("board:") == nil)
+        #expect(BoardAddress.of(board: BoardInfo(slug: "default")) == "board:default")
+        #expect(BoardAddress.of(board: BoardInfo(slug: "app", projectID: "p_app")) == "p_app")
     }
 }
