@@ -68,7 +68,9 @@ export function createCallBrain({ botKey, voiceProfile, gateway, ledger, sinks, 
       const canonical = row?.canonical_session
       // never invent the bot's chat: the desktop owns creating it
       if (!canonical?.id) return { ok: false, reason: 'the bot has no chat yet' }
-      const result = await gateway.request('session.resume', { session_id: canonical.id, profile: botProfile, source }, 60000)
+      // lazy + no inline images: a cold resume of a long Bot Chat (4783 rows, 2026-11-27) took 48 s and the ring timed out
+      // at the BFF; lazy builds the agent on the first delegation instead, images come back as "[image]" (3 s measured)
+      const result = await gateway.request('session.resume', { session_id: canonical.id, profile: botProfile, source, lazy: true, inline_images: false }, 60000)
       if (!result?.session_id) return { ok: false, reason: 'the gateway returned no session for the bot' }
       botRuntimeId = result.session_id
       botStoredId = result.stored_session_id ?? canonical.id
