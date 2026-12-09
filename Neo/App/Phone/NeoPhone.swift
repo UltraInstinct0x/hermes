@@ -31,6 +31,11 @@ final class NeoPhone {
     private(set) var isSyncing = false
     /// The last few changes Neo made or turned down, for Settings.
     private(set) var recent: [(summary: String, outcome: PhoneOutcome.Result, at: Date)] = []
+    /// Phone change alerts: the change's words, or only its kind (docs/neo-phone.md §4). Kept in the App Group, where
+    /// the notification service reads it; Neo's own phone notifications follow it too.
+    var alertDetail: PhoneNotice.AlertDetail = PhoneNotice.alertDetail(in: PushShared.current.defaults) {
+        didSet { PhoneNotice.setAlertDetail(alertDetail, in: PushShared.current.defaults) }
+    }
 
     @ObservationIgnored let calendar = NeoPhoneCalendar()
     @ObservationIgnored let alarms: any NeoPhoneAlarmSource

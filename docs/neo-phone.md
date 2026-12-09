@@ -23,6 +23,9 @@ Settings → Calls → Phone for your Bots (`NeoPhoneSettingsView`, `Neo/App/Pho
 - **Add without asking** (off by default): new events, reminders, alarms and timers apply at once and
   Neo posts a line saying what it did. Updates, completions, deletions, cancelling an alarm and running
   a shortcut always ask.
+- **Phone change alerts**: Show details (the default) or Hide details. With Show details a change's notification
+  reads with the Bot's line and the summary; with Hide details it reads only "A Bot wants to change your phone ·
+  Open Neo to see it." (§4). Approve and Decline work the same either way.
 - **Shortcuts Bots can run**: names as in the Shortcuts app, with an optional note for the Bots. Only
   listed shortcuts run, and each run asks first.
 - **Waiting for you**: the changes waiting for an answer, each with Approve (Run) and Decline.
@@ -122,6 +125,17 @@ X25519, HKDF-SHA256, ChaCha20-Poly1305). The silent push for an add without aski
 - Anything it can't open (no key, another phone's key, a sealed part for another change id, an older box) keeps
   the kind-level text. Approve and Decline still work: they answer `neoPhone.changeId`, and Neo reads the change
   itself from the box before it applies it.
+
+**Phone change alerts** (§1) decide what the notification shows. The choice is kept in the App Group's defaults
+(`PhoneNotice.alertDetail`, key `neo.phone.alertDetail`), so the notification service reads it with no network call.
+- **Show details** (the default): the service opens the sealed part and fills the alert, as above.
+- **Hide details**: the service leaves the push's kind-level text and doesn't open the sealed part. Neo's own phone
+  notifications (a change a sync found, "Done for your Bot", a failure) say "Open Neo to see it." instead of the
+  summary.
+- Either way the notification keeps its category and `neoPhone.changeId`, so Approve and Decline answer the same
+  change. iOS's own Show Previews setting (Settings → Notifications) still applies on top: with previews hidden
+  when locked, iOS shows only the app's name until Face ID unlocks, whichever option is chosen.
+- The push the box sends is the same under both options; Hide details changes only what this phone shows.
 
 Apple still sees that a Bot wants a change on this phone, whether it is a Shortcut run (the category) or an add
 made without asking (a silent push), when each push was sent, the device token and app, the change id, the random

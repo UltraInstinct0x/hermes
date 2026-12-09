@@ -7,8 +7,8 @@ import UserNotifications
 /// own key, and are opened here (`PhoneNotice`). Every other notice goes to upstream's `NotificationService`
 /// unchanged, so upstream's file stays as it is.
 ///
-/// If the change can't be opened (no key yet, another phone's key, an older box), the notification keeps the
-/// kind-level text; Approve and Decline still answer the change by its id.
+/// If the change can't be opened (no key yet, another phone's key, an older box), or the person chose Hide details,
+/// the notification keeps the kind-level text; Approve and Decline still answer the change by its id.
 nonisolated final class NeoNotificationService: UNNotificationServiceExtension, @unchecked Sendable {
     private let upstream = NotificationService()
 
@@ -24,10 +24,14 @@ nonisolated final class NeoNotificationService: UNNotificationServiceExtension, 
         upstream.serviceExtensionTimeWillExpire()
     }
 
-    /// The change's own words, its category (Approve or Run, and Decline) and thread; the original when it can't open.
+    /// The change's own words, its category (Approve or Run, and Decline) and thread; the original when it can't open
+    /// or the person chose Hide details (Settings → Phone for your Bots → Phone change alerts, in the App Group).
     static func fill(_ original: UNNotificationContent) -> UNNotificationContent {
-        let key = (try? PushShared.current.deviceKey(installation: PhoneNotice.keySlot)) ?? nil
-        guard let filled = PhoneNotice.open(original.userInfo, key: key),
+        let shared = PushShared.current
+        let detail = PhoneNotice.alertDetail(in: shared.defaults)
+        guard detail == .show else { return original }
+        let key = (try? shared.deviceKey(installation: PhoneNotice.keySlot)) ?? nil
+        guard let filled = PhoneNotice.open(original.userInfo, key: key, detail: detail),
               let content = original.mutableCopy() as? UNMutableNotificationContent
         else { return original }
         content.title = filled.title

@@ -77,4 +77,33 @@ struct PhoneNoticeTests {
         #expect(filled.body.hasPrefix("Run ⟨U+202E⟩"))
         #expect(filled.body.count == 400)
     }
+
+    // MARK: Phone change alerts (Show details / Hide details)
+
+    @Test func showDetailsFillsTheAlertAndHideDetailsKeepsTheKindOnlyText() {
+        let shown = PhoneNotice.open(Self.fromTheBox, key: Self.key, detail: .show)
+        #expect(shown?.title == "Ada wants to run a shortcut")
+        #expect(shown?.body == "Run “Log Water” with “500 ml”")
+        // Hidden: nothing is opened, so the push keeps "A Bot wants to run a shortcut" · "Open Neo to see it.", its
+        // category and its change id, and Approve / Decline answer the same change.
+        #expect(PhoneNotice.open(Self.fromTheBox, key: Self.key, detail: .hide) == nil)
+        #expect(PhoneNotice.changeID(Self.fromTheBox) == "ch_vector00000002")
+        #expect(PhoneNotice.hiddenTitle(.runShortcut) == "A Bot wants to run a shortcut")
+        #expect(PhoneNotice.hiddenTitle(.addEvent) == "A Bot wants to change your phone")
+        #expect(PhoneNotice.hiddenBody == "Open Neo to see it.")
+    }
+
+    @Test func theChoiceIsReadFromTheSharedDefaultsAndShowsDetailsUntilChosen() throws {
+        let suite = "PhoneNoticeTests.\(UUID().uuidString)"
+        let app = try #require(UserDefaults(suiteName: suite))
+        let notificationService = try #require(UserDefaults(suiteName: suite))
+        defer { app.removePersistentDomain(forName: suite) }
+        #expect(PhoneNotice.alertDetail(in: notificationService) == .show)
+        PhoneNotice.setAlertDetail(.hide, in: app)
+        #expect(PhoneNotice.alertDetail(in: notificationService) == .hide)
+        PhoneNotice.setAlertDetail(.show, in: app)
+        #expect(PhoneNotice.alertDetail(in: notificationService) == .show)
+        app.set("verbose", forKey: "neo.phone.alertDetail")
+        #expect(PhoneNotice.alertDetail(in: notificationService) == .show, "an unknown value shows details, the default")
+    }
 }

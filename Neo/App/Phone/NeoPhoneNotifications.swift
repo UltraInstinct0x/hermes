@@ -55,8 +55,8 @@ enum NeoPhoneNotifications {
     @MainActor
     static func ask(_ change: PhoneChange) async {
         let content = UNMutableNotificationContent()
-        content.title = change.kind == .runShortcut ? "A Bot wants to run a shortcut" : "A Bot wants to change your phone"
-        content.body = VisibleText.of(change.summary)
+        content.title = PhoneNotice.hiddenTitle(change.kind)
+        content.body = hidesDetails ? PhoneNotice.hiddenBody : VisibleText.of(change.summary)
         content.sound = .default
         content.categoryIdentifier = change.kind == .runShortcut ? runCategory : changeCategory
         content.threadIdentifier = threadID
@@ -67,13 +67,17 @@ enum NeoPhoneNotifications {
     /// A change made without asking: the person still hears about it.
     @MainActor
     static func announce(_ change: PhoneChange) async {
-        await post(title: "Done for your Bot", body: change.summary, id: change.id)
+        await post(title: "Done for your Bot", body: hidesDetails ? PhoneNotice.hiddenBody : change.summary, id: change.id)
     }
 
     @MainActor
     static func announceFailure(_ change: PhoneChange, note: String) async {
-        await post(title: "Couldn't do this for your Bot", body: "\(change.summary)\n\(note)", id: change.id)
+        await post(title: "Couldn't do this for your Bot", body: hidesDetails ? PhoneNotice.hiddenBody : "\(change.summary)\n\(note)", id: change.id)
     }
+
+    /// Phone change alerts set to Hide details: Neo's own phone notifications read like the box's kind-level push.
+    @MainActor
+    private static var hidesDetails: Bool { NeoPhone.shared.alertDetail == .hide }
 
     @MainActor
     private static func post(title: String, body: String, id: String) async {

@@ -60,6 +60,14 @@ struct NeoPhoneSettingsView: View {
             } footer: {
                 Text("Changing or deleting something, and running a shortcut, always asks first.")
             }
+            Section {
+                Picker("Phone change alerts", selection: $phone.alertDetail) {
+                    Text("Show details").tag(PhoneNotice.AlertDetail.show)
+                    Text("Hide details").tag(PhoneNotice.AlertDetail.hide)
+                }
+            } footer: {
+                Text("Hide details shows only “A Bot wants to change your phone · Open Neo to see it.” Approve and Decline work either way, and your iPhone's Show Previews setting still applies.")
+            }
             if !phone.waiting.isEmpty {
                 Section("Waiting for you") {
                     ForEach(phone.waiting) { change in
