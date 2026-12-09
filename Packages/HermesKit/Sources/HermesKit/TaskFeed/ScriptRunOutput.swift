@@ -6,9 +6,9 @@ import Foundation
 /// `GET /api/cron/jobs/{id}/runs` as a row in session shape: `source: cron_output`, an id
 /// `cron_output:<job>:<stem>` (or `:latest`, `:exec:<n>` for a fire that left no doc), no profile and
 /// no error (`hermes_cli/web_routers/cron.py` `_cron_output_run_row`, `_reconcile_cron_runs` at the
-/// pinned `eb729a56`). There is no session to open, and no route returns the doc whole: its text is
-/// the row's `preview`, the doc's first 180 characters with whitespace collapsed, `# Cron Job` header
-/// first. A fire's status, when Hermes knows it, is only in the title (`FAILED · <error>`,
+/// pinned `eb729a56`). There is no session to open, and the runs route gives only the row's
+/// `preview`, the doc's first 180 characters with whitespace collapsed, `# Cron Job` header first; the
+/// whole doc is read on its own (`ScriptRunDoc`). A fire's status, when Hermes knows it, is only in the title (`FAILED · <error>`,
 /// `_execution_status_title`), as Hermes Desktop reads it back (`outputRunStatus`).
 public struct ScriptRunOutput: Hashable, Sendable {
     /// What the script printed, as far as the preview reaches, without the doc's header. Nil when

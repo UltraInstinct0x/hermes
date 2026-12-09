@@ -26,6 +26,7 @@ def install(backend_globals, gateway_module):
     global B, G
     B, G = backend_globals, gateway_module
     B["HTTP_ROUTES"][("GET", "/api/sessions/search")] = search
+    B["SCRIPT_OUTPUT_DOCS"] = OUTPUT_DOCS
     seed()
     seed_script_runs()
     seed_runs()
@@ -174,11 +175,13 @@ def seed_bot_runs():
 # `_cron_output_run_row`): id `cron_output:<job>:<stem>`, no profile, no error, the preview the doc's first 180
 # characters with whitespace collapsed (its `# Cron Job` header first), the title that preview. A doc a failed
 # fire wrote is titled `FAILED · <error>`, and a failed fire with no doc is `cron_output:<job>:exec:<n>` with the
-# error as its preview (`_reconcile_cron_runs`). No route returns a doc whole. (profile, job id, name, fires:
+# error as its preview (`_reconcile_cron_runs`). No cron route returns a doc whole. (profile, job id, name, fires:
 # (minutes ago, kind, text)); profile None is the gateway's own.
 SCRIPT_JOBS = [
     ("ops", "job_heartbeat", "[bot:ops] NAS heartbeat", [
-        (12, "ok", "tank ONLINE 71% · backup ONLINE 41%\nscrub repaired 0B"),
+        (12, "ok", "tank ONLINE 71% · backup ONLINE 41%\nscrub repaired 0B\n\npool  disk  state   temp\ntank  sda   ONLINE  41°C\n"
+                   "tank  sdb   ONLINE  40°C\ntank  sdc   ONLINE  42°C\nbackup sdd  ONLINE  38°C\n\nsnapshots: 48 kept, oldest "
+                   "2026-11-09\noffsite: last sync 02:00, 212 GB, verified\nnext scrub: Sunday 03:00"),
         (42, "silent", "empty output"),
         (72, "failed", "ssh: connect to host nas.local port 22: Connection refused"),
         (102, "no_doc", "Script timed out after 120s"),
@@ -190,6 +193,7 @@ SCRIPT_JOBS = [
     ]),
 ]
 SCRIPT_ROWS = {}  # a Bot's job id -> its doc rows, joined to its runs route by seed_bot_runs
+OUTPUT_DOCS = {}  # (profile or None, job id, stem) -> the doc's whole text (Neo: cron_output_docs.py serves it)
 
 
 def output_doc(name, job_id, ran, kind, text):
@@ -227,7 +231,8 @@ def seed_script_runs():
                 rows.append(output_row(f"cron_output:{job_id}:exec:{index}", ran, f"FAILED · {text}", text))
                 continue
             stem = time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(ran))
-            preview = output_preview(output_doc(name, job_id, ran, kind, text))
+            OUTPUT_DOCS[(profile, job_id, stem)] = output_doc(name, job_id, ran, kind, text)
+            preview = output_preview(OUTPUT_DOCS[(profile, job_id, stem)])
             title = f"FAILED · {text}" if kind == "failed" else preview
             rows.append(output_row(f"cron_output:{job_id}:{stem}", ran, title, preview))
         if profile is None:

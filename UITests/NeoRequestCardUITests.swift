@@ -538,20 +538,24 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
+    /// The chat list's Needs You pill, in Chats or Bots (docs/neo-interface.md, Bottom navigation): the
+    /// list starts on Chats, slot 1's pin; Bots is pinned from slot 1's long-press row, as a person does.
     private func showNeedsYou(_ arguments: [String] = [], bots: Bool = false) async throws -> XCUIApplication {
-        let app = try await launch(["-HERMES_OPEN", "bots"] + arguments)
-        let chats = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch
-        if !chats.isHittable {
-            let back = app.navigationBars.buttons.element(boundBy: 0)
-            XCTAssertTrue(back.waitForExistence(timeout: 10), "no back button on the Bots page")
-            back.tap()
+        let app = try await launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO"] + arguments)
+        let pill = app.buttons["inbox.pills.needsYou"].firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 30), "the list's pills did not show")
+        if bots {
+            let slot = app.buttons["neoNav.slot1"].firstMatch
+            XCTAssertTrue(slot.waitForExistence(timeout: 10))
+            slot.press(forDuration: 1.2)
+            let option = app.buttons["neoNav.option.bots"].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
+            option.tap()
+            XCTAssertTrue(app.buttons["inbox.pills.markRead"].waitForExistence(timeout: 15), "the list did not turn to Bots")
         }
-        XCTAssertTrue(chats.waitForExistence(timeout: 30), "sidebar did not open")
-        if bots { app.buttons["Bots"].firstMatch.tap() } else { chats.tap() }
-        let filter = app.buttons["inbox.filter"].firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 30))
-        filter.tap()
-        element(app, "label BEGINSWITH 'Needs You'").tap()
+        XCTAssertTrue(pill.waitForExistence(timeout: 15))
+        if !pill.isSelected { pill.tap() }
+        XCTAssertTrue(pill.isSelected, "Needs You is not on")
         return app
     }
 

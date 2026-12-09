@@ -160,7 +160,7 @@ struct TaskFeedScreen: View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Nothing since yesterday", systemImage: "checklist")
                 .font(.subheadline.weight(.medium))
-            Text("When a Bot wakes for a routine, a card or a message, it shows here.")
+            Text("When a Bot runs a routine, works on a card or sends a helper, it shows here. Chats stay in Chats.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)
         }
@@ -226,8 +226,7 @@ enum TaskFeedFormat {
             selfSet ? String(localized: "Follow-up it set itself")
                 : oneTime ? String(localized: "One-time routine") : String(localized: "Routine")
         case .card: String(localized: "Board card")
-        case .platform(let source): SessionSource(source)?.label ?? source.capitalized
-        case .chat: String(localized: "Chat")
+        case .helper: String(localized: "Helper")
         }
     }
 

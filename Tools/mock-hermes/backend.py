@@ -4305,6 +4305,11 @@ def main():
         harness_runs = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(harness_runs)
         harness_runs.install(globals())
+        # Hermes Neo: script-only runs' whole output docs and a Discord chat for Tasks (docs/neo-tasks.md §2, §4a).
+        spec = importlib.util.spec_from_file_location("mock_cron_output_docs", here / "cron_output_docs.py")
+        cron_output_docs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cron_output_docs)
+        cron_output_docs.install(globals())
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)

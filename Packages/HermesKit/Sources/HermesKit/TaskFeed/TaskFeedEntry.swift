@@ -28,6 +28,8 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
     /// as far as Hermes's runs row shows it. Nil when it printed nothing to show.
     public var output: String?
     public var isScriptOnly = false
+    /// A script-only run's id in the runs list (`cron_output:<job>:<stem>`), which names its output doc.
+    public var outputID: String?
     /// The routine this run belongs to, when the gateway still lists it.
     public var routineID: String?
     /// When that routine runs again ("Then", run detail).
@@ -117,24 +119,13 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-/// What woke a Bot (`docs/neo-tasks.md` §1): the row's header after the Bot's name.
+/// What woke a Bot (`docs/neo-tasks.md` §1): the row's header after the Bot's name. Only a Bot's own
+/// work has a row (`TaskFeedSource`): a chat on Discord, Telegram or in this app never wakes one.
 public enum WakeReason: Hashable, Sendable {
     /// One of its routines. `oneTime` is a routine set to run once (`BotRoutine.isOneTime`); `selfSet` a
     /// one-time routine a Bot set for itself (`CronDeliveries.Job.setByBot`, `isSelfSetFollowUp`).
     case routine(oneTime: Bool, selfSet: Bool = false)
     case card
-    /// A message on another surface, by the session's `source` (`telegram`, `webhook`…).
-    case platform(String)
-    /// A chat in this app, or its Bot Chat.
-    case chat
-
-    /// From a session's `source`, and for a routine run its routine's `repeat`.
-    public init(source: String?, repeatDescription: String? = nil) {
-        let source = source?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        switch SessionOrigin(source: source) {
-        case .scheduled: self = .routine(oneTime: repeatDescription == "once")
-        case .thisApp: self = .chat
-        case .otherPlatform: self = source == "kanban" ? .card : .platform(source)
-        }
-    }
+    /// A helper (`source == "subagent"`) whose run has no row of its own, such as one a chat started.
+    case helper
 }
