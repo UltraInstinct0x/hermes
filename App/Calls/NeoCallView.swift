@@ -62,6 +62,8 @@ private struct NeoCallCover: ViewModifier {
             )) {
                 NeoCallScreen(calls: calls, talk: talk, waiting: box.waitingConversation(botKey: calls.bot?.botKey))
             }
+            // "Phone for your Bots": a change a notification opened (docs/neo-phone.md §4).
+            .neoPhoneApproval()
             .task {
                 box.attach(model)
                 #if DEBUG

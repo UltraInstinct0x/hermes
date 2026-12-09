@@ -156,6 +156,42 @@ public final class PushRegistrar {
     /// Request push tokens from ActivityKit: the owner wants some push AND the box has it on.
     public var pushTokensEnabled: Bool { preferences.wantsPush && serverEnabled == true }
 
+    /// Another feature wants the box to have this phone's device token, without the Lock Screen's requests
+    /// ("Phone for your Bots" wakes the phone with it, docs/neo-phone.md §3).
+    @ObservationIgnored public private(set) var deviceTokenWanted = false
+
+    /// The device token goes to the box: for requests, or for a feature that set `deviceTokenWanted`.
+    private var wantsDeviceToken: Bool { preferences.wantsPush || deviceTokenWanted }
+
+    /// The id "Phone for your Bots" shares under while it wants the device token; every registration carries it
+    /// (`""` once it stops), so the box sends a phone change only to this phone.
+    @ObservationIgnored public private(set) var phoneDevice: String?
+    /// The public key the box seals that feature's alerts to (`PhoneNotice`), sent with `phoneDevice`.
+    @ObservationIgnored public private(set) var phoneKey: String?
+
+    /// Turns the other feature's need for the device token on or off, and tells the box. `phoneDevice` is the id the
+    /// feature shares under and `phoneKey` the key its alerts are sealed to; both are dropped when the token is no
+    /// longer wanted.
+    public func setDeviceTokenWanted(_ wanted: Bool, phoneDevice: String? = nil, phoneKey: String? = nil) async {
+        let device = wanted ? phoneDevice : nil
+        let key = device == nil ? nil : phoneKey
+        guard deviceTokenWanted != wanted || self.phoneDevice != device || self.phoneKey != key else { return }
+        deviceTokenWanted = wanted
+        self.phoneDevice = device
+        self.phoneKey = key
+        guard !isForgetting else { return }
+        if wantsDeviceToken {
+            state.pendingOptOut = false
+            if serverEnabled != true { await refreshStatus() }
+            guard serverEnabled == true else { return }
+            await beginPlatform()
+            await send(fullRegistration())
+        } else {
+            state.pendingOptOut = true
+            await retryOptOut()
+        }
+    }
+
     // MARK: lifecycle
 
     /// The owner's choices at launch, before the box has answered, so `pushTokensEnabled` is right from the first frame.
@@ -169,7 +205,7 @@ public final class PushRegistrar {
         isForgetting = true
         defer { isForgetting = false }
         let before = pushTokensEnabled
-        let shouldUnregister = preferences.wantsPush || state.pendingOptOut
+        let shouldUnregister = wantsDeviceToken || state.pendingOptOut
         preferences = .allOff
         notifyGate(before)
         if shouldUnregister { await unregisterAll() }
@@ -193,16 +229,16 @@ public final class PushRegistrar {
         guard !isForgetting else { return }
         self.preferences = preferences
         await refreshStatus()
-        guard self.preferences.wantsPush else {
+        guard wantsDeviceToken else {
             await retryOptOut()
             return
         }
         state.pendingOptOut = false
         guard serverEnabled == true else { return }
         await beginPlatform()
-        guard pushTokensEnabled else { return }
+        guard serverEnabled == true, wantsDeviceToken else { return }
         await send(fullRegistration())
-        await sendKnownActivities()
+        if pushTokensEnabled { await sendKnownActivities() }
     }
 
     /// Every activity token this run already knows. They arrive from ActivityKit as soon as a bubble starts or is
@@ -223,7 +259,7 @@ public final class PushRegistrar {
         guard !isForgetting else { return }
         let before = pushTokensEnabled
         preferences = new
-        if !new.wantsPush {
+        if !new.wantsPush, !deviceTokenWanted {
             state.pendingOptOut = true
             notifyGate(before)
             await retryOptOut()
@@ -234,7 +270,14 @@ public final class PushRegistrar {
         guard serverEnabled == true else { notifyGate(before); return }
         await beginPlatform()
         await send(fullRegistration())
-        await sendKnownActivities()
+        if new.wantsPush {
+            await sendKnownActivities()
+        } else if let api {
+            // Requests off, the device token kept for the other feature: the request bubbles' tokens go.
+            try? await api.apnsUnregister(APNsUnregistration(pushToStart: true))
+            pushToStart = [:]
+            activities = [:]
+        }
         notifyGate(before)
     }
 
@@ -242,12 +285,12 @@ public final class PushRegistrar {
     public func deviceTokenReceived(_ hex: String) async {
         deviceToken = hex
         diagnostics.deviceTokenRegistered = true
-        guard serverEnabled == true, preferences.wantsPush else { return }
+        guard serverEnabled == true, wantsDeviceToken else { return }
         await send(APNsRegistration(deviceToken: hex, environment: platform.environment))
     }
 
     public func deviceTokenFailed() {
-        guard preferences.wantsPush else { return }
+        guard wantsDeviceToken else { return }
         diagnostics.lastError = "The system did not give this app a push token. Check Notifications for the app in Settings."
         diagnostics.deviceTokenRegistered = false
     }
@@ -343,9 +386,9 @@ public final class PushRegistrar {
     private func currentNotificationsAllowed() async -> Bool? { await notificationsAllowedProbe?() }
 
     private func beginPlatform() async {
-        if preferences.wantsPush {
+        if wantsDeviceToken {
             let allowed = await platform.requestAuthorization()
-            guard preferences.wantsPush else { return }
+            guard wantsDeviceToken else { return }
             if allowed { platform.registerForRemoteNotifications() }
             update { $0.notificationsAllowed = allowed }
         }
@@ -353,7 +396,7 @@ public final class PushRegistrar {
 
     private func fullRegistration() -> APNsRegistration {
         APNsRegistration(
-            deviceToken: preferences.wantsPush ? deviceToken : nil,
+            deviceToken: wantsDeviceToken ? deviceToken : nil,
             pushToStartTokens: pushToStart.isEmpty ? nil : Dictionary(uniqueKeysWithValues: pushToStart.map { ($0.key.rawValue, $0.value) }),
             activity: nil, environment: platform.environment, prefs: APNsRegistration.prefs(preferences))
     }
@@ -372,7 +415,7 @@ public final class PushRegistrar {
     }
 
     private func retryOptOut() async {
-        guard state.pendingOptOut, !preferences.wantsPush else { return }
+        guard state.pendingOptOut, !wantsDeviceToken else { return }
         await unregisterAll()
     }
 
@@ -381,6 +424,8 @@ public final class PushRegistrar {
         let generation = pairingGeneration
         var registration = registration
         registration.topic = topic
+        registration.phoneDevice = phoneDevice ?? ""
+        registration.phoneKey = phoneDevice == nil ? nil : phoneKey
         do {
             try await api.apnsRegister(registration)
             guard generation == pairingGeneration, !pairingRefused else { return }

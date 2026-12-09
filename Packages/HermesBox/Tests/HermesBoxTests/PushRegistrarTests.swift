@@ -96,6 +96,41 @@ struct PushRegistrarTests {
         #expect(rig.box.registrations.contains { $0.prefs?.approvals == true })
     }
 
+    @Test func phoneSharingKeepsTheDeviceTokenOnTheBoxWithoutRequests() async {
+        let rig = Rig()
+        await rig.registrar.start(preferences: .allOff)
+        await rig.registrar.setDeviceTokenWanted(true)
+        #expect(rig.platform.registered == 1)
+        await rig.registrar.deviceTokenReceived("abcd")
+        #expect(rig.box.registrations.contains { $0.deviceToken == "abcd" })
+        #expect(rig.box.registrations.allSatisfy { $0.prefs?.approvals != true }, "requests stay off")
+        #expect(!rig.registrar.pushTokensEnabled, "no request bubbles are asked for")
+
+        await rig.registrar.preferencesChanged(.suggested)
+        await rig.registrar.preferencesChanged(.allOff)
+        #expect(!rig.box.unregistrations.contains(APNsUnregistration(all: true)), "turning requests off keeps the phone's wake")
+
+        await rig.registrar.setDeviceTokenWanted(false)
+        #expect(rig.box.unregistrations.contains(APNsUnregistration(all: true)))
+    }
+
+    @Test func phoneSharingTellsTheBoxWhichPhoneItIsAndForgetsItWhenOff() async {
+        let rig = Rig()
+        await rig.registrar.start(preferences: .suggested)
+        let key = "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw="
+        await rig.registrar.setDeviceTokenWanted(true, phoneDevice: "ph-0123456789abcdef", phoneKey: key)
+        await rig.registrar.deviceTokenReceived("abcd")
+        #expect(rig.box.registrations.last?.phoneDevice == "ph-0123456789abcdef", "a phone change is pushed to this phone only")
+        #expect(rig.box.registrations.last?.phoneKey == key, "and its words are sealed to this phone's key")
+
+        // Sharing off with Requests still on: the token stays, the box forgets the phone's id and key.
+        await rig.registrar.setDeviceTokenWanted(false, phoneKey: key)
+        #expect(rig.box.registrations.last?.phoneDevice == "")
+        #expect(rig.box.registrations.last?.phoneKey == nil)
+        #expect(rig.box.registrations.last?.deviceToken == "abcd")
+        #expect(!rig.box.unregistrations.contains(APNsUnregistration(all: true)))
+    }
+
     @Test func nothingIsRegisteredBeforeTheOwnerOptedIn() async {
         let rig = Rig()
         await rig.registrar.start(preferences: .allOff)

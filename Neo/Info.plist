@@ -46,6 +46,13 @@
 	     (and refresh them now and then without a push), Bot messages as communication
 	     notifications, Live Activities, and the group and Keychain group the extensions share
 	     (values from build settings in project.yml). -->
+	<!-- Hermes Neo: Phone for your Bots (Neo/App/Phone, docs/neo-phone.md). Asked only when the person turns sharing on. -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>When you share your calendar with your Bots, Neo sends your events to your own gateway so your Bots can answer questions about your schedule, and adds or changes events for them, asking you first unless you chose otherwise.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>When you share reminders with your Bots, Neo sends your lists to your own gateway so your Bots can see them, and adds or completes reminders for them, asking you first unless you chose otherwise.</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>When you let your Bots set alarms and timers, Neo sets the ones they ask for, asking you first unless you chose otherwise.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

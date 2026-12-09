@@ -14,12 +14,21 @@ let package = Package(
     dependencies: [
         // Hermes Neo: the Live Activity attributes the box pushes (shared with the widget extension).
         .package(path: "../HermesActivityKit"),
+        // Hermes Neo: the sealing a phone change's notification uses (`PushDeviceKey`, `PushEnvelope`, `VisibleText`),
+        // the same as upstream's sealed notices. Only `HermesPush` is linked, never upstream's `HermesKit` module.
+        .package(path: "../HermesKit"),
     ],
     targets: [
-        .target(name: "HermesBox", dependencies: [.product(name: "HermesActivityKit", package: "HermesActivityKit")]),
+        .target(name: "HermesBox", dependencies: [
+            .product(name: "HermesActivityKit", package: "HermesActivityKit"),
+            .product(name: "HermesPush", package: "HermesKit"),
+        ]),
         .testTarget(
             name: "HermesBoxTests",
-            dependencies: ["HermesBox", .product(name: "HermesActivityKit", package: "HermesActivityKit")],
+            dependencies: [
+                "HermesBox", .product(name: "HermesActivityKit", package: "HermesActivityKit"),
+                .product(name: "HermesPush", package: "HermesKit"),
+            ],
             resources: [.copy("Fixtures")]
         ),
     ],

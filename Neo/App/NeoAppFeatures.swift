@@ -27,6 +27,7 @@ final class NeoAppFeatures {
         RealtimeTalk.alternateLane = CodexLiveLane.make
         #if os(iOS)
         watchRelay.start(model: model)
+        NeoPhone.shared.start(model: model)
         #endif
     }
 

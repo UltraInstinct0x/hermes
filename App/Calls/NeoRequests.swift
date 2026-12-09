@@ -120,10 +120,12 @@ enum NeoNotificationRouting {
     static var categories: Set<UNNotificationCategory> {
         Set([BoxRequestNotifications.approvalCategory, BoxRequestNotifications.questionCategory].map {
             UNNotificationCategory(identifier: $0, actions: [], intentIdentifiers: [], options: [])
-        })
+        }).union(NeoPhoneNotifications.categories)
     }
 
     nonisolated static func handle(_ response: UNNotificationResponse, completion: @escaping @Sendable () -> Void) -> Bool {
+        // "Phone for your Bots": Approve, Run or Decline a change (docs/neo-phone.md §4).
+        if NeoPhoneNotifications.handle(response, completion: completion) { return true }
         let action = response.actionIdentifier
         guard let reply = BoxRequestNotifications.reply(userInfo: response.notification.request.content.userInfo,
                                                         action: action,
