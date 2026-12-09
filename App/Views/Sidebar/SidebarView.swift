@@ -245,7 +245,12 @@ struct SidebarView: View {
             }
             ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
+            #if HERMES_NEO
+            // Chats' New Chat is the nav's composer under the list (`NeoNewChatPill`).
+            if botRoster != nil { ToolbarItem(placement: .bottomBar) { compose } }
+            #else
             ToolbarItem(placement: .bottomBar) { compose }
+            #endif
         } else {
             ToolbarItem(placement: .topBarTrailing) { InboxFilterButton(workspace: workspace) }
         }
