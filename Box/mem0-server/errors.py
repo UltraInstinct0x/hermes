@@ -23,6 +23,8 @@ _CONN_NAMES = {"APIConnectionError", "ConnectionError"}
 _BAD_REQUEST_NAMES = {"BadRequestError", "UnprocessableEntityError"}
 _DB_NAMES = {"OperationalError", "DBAPIError", "DisconnectionError"}
 _VECTOR_NAMES = {"UnexpectedResponse", "ResponseHandlingException"}
+# Raised by the image's mem0 patch when extraction output is not the JSON asked for.
+_BAD_OUTPUT_NAMES = {"ExtractionParseError"}
 
 
 def _classify_one(exc: BaseException) -> tuple[str, str]:
@@ -30,6 +32,8 @@ def _classify_one(exc: BaseException) -> tuple[str, str]:
     module = getattr(type(exc), "__module__", "") or ""
     status = getattr(exc, "status_code", None)
 
+    if name in _BAD_OUTPUT_NAMES:
+        return ("provider_bad_output", "The LLM's answer could not be parsed. Retry shortly.")
     if name in _AUTH_NAMES or status in (401, 403):
         return (
             "provider_auth_failed",

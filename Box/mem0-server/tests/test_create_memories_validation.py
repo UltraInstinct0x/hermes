@@ -55,14 +55,17 @@ class CreateMemoryValidationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.memory_stub.calls, [])
 
-    def test_goku_rejects_invalid_agent_id(self):
-        response = self.client.post(
-            "/memories",
-            json=memory_payload(user_id="goku", agent_id="vegeta"),
-        )
+    def test_goku_rejects_malformed_agent_id(self):
+        # The live validator checks the id's shape only (any Bot's own id is accepted).
+        for agent_id in ("", "has space", "semi;colon", "x" * 65):
+            with self.subTest(agent_id=agent_id):
+                response = self.client.post(
+                    "/memories",
+                    json=memory_payload(user_id="goku", agent_id=agent_id),
+                )
 
-        self.assertEqual(response.status_code, 422)
-        self.assertEqual(self.memory_stub.calls, [])
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(self.memory_stub.calls, [])
 
     def test_goku_accepts_poke_agent_id(self):
         response = self.client.post(
@@ -74,8 +77,8 @@ class CreateMemoryValidationTests(unittest.TestCase):
         self.assertEqual(len(self.memory_stub.calls), 1)
         self.assertEqual(self.memory_stub.calls[0][1]["agent_id"], "poke")
 
-    def test_goku_rejects_historical_agent_ids_for_new_memories(self):
-        for agent_id in ("clawd", "hermes", "skynet"):
+    def test_goku_accepts_any_well_formed_agent_id(self):
+        for agent_id in ("hermesbot", "poke-mac", "app_dev2"):
             with self.subTest(agent_id=agent_id):
                 self.memory_stub.calls.clear()
                 response = self.client.post(
@@ -83,8 +86,8 @@ class CreateMemoryValidationTests(unittest.TestCase):
                     json=memory_payload(user_id="goku", agent_id=agent_id),
                 )
 
-                self.assertEqual(response.status_code, 422)
-                self.assertEqual(self.memory_stub.calls, [])
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(self.memory_stub.calls), 1)
 
     def test_goku_historical_agent_namespaces_remain_readable(self):
         for agent_id in ("clawd", "hermes", "skynet"):

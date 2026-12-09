@@ -1,126 +1,93 @@
-# Mem0 Self-Hosted Server
+# mem0 server (box)
 
-Mem0 ships a self-hosted FastAPI server plus a local dashboard. It is secure by default, supports dashboard login and API keys, and exposes OpenAPI docs at `/docs`.
+The self-hosted mem0 server every Hermes profile, `poke-mac` and the hermes-mcp clients write to:
+upstream mem0's FastAPI `server/` (its own README is [README.upstream.md](README.upstream.md)) on
+mem0ai 2.2.1, pgvector in the box's Postgres, a local embedder and `history.db` in a volume. It
+runs as compose service `mem0` (container `mem0-new`, image `mem0-server-goku`) from a compose
+folder on the box. This folder is its source; the box keeps the real `.env`, the compose file
+([example](docker-compose.example.yml)) and the dashboard (upstream `server/dashboard`).
 
-## Quick Start
+## What differs from upstream
 
-### Agent-first
+| Change | Where |
+| --- | --- |
+| `user_id=goku` writes must name the writing Bot (`agent_id`, letters, digits, `_`, `-`). | `main.py` `MemoryCreate` |
+| The add-time lookup of existing memories is user-wide, so dedup and links see every Bot's rows. | mem0 patch 1 |
+| Superseded rows are not dedup or link targets, so a fact that comes back is stored again. | mem0 patch 2 |
+| The extraction LLM's `linked_memory_ids` are kept on the new row (2.2.1 dropped them). | mem0 patch 3 |
+| Unparseable extraction output is a 502 (`provider_bad_output`), after one retry without `response_format`; a parsed empty list is still 200 `[]`. | mem0 patch 4, `errors.py` |
+| After each add, a judge marks rows the new facts replace as superseded; search leaves them out. | `supersede.py` |
+| `Idempotency-Key` on `POST /memories`. | `idempotency.py`, migration 007 |
+| `X-Mem0-Actor` on update and delete records the acting Bot; any Bot may change any row. | `main.py`, `supersede.py` |
+| Torch CPU wheels and the HF embedder options. | `Dockerfile`, `requirements.txt`, `main.py` |
 
-Run one command; the terminal prints the admin email, password, and first API key.
+The mem0 patches are applied to the installed package at image build time by
+[`patches/apply_mem0_patches.py`](patches/apply_mem0_patches.py). It is pinned to 2.2.1 and fails
+the build when an anchor no longer matches, so a mem0 upgrade means re-checking it. Only the sync
+`Memory` is patched; the server never uses `AsyncMemory`.
 
-```bash
-cd server
-make bootstrap
+## Supersede
+
+mem0 2.x only adds. Upstream's design for a changed fact is: capture the transition in the
+extracted text, link the new row to the old one, and rank so the current fact surfaces. The
+ranking part (temporal ranking) is Platform-only, so this server adds a step after each add.
+
+**Measured first** (2026-12-10, the box's extraction model, mem0's own prompt, LLM calls only,
+neutral fixtures; `scripts/probe_supersede.py` reruns it):
+
+| | Contradiction pairs | Pairs that must stay |
+| --- | --- | --- |
+| Extraction links the new fact to the old row | 22/24, and 13/15 with near-neighbour rows | 2/8, and 5/21 with near-neighbour rows |
+| Judge marks the old row superseded | 14/15 (plus 18/19 in the first round) | 0/21 (and 0/8) |
+
+The links are reliable for contradictions but not specific: upstream links anything on the same
+topic, so "speaks English and German" + "started learning Italian" gets linked. A link alone
+therefore never hides a row. The judge (one LLM call per add that has candidates) looks at the new
+rows' linked rows plus their 5 nearest user-wide neighbours and names only rows the new fact makes
+untrue now. It is asked for plain JSON: with `response_format=json_object` the model broke 8 of 20
+replies (`{"final{"` then newlines), without it 0 of 20.
+
+What a supersede does, all reversible:
+
+- old row: `superseded_by`, `superseded_at`, `superseded_reason`, `superseded_by_agent` in its
+  payload; text and `updated_at` unchanged;
+- new row: `supersedes: [ids]`; the add's result lists them too;
+- `history.db`: `SUPERSEDE` on the old row (`UNSUPERSEDE` when cleared).
+
+`POST /search` leaves superseded rows out; `"include_superseded": true` returns them after the
+current rows with `"superseded": true`. `GET /memories` lists everything (the marks are in each
+row's `metadata`). Deleting the newer row makes the rows it superseded current again, and
+rewriting a row's text clears its own mark. `POST /memories/{id}/supersede` marks a row by hand,
+`DELETE /memories/{id}/supersede` clears a wrong mark. The judge fails open: if it errors, the add
+still succeeds. `MEM0_SUPERSEDE=false` turns the step off.
+
+## Lost writes
+
+- An LLM error or unparseable extraction answers 5xx, so clients retry. "Nothing to remember"
+  stays 200 with empty `results`, so trivial turns are not retried.
+- `Idempotency-Key: <8-200 of A-Z a-z 0-9 . _ : ->` makes an add run at most once per key for 24
+  hours: a repeat after success replays the first result's ids (`Idempotent-Replayed: true`, no
+  memory text), a repeat while the first is still running gets 409 `idempotency_in_progress` with
+  `Retry-After`, a failed add releases the key, and a different body with the same key is 422.
+  Keys are in the app database (`idempotency_keys`), so they survive a restart.
+
+## Test
+
+```sh
+python3.12 -m venv /tmp/mem0-server-venv
+/tmp/mem0-server-venv/bin/pip install "mem0ai==2.2.1" "fastapi==0.115.8" "pydantic[email]==2.10.4" \
+  python-dotenv "psycopg[binary]" sqlalchemy alembic "passlib[bcrypt]" "bcrypt==4.0.1" \
+  "python-jose[cryptography]" posthog slowapi httpx pytest
+cd Box/mem0-server && /tmp/mem0-server-venv/bin/python -m pytest tests -q
 ```
 
-This starts the stack, waits for the API and dashboard to be ready, creates the first admin, and generates the first API key.
+No torch is needed. The tests apply the same mem0 patch to a temporary copy of the installed
+package and run a real `Memory` with a scripted LLM, a bag-of-words embedder and an in-memory
+vector store. Nothing reaches a network or the box.
 
-> The generated credentials print once in the `=== Ready ===` block. Save the password and API key before closing the terminal — the API key cannot be recovered afterwards.
+## Deploy
 
-> `make bootstrap` skips the setup wizard, so the use-case → custom-instructions step doesn't run. To add custom instructions afterwards, `POST /configure` with `{"custom_instructions": "..."}`, or run the Browser-first flow on a fresh install.
-
-You can override the generated credentials:
-
-```bash
-cd server
-make bootstrap EMAIL=admin@company.com PASSWORD='strong-password' NAME='Admin'
-```
-
-For machine-readable output:
-
-```bash
-cd server
-OUTPUT=json make seed
-```
-
-Teardown:
-
-```bash
-# Stop the stack
-cd server && make down
-
-# Wipe all data (including the Postgres volume)
-cd server && make clean
-```
-
-### Browser-first
-
-Start the stack and finish setup by walking through the wizard in your browser.
-
-```bash
-cd server
-make up
-```
-
-Then open `http://localhost:3000` and complete the setup wizard.
-
-## Security Defaults
-
-- Dashboard login uses JWTs.
-- Programmatic access uses `X-API-Key`.
-- Auth is enabled by default.
-- `AUTH_DISABLED=true` exists for local development only and should not be used in production.
-
-## Forgotten password
-
-Reset an admin password from the host while the stack is running:
-
-```bash
-cd server
-make reset-admin-password EMAIL=admin@example.com PASSWORD='new-strong-password'
-```
-
-This is the supported recovery path. Anyone with shell access to the host already has full access to the database and secrets, so this command does not expand the attack surface.
-
-## Request log retention
-
-The `request_logs` table is append-only and grows with traffic (~864k rows/day at 10 req/s). Prune it periodically:
-
-```bash
-cd server
-make prune-logs                               # defaults to 30 days
-make prune-logs REQUEST_LOG_RETENTION_DAYS=7  # shorter window
-```
-
-Wire the command into cron or a systemd timer in production. The `created_at` column uses a BRIN index, so range deletes stay cheap even on large tables.
-
-## Local URLs
-
-- Dashboard: `http://localhost:3000`
-- API: `http://localhost:8888`
-- OpenAPI docs: `http://localhost:8888/docs`
-
-## Dashboard
-
-Once logged in, the dashboard exposes:
-
-- **Requests** — live audit log of API calls (method, path, status, latency).
-- **Memories** — browse memories, filter by user ID.
-- **Entities** — list every `user_id`, `agent_id`, and `run_id` that owns memories, with counts. Delete an entity to cascade-delete its memories.
-- **API Keys** — create, label, and revoke per-user keys.
-- **Configuration** — runtime LLM and embedder override. Changes persist to the app database and reapply on restart, layered over the values from your `.env`.
-- **Settings** — account profile and password.
-
-## Telemetry
-
-Enabled by default, matching the Mem0 OSS library. Sends at most two events per install to the same anonymous PostHog project the library uses:
-
-- `admin_registered` — fired when the first admin is created (wizard or direct API call). Properties: email domain, server version, install UUID.
-- `onboarding_completed` — fired when the setup wizard reaches its final success state. Carries the same properties plus the freeform `use_case` the operator entered. API-only bootstraps never emit this event.
-
-Set `MEM0_TELEMETRY=false` to opt out.
-
-## Security headers
-
-The dashboard sets the following response headers on every path (see `server/dashboard/next.config.mjs`):
-
-- `X-Frame-Options: DENY`
-- `Content-Security-Policy: frame-ancestors 'none'`
-- `X-Content-Type-Options: nosniff`
-- `Referrer-Policy: strict-origin-when-cross-origin`
-
-Together these prevent iframe embedding, sniffing of mislabelled MIME types, and cross-origin referrer leaks. Harden further behind your own reverse proxy if needed.
-
-## Reference
-
-Additional product and API documentation lives at [docs.mem0.ai](https://docs.mem0.ai/open-source/overview).
+The deploy runbook (backups, image build, migration 007, restart, checks) is in the plugin PR
+that goes with this change. In short: copy this folder over the box's compose folder without
+touching `.env`, the compose file or `dashboard/`, build only `mem0`, run `alembic upgrade head`,
+then recreate only `mem0`.

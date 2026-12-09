@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, model_validator
@@ -33,6 +33,8 @@ from routers import api_keys as api_keys_router
 from routers import entities as entities_router
 from routers import requests as requests_router
 from schemas import MessageResponse
+import supersede
+from idempotency import KEY_RE as _IDEMPOTENCY_KEY_RE, IdempotencyStore, request_hash, stored_result
 from server_state import get_current_config, get_memory_instance, initialize_state, set_session_factory, update_config
 
 load_dotenv()
@@ -231,6 +233,11 @@ class MemoryUpdate(BaseModel):
     metadata: Optional[Dict[str, Any]] = Field(None, description="Metadata to update.")
 
 
+class SupersedeMark(BaseModel):
+    superseded_by: Optional[str] = Field(None, description="Id of the row that replaces this one, if any.")
+    reason: Optional[str] = Field(None, description="Why the row is no longer current.")
+
+
 class SearchRequest(BaseModel):
     query: str = Field(..., description="Search query.")
     user_id: Optional[str] = None
@@ -239,6 +246,9 @@ class SearchRequest(BaseModel):
     filters: Optional[Dict[str, Any]] = None
     top_k: Optional[int] = Field(None, description="Maximum number of results to return.")
     threshold: Optional[float] = Field(None, description="Minimum similarity score for results.")
+    include_superseded: bool = Field(
+        False, description="Also return rows a newer fact superseded (flagged, after current rows)."
+    )
 
 
 class GenerateInstructionsRequest(BaseModel):
@@ -355,16 +365,87 @@ def list_bundled_providers(_auth=Depends(verify_auth)):
     return {"llm": list(BUNDLED_LLM_PROVIDERS), "embedder": list(BUNDLED_EMBEDDER_PROVIDERS)}
 
 
-@app.post("/memories", summary="Create memories")
-def add_memory(memory_create: MemoryCreate, _auth=Depends(verify_auth)):
-    """Store new memories."""
+_idempotency = IdempotencyStore(SessionLocal)
+_IDEMPOTENCY_HEADERS = {"Idempotent-Replayed": "true"}
+
+
+def _validated_actor(actor: Optional[str]) -> Optional[str]:
+    if actor is None:
+        return None
+    if not _AGENT_ID_RE.fullmatch(actor):
+        raise HTTPException(status_code=422, detail="X-Mem0-Actor must be an agent id (letters, numbers, _ or -).")
+    return actor
+
+
+def _claim_idempotency_key(key: str, body: Dict[str, Any]):
+    """The claim for this key, or None when the store is unreachable (the add then runs without it)."""
+    if not _IDEMPOTENCY_KEY_RE.fullmatch(key):
+        raise HTTPException(status_code=422, detail="Idempotency-Key must be 8-200 characters of A-Z a-z 0-9 . _ : -")
     try:
-        payload = memory_create.model_dump()
+        return _idempotency.claim(key, request_hash(body))
+    except Exception:
+        logging.warning("Idempotency store unavailable; adding without it", exc_info=True)
+        return None
+
+
+def _release_idempotency_key(key: Optional[str]) -> None:
+    if not key:
+        return
+    try:
+        _idempotency.release(key)
+    except Exception:
+        logging.warning("Could not release an idempotency claim", exc_info=True)
+
+
+@app.post("/memories", summary="Create memories")
+def add_memory(
+    memory_create: MemoryCreate,
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    _auth=Depends(verify_auth),
+):
+    """Store new memories.
+
+    With an ``Idempotency-Key`` header the add runs at most once per key for 24 hours: a repeat gets
+    the first result's ids (header ``Idempotent-Replayed: true``), or 409 while the first is still
+    running. An LLM error or unparseable extraction is a 5xx; "nothing worth remembering" is 200
+    with an empty ``results``. After the add, rows the new facts replace are marked superseded.
+    """
+    payload = memory_create.model_dump()
+    claimed_key = None
+    if idempotency_key:
+        claim = _claim_idempotency_key(idempotency_key, payload)
+        if claim is not None:
+            if claim.kind == "replay":
+                return JSONResponse({**(claim.result or {}), "idempotent_replay": True}, headers=_IDEMPOTENCY_HEADERS)
+            if claim.kind == "in_progress":
+                return JSONResponse(
+                    status_code=409,
+                    content={"detail": "A request with this Idempotency-Key is still running.", "code": "idempotency_in_progress"},
+                    headers={"Retry-After": "5"},
+                )
+            if claim.kind == "mismatch":
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "This Idempotency-Key was used for a different request.", "code": "idempotency_key_reused"},
+                )
+            claimed_key = idempotency_key
+    try:
         messages = payload.pop("messages")
         entity_kwargs = {k: payload.pop(k) for k in ("user_id", "agent_id", "run_id") if payload.get(k) is not None}
-        return get_memory_instance().add(messages, **entity_kwargs, **payload)
+        memory = get_memory_instance()
+        result = memory.add(messages, **entity_kwargs, **payload)
     except Exception:
+        _release_idempotency_key(claimed_key)
         raise upstream_error()
+    result = supersede.after_add(
+        memory, result, user_id=entity_kwargs.get("user_id"), actor=entity_kwargs.get("agent_id"),
+    )
+    if claimed_key:
+        try:
+            _idempotency.complete(claimed_key, stored_result(result))
+        except Exception:
+            logging.warning("Could not record an idempotency result", exc_info=True)
+    return result
 
 
 @app.get("/memories", summary="Get memories")
@@ -408,22 +489,42 @@ def search_memories(search_req: SearchRequest, _auth=Depends(verify_auth)):
         params = {
             k: v
             for k, v in payload.items()
-            if v is not None and k not in {"query", "user_id", "run_id", "agent_id", "filters"}
+            if v is not None and k not in {"query", "user_id", "run_id", "agent_id", "filters", "include_superseded"}
         }
         if filters:
             params["filters"] = filters
-        return get_memory_instance().search(query=search_req.query, **params)
+        # Over-fetch so dropping superseded rows still leaves top_k current ones.
+        top_k = search_req.top_k or 20
+        params["top_k"] = min(top_k * 3 + 10, 200)
+        result = get_memory_instance().search(query=search_req.query, **params)
+        return supersede.filter_search(result, top_k=top_k, include_superseded=search_req.include_superseded)
     except Exception:
         raise upstream_error()
 
 
+def _require_row(memory, memory_id: str) -> None:
+    if memory.vector_store.get(vector_id=memory_id) is None:
+        raise HTTPException(status_code=404, detail=f"Memory not found: {memory_id}")
+
+
 @app.put("/memories/{memory_id}", summary="Update a memory")
-def update_memory(memory_id: str, updated_memory: MemoryUpdate, _auth=Depends(verify_auth)):
-    """Update an existing memory."""
+def update_memory(
+    memory_id: str,
+    updated_memory: MemoryUpdate,
+    actor: Optional[str] = Header(None, alias="X-Mem0-Actor"),
+    _auth=Depends(verify_auth),
+):
+    """Update an existing memory. ``X-Mem0-Actor`` (the acting agent) is kept in metadata and history.
+    A rewritten row is current again, so any supersede mark on it is cleared."""
+    actor = _validated_actor(actor)
     try:
-        return get_memory_instance().update(
-            memory_id=memory_id, data=updated_memory.text, metadata=updated_memory.metadata
+        memory = get_memory_instance()
+        _require_row(memory, memory_id)
+        return supersede.update_row(
+            memory, memory_id, text=updated_memory.text, metadata=updated_memory.metadata, actor=actor
         )
+    except HTTPException:
+        raise
     except Exception:
         raise upstream_error()
 
@@ -438,11 +539,60 @@ def memory_history(memory_id: str, _auth=Depends(verify_auth)):
 
 
 @app.delete("/memories/{memory_id}", summary="Delete a memory", response_model=MessageResponse)
-def delete_memory(memory_id: str, _auth=Depends(verify_auth)):
-    """Delete a specific memory by ID."""
+def delete_memory(
+    memory_id: str,
+    actor: Optional[str] = Header(None, alias="X-Mem0-Actor"),
+    _auth=Depends(verify_auth),
+):
+    """Delete a specific memory by ID. Rows it had superseded become current again.
+    ``X-Mem0-Actor`` (the acting agent) is recorded in history."""
+    actor = _validated_actor(actor)
     try:
-        get_memory_instance().delete(memory_id=memory_id)
+        memory = get_memory_instance()
+        _require_row(memory, memory_id)
+        supersede.delete_row(memory, memory_id, actor=actor)
         return MessageResponse(message="Memory deleted successfully")
+    except HTTPException:
+        raise
+    except Exception:
+        raise upstream_error()
+
+
+@app.post("/memories/{memory_id}/supersede", summary="Mark a memory superseded", response_model=MessageResponse)
+def mark_superseded(
+    memory_id: str,
+    mark: SupersedeMark,
+    actor: Optional[str] = Header(None, alias="X-Mem0-Actor"),
+    _auth=Depends(verify_auth),
+):
+    """Mark a row as no longer current, without deleting it. Search then leaves it out."""
+    actor = _validated_actor(actor)
+    try:
+        memory = get_memory_instance()
+        _require_row(memory, memory_id)
+        changed = supersede.mark(memory, memory_id, new_id=mark.superseded_by, reason=mark.reason or "marked by an agent", actor=actor)
+        return MessageResponse(message="Memory marked superseded" if changed else "Memory was already superseded")
+    except HTTPException:
+        raise
+    except Exception:
+        raise upstream_error()
+
+
+@app.delete("/memories/{memory_id}/supersede", summary="Clear a supersede mark", response_model=MessageResponse)
+def clear_superseded(
+    memory_id: str,
+    actor: Optional[str] = Header(None, alias="X-Mem0-Actor"),
+    _auth=Depends(verify_auth),
+):
+    """Make a superseded row current again (for a wrong supersede)."""
+    actor = _validated_actor(actor)
+    try:
+        memory = get_memory_instance()
+        _require_row(memory, memory_id)
+        changed = supersede.clear(memory, memory_id, actor=actor)
+        return MessageResponse(message="Supersede mark cleared" if changed else "Memory was not superseded")
+    except HTTPException:
+        raise
     except Exception:
         raise upstream_error()
 
