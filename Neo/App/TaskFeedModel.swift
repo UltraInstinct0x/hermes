@@ -128,7 +128,7 @@ final class TaskFeedModel {
     }
 
     var nextWake: NextWake? {
-        NextWake.pick(routines: shownBots.flatMap { bot in (routines[bot] ?? []).map { (bot: bot, routine: $0) } })
+        NextWake.pick(routines: shownBots.flatMap { bot in (routines[bot] ?? []).map { (bot: bot, routine: $0) } }, now: .now)
     }
 
     /// Each shown Bot's chats with something going on now: its Bot Chat, and any session of its own
@@ -173,10 +173,12 @@ final class TaskFeedModel {
     // MARK: Reading
 
     private func read() async {
-        guard let workspace, let roster = workspace.roster, roster.isConnected else {
+        guard let workspace, let roster = workspace.roster else {
             hasLoaded = true
             return
         }
+        // Still connecting: the screen keeps its skeleton and reads again once Bot Mode answers.
+        guard roster.isConnected else { return }
         // Needs You's requests, for the rows' "Asked you" lines.
         async let ledger: Void = Self.refreshLedger(workspace.app)
         let client = roster.backendClient

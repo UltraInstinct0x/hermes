@@ -106,7 +106,7 @@ BOT_RUNS = [
 
 # A run of a one-time routine Hermes has since removed: its session stays, and no job's runs claim
 # it (Tasks, docs/neo-tasks.md §2).
-ORPHAN_RUN = ("researcher", "cron_job_gone_flight", "Check the flight to Porto", 150,
+ORPHAN_RUN = ("researcher", "cron_job_porto", "Check the flight to Porto", 150,
               "Check TP1950 is on time and say if not.", "TP1950 left on time; it lands at 14:05.")
 
 
@@ -150,8 +150,10 @@ def seed_bot_runs():
             "last_active": start + seconds, "message_count": count, "preview": job["prompt"][:60] if count else "",
             "end_reason": "error" if error else "cron_complete", "error": error, "cron_job_id": job_id,
             "is_active": False, "scheduler_owned": True, "profile": profile})
-    profile, sid, name, minutes, prompt, answer = ORPHAN_RUN
+    profile, job_id, name, minutes, prompt, answer = ORPHAN_RUN
     start = now - minutes * 60
+    # Hermes names a run's session `cron_<job id>_<local time>` (`cron/scheduler.py`).
+    sid = f"{job_id}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(start))}"
     B["add_session"](profile, name, source="cron", started=start, sid=sid)
     B["add_message"](sid, "user", prompt, start)
     B["add_message"](sid, "assistant", answer, start + 11)

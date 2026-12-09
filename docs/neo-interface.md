@@ -25,8 +25,10 @@ The navigation rows are Needs You, then (in Bots mode, on iPad and Mac) New Bot 
 Group Chat, then Routines. **All Bots** and **Skills** sit at the bottom of the gateway
 menu, below Edit Gateways, on every device. All Bots shows only in Bots mode, where its
 row was: it opens the Bots grid. Skills opens Skills; on the Mac the menu item shows
-⇧⌘2, which the View menu also carries. The place below Routines where Skills was stays
-empty for now. Upstream builds keep their rows ([design-to-swiftui.md](design-to-swiftui.md) §11).
+⇧⌘2, which the View menu also carries. The place below Routines where Skills was is now
+**Tasks**: each Bot's run log ([Neo tasks](neo-tasks.md)), with `SidebarItem.feed` and
+`-HERMES_OPEN feed`; ⌘K lists it too. Upstream builds keep their rows
+([design-to-swiftui.md](design-to-swiftui.md) §11).
 
 ## Composer
 

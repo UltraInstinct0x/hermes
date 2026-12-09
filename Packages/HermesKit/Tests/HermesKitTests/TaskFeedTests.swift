@@ -95,10 +95,15 @@ private func build(
                                 session("cron_1", source: "cron", startedMinutesAgo: 30),
                                 session("cron_orphan", source: "cron", title: "Check the flight", startedMinutesAgo: 90),
                                 session("cron_empty", source: "cron", startedMinutesAgo: 95, messages: 0),
+                                // The digest's own earlier run, whose runs weren't read: not a removed routine's.
+                                session("cron_job_digest_20261209_130000", source: "cron", title: "Digest", startedMinutesAgo: 120),
+                                session("cron_untitled", source: "cron", startedMinutesAgo: 100),
                             ]],
-                            replies: ["cron_orphan": "Your flight is on time."])
-        #expect(entries.map(\.sessionID) == ["cron_1", "cron_orphan"])
-        let orphan = try #require(entries.last)
+                            replies: ["cron_orphan": "Your flight is on time.", "cron_untitled": "[SILENT]"])
+        #expect(entries.map(\.sessionID) == ["cron_1", "cron_orphan", "cron_untitled"])
+        #expect(entries.last?.title == "A removed routine")
+        #expect(entries.last?.outcome == .stayedQuiet)
+        let orphan = try #require(entries.first { $0.sessionID == "cron_orphan" })
         #expect(orphan.wake == .routine(oneTime: false))
         #expect(orphan.title == "Check the flight")
         #expect(orphan.routineID == nil)
@@ -167,6 +172,16 @@ private func build(
                             boardRequests: [request])
         #expect(entries.first { $0.sessionID == "tg_1" }?.asked == "Window or aisle?")
         #expect(entries.first { $0.card?.id == "t_ask" }?.asked == "Which category?")
+
+        // A card started days ago still shows while it waits, at the time it asked.
+        var old = card
+        old.startedAt = now.addingTimeInterval(-5 * 86_400)
+        let asked = now.addingTimeInterval(-600)
+        let waiting = BoardRequest(id: request.id, boardName: nil, card: old, question: "Which category?",
+                                   blockEventID: 1, askedAt: asked)
+        let rows = build(cards: [.init(board: "app", projectID: nil, card: old)], boardRequests: [waiting])
+        #expect(rows.map(\.startedAt) == [asked])
+        #expect(rows.first?.asked == "Which category?")
     }
 
     @Test func onlyTheChosenBotsShow() throws {
@@ -237,11 +252,12 @@ private func build(
 }
 
 @Suite struct NextWakeTests {
-    @Test func picksTheEarliestRunningRoutineAndSkipsPausedOnes() throws {
+    @Test func picksTheEarliestRunningRoutineAndSkipsPausedAndPastOnes() throws {
         let paused = try routine("p", title: "Paused", enabled: false, next: "2026-12-09T15:10:00Z")
         let soon = try routine("s", title: "Soon", next: "2026-12-09T15:30:00Z")
         let later = try routine("l", title: "Later", next: "2026-12-09T18:00:00Z")
-        let wake = try #require(NextWake.pick(routines: [("a", later), ("b", paused), ("c", soon)]))
+        let stale = try routine("x", title: "Stale", next: "2026-10-16T07:00:00Z")
+        let wake = try #require(NextWake.pick(routines: [("a", later), ("b", paused), ("c", soon), ("d", stale)], now: now))
         #expect(wake.next.routine.id == "s")
         #expect(wake.next.bot == "c")
         #expect(wake.oneTime == nil)
@@ -250,17 +266,17 @@ private func build(
     @Test func addsTheNextOneTimeRoutineWhenItIsAnotherOne() throws {
         let soon = try routine("s", title: "Soon", next: "2026-12-09T15:30:00Z")
         let once = try routine("o", title: "Check the flight", repeat: "once", next: "2026-12-09T16:00:00Z")
-        let wake = try #require(NextWake.pick(routines: [("a", soon), ("a", once)]))
+        let wake = try #require(NextWake.pick(routines: [("a", soon), ("a", once)], now: now))
         #expect(wake.next.routine.id == "s")
         #expect(wake.oneTime?.routine.id == "o")
         #expect(once.isOneTime && !soon.isOneTime)
-        let alone = try #require(NextWake.pick(routines: [("a", once)]))
+        let alone = try #require(NextWake.pick(routines: [("a", once)], now: now))
         #expect(alone.next.routine.id == "o" && alone.oneTime == nil)
     }
 
     @Test func nothingScheduledIsNil() throws {
-        #expect(NextWake.pick(routines: []) == nil)
-        #expect(NextWake.pick(routines: [("a", try routine("n", title: "No next run"))]) == nil)
+        #expect(NextWake.pick(routines: [], now: now) == nil)
+        #expect(NextWake.pick(routines: [("a", try routine("n", title: "No next run"))], now: now) == nil)
     }
 }
 

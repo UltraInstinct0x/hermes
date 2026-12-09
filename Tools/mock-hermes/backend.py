@@ -408,7 +408,8 @@ def seed():
     }
     # The routine ran 7 minutes ago with nothing to say ([SILENT]), so nothing reached the Bot Chat. Hermes
     # runs it in a session of its own (`source='cron'`), which becomes the profile's `last_session`.
-    run = add_session("writer", None, source="cron", started=NOW - 7 * 60)
+    run = add_session("writer", None, source="cron", started=NOW - 7 * 60,
+                      sid="cron_job_weekly_" + time.strftime("%Y%m%d_%H%M%S", time.localtime(NOW - 7 * 60)))
     add_message(run, "user", "Draft this week's newsletter from my notes.", NOW - 7 * 60)
     add_message(run, "assistant", "[SILENT]", NOW - 7 * 60 + 9)
 

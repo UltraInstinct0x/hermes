@@ -62,6 +62,9 @@ struct TaskFeedScreen: View {
         .refreshable { await model.refresh() }
         .onAppear { model.start() }
         .onDisappear { model.stop() }
+        .onChange(of: workspace.roster?.isConnected) { _, connected in
+            if connected == true { Task { await model.refresh() } }
+        }
         .navigationDestination(item: $opened) { id in
             TaskFeedDetailView(model: model, workspace: workspace, entryID: id)
         }
@@ -157,7 +160,7 @@ private struct NextWakeCard: View {
             Text("Wakes next")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
-            Text(line(wake.next))
+            Text(wake.next.routine.isOneTime ? String(localized: "\(line(wake.next)) · One-time") : line(wake.next))
                 .font(.subheadline.weight(.medium))
             if let oneTime = wake.oneTime {
                 Text("One-time: \(line(oneTime))")

@@ -82,7 +82,8 @@ public enum TaskFeedBuilder {
         }
         entries += cards.compactMap { card in
             guard let assignee = card.card.assignee, shown.contains(assignee) else { return nil }
-            return cardEntry(card, bot: assignee, since: since)
+            let asking = boardRequests.first { $0.id.card == card.card.id && $0.id.board == card.board }
+            return cardEntry(card, bot: assignee, askedAt: asking.map { $0.askedAt ?? now }, since: since)
         }
         apply(live.filter { shown.contains($0.bot) && $0.line.isLive }, to: &entries)
         askedLines(ledger: ledger, boardRequests: boardRequests, into: &entries)
@@ -120,7 +121,13 @@ public enum TaskFeedBuilder {
             if let id = entry.sessionID { members[id] = index }
         }
         var helpers: [HermesSession] = []
-        for lineage in lineages(sessions.filter { !claimed.contains($0.id) }) {
+        // Hermes names a routine's run `cron_<job id>_<time>` (`cron/scheduler.py`): a run of a listed
+        // routine whose runs weren't read (older, or past the read bound) isn't a removed routine's.
+        let listed = routines.map { "cron_\($0.id)_" }
+        let unclaimed = sessions.filter { session in
+            !claimed.contains(session.id) && !listed.contains { session.id.hasPrefix($0) }
+        }
+        for lineage in lineages(unclaimed) {
             let root = lineage[0], tip = lineage[lineage.count - 1]
             let source = root.source?.lowercased() ?? ""
             if source == "subagent" {
@@ -137,6 +144,8 @@ public enum TaskFeedBuilder {
             if root.origin == .scheduled {
                 // A run of a routine the gateway no longer lists: what it said is its outcome.
                 guard !lineage.allSatisfy(\.isEmptyScheduledRun) else { continue }
+                // Hermes's list preview is the last message, here the run's reply: not a title.
+                entry.title = tip.hasRealTitle ? tip.displayTitle : String(localized: "A removed routine")
                 entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil) : replyOutcome(replies[tip.id])
             } else if isLive {
                 entry.outcome = .working(String(localized: "Working"), detail: nil)
@@ -181,11 +190,14 @@ public enum TaskFeedBuilder {
 
     // MARK: Cards
 
-    private static func cardEntry(_ item: Card, bot: String, since: Date) -> TaskFeedEntry? {
+    /// A card shows while it runs, when it started or finished since yesterday, and while it waits for
+    /// the person's answer (at the time it asked), however long ago it started.
+    private static func cardEntry(_ item: Card, bot: String, askedAt: Date?, since: Date) -> TaskFeedEntry? {
         let card = item.card
         let running = card.column == "running"
-        let started = card.currentRunStartedAt ?? card.startedAt
+        var started = card.currentRunStartedAt ?? card.startedAt
         let finished = card.column == "done" ? card.completedAt : nil
+        if let askedAt, (started ?? .distantPast) < since { started = askedAt }
         guard running || (started ?? .distantPast) >= since || (finished ?? .distantPast) >= since else { return nil }
         var entry = TaskFeedEntry(id: "card:\(item.board):\(card.id)", bot: bot, wake: .card, title: card.title,
                                   startedAt: finished ?? started ?? card.createdAt, endedAt: finished,

@@ -26,10 +26,11 @@ public struct NextWake: Hashable, Sendable {
     public var next: Wake
     public var oneTime: Wake?
 
-    /// Paused routines and routines with no next run are skipped. Nil when nothing is scheduled.
-    public static func pick(routines: [(bot: String, routine: BotRoutine)]) -> NextWake? {
+    /// Paused routines, routines with no next run and next runs already past (a stale schedule) are
+    /// skipped. Nil when nothing is scheduled.
+    public static func pick(routines: [(bot: String, routine: BotRoutine)], now: Date) -> NextWake? {
         let wakes = routines.compactMap { entry -> Wake? in
-            guard !entry.routine.isPaused, let at = entry.routine.nextRunAt else { return nil }
+            guard !entry.routine.isPaused, let at = entry.routine.nextRunAt, at >= now else { return nil }
             return Wake(bot: entry.bot, routine: entry.routine, at: at)
         }
         .sorted { $0.at < $1.at }

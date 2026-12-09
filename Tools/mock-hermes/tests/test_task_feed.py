@@ -48,12 +48,16 @@ class TaskFeedSources(MockCase):
         status, body = self.call("GET", "/api/cron/jobs/job_disks/runs?profile=ops&limit=5")
         self.assertTrue(any(run["error"] and time.time() - run["started_at"] < 2 * 3600 for run in body["runs"]))
         rows = self.sessions("researcher")
-        self.assertIn("cron_job_gone_flight", rows)
+        orphan = next(sid for sid in rows if sid.startswith("cron_job_porto_"))
         claimed = set()
         for job in ("job_digest", "job_reading", "job_watch", "job_flight"):
             _, runs = self.call("GET", f"/api/cron/jobs/{job}/runs?profile=researcher&limit=100")
             claimed |= {run["id"] for run in runs["runs"]}
-        self.assertNotIn("cron_job_gone_flight", claimed)
+        self.assertNotIn(orphan, claimed)
+        ws, _, _ = self.open_chat()
+        jobs = self.rpc(ws, "cron.manage", {"action": "list", "profile": "researcher", "include_disabled": True})["result"]["jobs"]
+        listed = {job["job_id"] for job in jobs}
+        self.assertFalse(any(orphan.startswith(f"cron_{job}_") for job in listed), "named like a listed routine's run")
 
     def test_the_board_has_a_running_bot_card_from_a_chat_and_one_done_today(self):
         status, board = self.call("GET", "/api/plugins/kanban/board?board=hermes-app")

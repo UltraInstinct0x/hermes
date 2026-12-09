@@ -1,0 +1,159 @@
+# Neo tasks
+
+Tasks is Hermes Neo's run log: for each Bot on this window's gateway, what woke it, what it worked
+on, what it said or asked, and when it wakes next. It is read-only and keeps nothing of its own
+(S35 decision 1): every row is built again from what the gateway already has and what the app
+already follows live. It follows Anthropic's "Building always-on agents" (event inbox, timers,
+memory, permissions, outbox) and LangChain's "Building persistent agents".
+
+The sidebar's **Tasks** row sits below Routines, where Skills was ([Neo interface](neo-interface.md)).
+`SidebarItem.feed` and `DetailRoute.feed` (stored `"feed"`) name it, `-HERMES_OPEN feed` opens it,
+and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskFeed/`,
+`Neo/App/TaskFeed*.swift`). `SidebarItem.tasks` and [tasks.md](tasks.md) are Routines.
+
+## 1. What it shows
+
+- **Bot chips:** All Bots, then each shown Bot (at most 12). One chip at a time; the rows, the next
+  wake and the sections follow it. Hidden when the gateway has one Bot.
+- **Wakes next:** the earliest next run among the chosen Bots' running routines ("18:00 · Research
+  Buddy · Daily digest"), and below it "One-time: …" for the next routine set to run once, when
+  that is another routine (`NextWake.pick`). Paused routines, routines with no next run and next
+  runs already past (a stale schedule) are left out; no card when nothing is scheduled.
+- **Now, Today, Yesterday** by the person's calendar (`TaskFeedSections`). A live row is under Now
+  whatever day it started; older rows are left out.
+
+Each row has a header ("Research Buddy · Routine", and the start time), the title, the outcome line
+(§3) and, in orange, what the Bot asked that still waits ("Asked you: … · Needs You"), which opens
+Needs You. A tap anywhere else opens the run's detail (§4).
+
+| Row | Header | Title | Outcome |
+|---|---|---|---|
+| Routine run | Bot · Routine (or One-time routine) | Routine title | Running (shimmer), the error, Stayed quiet, or the reply's first line |
+| Removed routine's run | Bot · Routine | Its session's title, else "A removed routine" | As a routine run |
+| Board card (running, started or done since yesterday, or waiting for your answer) | Bot · Board card | Card title | Working (shimmer) with "2 of 5 cards" when split, Card done · summary, In review, Blocked |
+| Other session | Bot · Telegram (Webhook, Discord, Terminal…) | Session title | Working (shimmer) while live, else none |
+| Live chat turn | Bot · Chat | Bot Chat | Its activity line, with "1 of 3 to-dos done · 2 helpers" when the chat is loaded |
+
+## 2. Sources and calls
+
+All existing calls; no new endpoint, socket or store (`TaskFeedModel` reads, `TaskFeedBuilder`
+decides).
+
+| Source | Call | Rows |
+|---|---|---|
+| Routines | `cron.manage list` with `profile` and `include_disabled` (`BotRoster.routines(for:)`) | The next wake; which runs to read |
+| Routine runs | `GET /api/cron/jobs/{id}/runs?profile=<bot>&limit=5` for routines that ran since yesterday or are due | Routine runs; empty runs stay out (`ScheduledRuns.shown`'s rule) |
+| Replies | `GET /api/sessions/{id}/messages?profile=<bot>&limit=20`, then `ScheduledRuns.reply(in:)` | A finished run's outcome; cached by session id |
+| Sessions | `GET /api/sessions?order=recent&limit=30&profile=<bot>` | Other sessions, removed routines' runs, helpers |
+| Board | `GET /api/plugins/kanban/boards`, then `board?board=<slug>` for each | Cards whose `assignee` is a shown Bot |
+| Needs You | `app.needsYou.snapshot.open` by session id; `app.needsYouBoard.requests` for this gateway by card id | The asked line |
+| Live | `workspace.activity.lines`, the loaded chats' `livePlan` and `HelperStore.tracker` | Live chat turns; a session row's live line |
+
+Rules (`TaskFeedBuilder`, tested in `TaskFeedTests.swift`):
+
+- A run and its session are one row: any session a listed routine's run names is that run's.
+- A `cron` session no listed run claims, and not named after a listed routine (Hermes names a run's
+  session `cron_<job id>_<time>`, `cron/scheduler.py`), is the run of a routine Hermes no longer
+  lists. A one-time routine is removed after its run (`repeat: "once"`, `cron/job_args.py`
+  `_repeat_display`), so this is how its run stays visible. Empty ones stay out. Its title is its
+  session's own, never the list preview, which is the run's last message.
+- Other sessions show once per compression lineage, at its first part's start, opening its newest
+  part. Sessions this app started (`SessionOrigin.thisApp`) don't: their live line is a live chat
+  turn. Neither do the Board's workers (`source == "kanban"`): the card stands for them.
+- A card's `session_id` is the chat that created it (`hermes_cli/kanban_db.py`), not its worker, so
+  that chat keeps its own row.
+- Helper runs (`source == "subagent"`, listed only with `sessions.show_subagents` on) fold under
+  the row whose session is their `parent_session_id`, never as rows. A compression child keeps its
+  parent's source and continues the chat instead.
+- A session or routine run counts as live while it hasn't ended and moved in the last 5 minutes,
+  Hermes's own `is_active` rule. A run with no end alone isn't proof (`CronRun.withLiveRun`).
+
+## 3. Outcomes and what isn't shown
+
+- **The reply's first line**, without Markdown marks, from the run's last reply. `CronRun.summary`
+  is the prompt's preview, not the answer, so it isn't used.
+- **Stayed quiet** (grey): the reply matches Hermes's rule for holding back a routine's delivery,
+  `_is_cron_silence_response` (`cron/scheduler.py`), which is `is_autonomous_silence_response` in
+  `gateway/response_filters.py` at the pinned `eb729a56`: a marker as the whole reply or on its own
+  first or last line, a reply that opens with `[SILENT]`, code formatting peeled, a damaged
+  `[SILENT]`, the `[审核]` drift. A marker mid-sentence is a reply (`CronSilence`). Routine runs only.
+- **The error** (red) for a failed run.
+- **Card done** with the card's latest summary.
+
+Deviations from the design canvas (drawn → v1 → what unlocks it):
+
+| Drawn | v1 | Unlocked by |
+|---|---|---|
+| "Sent you a summary / the result" | The reply's first line, no "sent" | v2: `delivery_outcome` on cron runs |
+| "Follow-up it set for itself" | "One-time routine" | v2 fork PR: `cron.manage list` exposes neither `origin` nor the schedule kind |
+| "Decided: …" | Dropped | No source |
+| "Stayed quiet" everywhere | Routine runs only | v2 `delivery_outcome` |
+| Every wake in a reused chat | A session row proves only its first wake; later wakes in the same Telegram chat or Bot Chat aren't shown unless live | v3 |
+
+## 4. Run detail
+
+Pushed inside Tasks (`navigationDestination(item:)`). The header repeats the row (header, title,
+outcome, asked line), then cards, each hidden when it has no source:
+
+- **Woke for:** always. "The routine Daily digest · 08:00", "A message on Telegram · …", "The card
+  …". Open the card (`workspace.openCard`) or Open routine (`roster.routinesBot`, `routinesFocus`).
+- **To-dos:** the loaded chat's live plan, else the `todo_list` fold of the stored chat
+  (`TaskFeedDetail`, `TranscriptBuilder`).
+- **Helpers:** the loaded chat's `HelperStore.tracker` teams (live ones shimmer), and the folded
+  helper runs, which open their chats.
+- **Learned:** "Made a skill: name" for each `skill_manage` create that landed
+  (`AssistantTurn.createdSkills`). Memory saves are left out.
+- **Then:** "Runs again 18:00" from the routine's next run. Hidden for cards and sessions.
+- **Open the run's chat:** the Bot's own Bot Chat selects it in Bots mode; any other chat opens in
+  Chats, read in the profile that keeps it (`openLedgerChat`, as `NeedsYouFeed.openChat`).
+
+While the stored chat is read the cards show `SkeletonRows`.
+
+## 5. Refresh and bounds
+
+On appear, pull to refresh and every 30 s while on screen (the Needs You hub's pattern). The loop
+is a stored task, cancelled on disappear and when the gateway is removed; a refresh during a read
+waits for one more read (`NeedsYouBoardFeed.refresh`'s coalescing). Each refresh also refreshes
+Needs You, for the asked lines. While Tasks is on screen it keeps the activity lines polled
+(`LiveActivity.listAppeared`), so live rows move with the chat list away.
+
+Per refresh: at most 12 Bots; per Bot one `cron.manage list` and one session list of 30; runs for
+at most 8 routines, 5 each; at most 6 boards, no card details; at most 8 new reply reads (each
+session is read once while the app runs). The first load of a busy gateway can show some routine
+runs without an outcome until the next refresh reads them.
+
+## 6. Navigation
+
+`workspace.pick(.feed)`: iPhone pushes Tasks over the list, iPad and Mac show it in the detail
+column. A row pushes its detail; the orange line goes to Needs You; helper rows open their chats.
+⌘K has a Tasks row. No ⇧⌘ shortcut.
+
+## 7. Setup states
+
+- No Bot Mode: the hub's unlinked note (Edit Gateway), no rows ([setup.md](setup.md) §4.25).
+- A read that failed keeps the rows it had and shows one line: "Couldn't check: routines, the
+  Board. Rows from there may be missing.", with Check again.
+- No Board (`boards` 404): no card rows, no line.
+- Loading: `SkeletonRows`. Nothing since yesterday: "Nothing since yesterday" with a line saying
+  what will show.
+
+## 8. v2 and v3
+
+- **v2 (fork PR on hermes-agent):** `delivery_outcome` on cron runs ("Sent you the result", "Stayed
+  quiet" for every lane), `cron_job_id` on session list rows (name the routine of a removed
+  run), and the schedule kind and `origin` in `cron.manage list` (a Bot's own follow-up).
+- **v3:** every wake inside a reused chat (per-turn wake records), decisions, and memory saves under
+  Learned.
+
+## 9. What to check
+
+- `-HERMES_OPEN feed` against the mock: Research Buddy's quiet digest run says "Stayed quiet",
+  Ops's failed disk report shows its error in red, the removed routine's run ("Check the flight to
+  Porto") shows its reply, the webhook row has one helper in its detail, Ops's running card
+  shimmers "Working", Research Buddy's finished card says "Card done", and Wakes next lists the
+  one-time Lisbon check on its second line.
+- The Board card that needs Ada's answer shows "Asked you: … · Needs You", which opens Needs You.
+- A row opens its detail; Open the run's chat opens the run; Back returns to Tasks.
+- Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each
+  row as one element with its hint, Reduce Motion stills the shimmer.
+- Without Bot Mode: the unlinked note. With the mock's Board turned off: no card rows, no line.
