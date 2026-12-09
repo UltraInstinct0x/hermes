@@ -1,0 +1,52 @@
+# The box runs this from its compose folder with the real .env beside it. The dashboard service
+# builds upstream mem0's server/dashboard (not kept here); <PUBLIC_API_URL> is the API's public URL.
+services:
+  mem0:
+    build: .
+    image: mem0-server-goku:latest
+    container_name: mem0-new
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      - supabase
+    ports:
+      - "127.0.0.1:8888:8000"
+    volumes:
+      - mem0_history:/app/history
+      - mem0_hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/auth/setup-status',timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  mem0-dashboard:
+    build: ./dashboard
+    image: mem0-dashboard-goku:latest
+    container_name: mem0-dashboard
+    restart: unless-stopped
+    networks:
+      - supabase
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=<PUBLIC_API_URL>
+      - API_INTERNAL_URL=http://mem0-new:8000
+      - NEXT_PUBLIC_INSTANCE_NAME=Mem0
+    depends_on:
+      mem0:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  mem0_history:
+  mem0_hf_cache:
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default
