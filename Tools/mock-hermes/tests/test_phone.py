@@ -85,3 +85,23 @@ class Phone(MockCase):
         self.assertEqual(self.call("POST", f"{BASE}/outcome", late)[1], {"ok": True, "state": "applied"})
         never = {"device_id": DEVICE, "change_id": unseen["change_id"], "outcome": "applied"}
         self.assertEqual(self.call("POST", f"{BASE}/outcome", never)[1], {"ok": True, "state": "expired", "duplicate": True})
+
+
+class PhoneChangeInABotChat(MockCase):
+    """"phone change" in a Bot Chat: the Bot's `neo_calendar` call queues a change that waits for the phone, and
+    its result names the change (`change_id`), which is how the app ties the change to the chat that asked."""
+
+    def test_the_tool_result_names_the_waiting_change(self):
+        self.call("POST", "/api/mock/phone/plugin", {"installed": True, "wake": "ready"})
+        self.assertEqual(self.call("POST", f"{BASE}/sync", snapshot(calendar=True, auto_add=True))[0], 200)
+        ws, sid, _ = self.open_chat(title="Bot Chat")
+        self.submit(ws, sid, "phone change please")
+        done = self.until_event(ws, "tool.complete", seconds=20, where=lambda p: p.get("name") == "neo_calendar")
+        result = done.get("result") or {}
+        if isinstance(result, str):
+            import json
+            result = json.loads(result)
+        self.assertEqual(result["status"], "waiting_for_approval", "an update always asks")
+        changes = self.call("GET", f"{BASE}/changes?device={DEVICE}")[1]["changes"]
+        self.assertIn(result["change_id"], [c["id"] for c in changes])
+        self.assertFalse(next(c for c in changes if c["id"] == result["change_id"])["auto"])

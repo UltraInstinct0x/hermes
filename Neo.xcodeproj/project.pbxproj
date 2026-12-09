@@ -311,6 +311,7 @@
 		B0F184621267109942102E38 /* BrowserController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31B0F2FB1CAC7A102AF425B /* BrowserController.swift */; };
 		B1F2688838E3185C8F2A4117 /* ListenViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7516A8E2E0A46FCB6317E1D0 /* ListenViews.swift */; };
 		B1FAD5A06BB52076CCC11D35 /* ImageAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75233FBE5699FA12A0A11CFB /* ImageAttachment.swift */; };
+		B2FB25955DB2FB874302BA63 /* NeoPhoneChangeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2305C2A37D43FAFDBC19FCE2 /* NeoPhoneChangeCard.swift */; };
 		B38540C5DE8E19C836BA2204 /* ProviderKeySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3C4DBF75C8DCDA69E4EF42 /* ProviderKeySheet.swift */; };
 		B43E412F11C3B81D2DEE31ED /* MacCheckpointsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06BA3BFB0A5F179BB0F24E33 /* MacCheckpointsSheet.swift */; };
 		B4B0155E733880790E7BCDF2 /* SidebarOverChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CC66B4D99AC83EAEB19ABB7 /* SidebarOverChat.swift */; };
@@ -580,6 +581,7 @@
 		20CBB85DD5B9BD5DFA1AB9A8 /* TalkShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkShortcuts.swift; sourceTree = "<group>"; };
 		21FDD4C24324B73567E33796 /* InlineMediaPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineMediaPicker.swift; sourceTree = "<group>"; };
 		22166D3569B6560899A1731F /* AssistantTurnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantTurnView.swift; sourceTree = "<group>"; };
+		2305C2A37D43FAFDBC19FCE2 /* NeoPhoneChangeCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoPhoneChangeCard.swift; sourceTree = "<group>"; };
 		233F1BBC9E4CBD116CA3964D /* TurnExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnExtras.swift; sourceTree = "<group>"; };
 		2402CC456C97B3AB19305AF3 /* PluginsHubViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginsHubViews.swift; sourceTree = "<group>"; };
 		2407DA7F41EB59AA0FBE969A /* InboxListParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxListParts.swift; sourceTree = "<group>"; };
@@ -1829,6 +1831,7 @@
 				5B75C346E1AD1732CEC52F12 /* NeoPhone.swift */,
 				861DE21E6342BFE7FE24295F /* NeoPhoneAlarms.swift */,
 				70DA268C87BF177DB7B9AE61 /* NeoPhoneCalendar.swift */,
+				2305C2A37D43FAFDBC19FCE2 /* NeoPhoneChangeCard.swift */,
 				3A8329B36E78D9B037EF2187 /* NeoPhoneNotifications.swift */,
 				E89EC8B4175A4513D299F427 /* NeoPhoneSettings.swift */,
 				AA8B2ADA9BFB6891B6DDC6B4 /* NeoPhoneShortcuts.swift */,
@@ -2441,6 +2444,7 @@
 				F7414B3E3C27F4A693B5E923 /* NeoPhone.swift in Sources */,
 				063018B902A169D26CE04EE6 /* NeoPhoneAlarms.swift in Sources */,
 				0013A22A2FE725C610EB0787 /* NeoPhoneCalendar.swift in Sources */,
+				B2FB25955DB2FB874302BA63 /* NeoPhoneChangeCard.swift in Sources */,
 				744BA9E5ECF083399F8E62BE /* NeoPhoneNotifications.swift in Sources */,
 				8BCE0AC91522594BFF722769 /* NeoPhoneSettings.swift in Sources */,
 				81167F7511F4BFF4C653D029 /* NeoPhoneShortcuts.swift in Sources */,

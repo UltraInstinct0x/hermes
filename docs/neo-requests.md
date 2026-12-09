@@ -68,9 +68,15 @@ themselves on every connected gateway, on every board, each time it reads the re
 there is no second inbox and nothing about them is kept on the device.
 
 - **Which cards.** A card in Blocked whose block waits on a person (`needs_input`, `capability`
-  or an untyped block). A `transient` block clears on its own and a run that gave up shows on the
-  Board only. A card blocked twice for the same reason moves to Triage
+  or an untyped block): `BoardCardAttention.needsYou`, the one rule a Bot Chat's card badge counts
+  "needs you" by too. A `transient` block (a maybe-flaky failure) and a run that gave up are
+  stopped, not waiting on anyone: they show as "Stopped" with Retry and Mark Done in the Bot's card
+  badge and on the Board, never here. A card blocked twice for the same reason moves to Triage
   (`block_loop_detected`) and leaves Needs You; answer it on the Board.
+- **Open Chat.** Expanded, a card that came from a chat offers it, opened in the profile that made
+  the card (`docs/board.md` §1).
+- **Phone changes.** A phone change waiting for Approve or Decline shows here as its own card
+  (`docs/neo-phone.md` §2), counted in "Waiting for you".
 - **What it shows.** The card's title, its question (the latest `blocked` event's reason, else
   its latest summary, as the Board shows it), the Bot it's assigned to, the board and gateway,
   and when it was asked. Cards count in "Waiting for you" next to approvals and questions, newest
