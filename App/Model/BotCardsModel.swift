@@ -48,6 +48,8 @@ final class BotCardsModel {
     private(set) var showsSkeleton = false
     /// Cards being marked done, by strip id: they read "Done · now" and stay in place.
     private(set) var saving: Set<String> = []
+    /// Where each saving card is going: Done, or Ready for Retry.
+    private(set) var savingTo: [String: String] = [:]
     private(set) var refusals: [String: Refusal] = [:]
     /// The chat each card's Open Chat opens, looked up when the list opens.
     private(set) var chats: [String: ChatLink] = [:]
@@ -316,7 +318,7 @@ final class BotCardsModel {
     }
 
     func showsMenu(_ item: BotTaskStrip.Card) -> Bool {
-        chats[item.id] != nil || (item.canMarkDone && !saving.contains(item.id))
+        chats[item.id] != nil || ((item.canMarkDone || item.canRetry) && !saving.contains(item.id))
     }
 
     // MARK: Actions
@@ -338,8 +340,14 @@ final class BotCardsModel {
             session.title = item.card.title
             session.source = "kanban"
             workspace.open(session)
+        #if HERMES_NEO
+        case .origin:
+            // In the profile that made the card, not the gateway's own (`BoardCardChatOwner`).
+            workspace.openCardChat(item.card, board: item.board)
+        #else
         case .origin(let id):
             workspace.open(workspace.session(forKey: id) ?? .opened(id: id))
+        #endif
         }
     }
 
@@ -347,14 +355,28 @@ final class BotCardsModel {
     /// The card reads "Done · now" until Hermes answers; a refusal puts it back with Hermes's
     /// words under it, never trying again by itself.
     func markDone(_ item: BotTaskStrip.Card) async {
-        guard item.canMarkDone, !saving.contains(item.id), let client else { return }
+        guard item.canMarkDone else { return }
+        await move(item, to: "done")
+    }
+
+    /// Retry a stopped card: `PATCH /tasks/{id} {status: "ready"}` unblocks it for the dispatcher
+    /// (`BoardCardAttention.stopped`).
+    func retry(_ item: BotTaskStrip.Card) async {
+        guard item.canRetry else { return }
+        await move(item, to: "ready")
+    }
+
+    private func move(_ item: BotTaskStrip.Card, to column: String) async {
+        guard !saving.contains(item.id), let client else { return }
         refusals[item.id] = nil
         saving.insert(item.id)
+        savingTo[item.id] = column
+        defer { savingTo[item.id] = nil }
         do {
-            let answered = try await client.updateBoardCard(item.card.id, board: item.board, column: "done")
+            let answered = try await client.updateBoardCard(item.card.id, board: item.board, column: column)
             var card = answered ?? item.card
-            card.column = "done"
-            if card.completedAt == nil { card.completedAt = .now }
+            card.column = column
+            if column == "done", card.completedAt == nil { card.completedAt = .now }
             sources[item.board]?.snapshot.upsert(card)
             saving.remove(item.id)
             now = .now
@@ -364,8 +386,10 @@ final class BotCardsModel {
             return
         } catch {
             saving.remove(item.id)
-            Self.log.notice("bot cards mark done: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
-            let words = String(localized: "Couldn't mark it done. \(BoardCopy.message(for: error))")
+            Self.log.notice("bot cards move: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
+            let words = column == "done"
+                ? String(localized: "Couldn't mark it done. \(BoardCopy.message(for: error))")
+                : String(localized: "Couldn't retry it. \(BoardCopy.message(for: error))")
             refusals[item.id] = Refusal(words: words, column: item.card.column)
             AccessibilityNotification.Announcement(words).post()
         }

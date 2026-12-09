@@ -143,7 +143,8 @@ def resume_chat(params):
     native = B["LEDGER"].native_prompt_snapshot(sid).get("prompts", [])
     return {"session_id": stored if native else sid, "resumed": stored, "message_count": count,
             "messages": [], "messages_omitted": True,
-            **({"execution_generation": runtime.get("generation", 0), "prompts": native + B["open_prompts"](sid)}
+            **({"execution_generation": runtime.get("generation", 0), "revision": runtime.get("revision", 1),
+                "prompts": native + B["open_prompts"](sid)}
                if B["CONFIG"].get("session_authority") else {}),
             "info": {**session_model(stored), "running": runtime["running"]},
             **B["live_turn"](runtime), "running": runtime["running"], "session_key": stored,

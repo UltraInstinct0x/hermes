@@ -122,12 +122,13 @@ public enum NeoNavPlace {
 
 /// The board a Board pin opens.
 public enum NeoNavBoard {
-    /// The last board used on this gateway while its project is still listed. Opening a board
-    /// creates it when it's missing, so nothing else is guessed: with no board used yet (or its
-    /// project gone) the pin opens Projects, where each project has its Board row.
-    public static func project(lastUsed: String?, listed: (String) -> Bool) -> String? {
-        guard let lastUsed, listed(lastUsed) else { return nil }
-        return lastUsed
+    /// The last board used on this gateway while its project is still listed (or a board no
+    /// project owns, `BoardAddress`); with no board used yet, or its project gone, the gateway's
+    /// default board. Opening a project's board creates it when it's missing, so a gone project
+    /// is never guessed; the default board is opened by its slug and never created.
+    public static func project(lastUsed: String?, listed: (String) -> Bool) -> String {
+        if let lastUsed, BoardAddress.slug(lastUsed) != nil || listed(lastUsed) { return lastUsed }
+        return BoardAddress.projectless(BoardAddress.defaultSlug)
     }
 }
 

@@ -53,6 +53,20 @@ Each change applies at most once: its id is claimed before it runs and kept (the
 `neo.phone.handled.v1`. Approve and Decline answer the change the person saw, by id; a change that
 isn't waiting any more does nothing. An outcome the box didn't get is sent again at the next sync.
 
+**Where a waiting change shows.** Three places answer the same change id through `approve`/`decline`,
+so `PhoneGate` still decides and an answer in one (the claim) takes the change off the others and
+removes its notification:
+
+- the notification (sealed as §4 says, following "Phone change alerts");
+- Needs You, as an approval card (`NeoPhoneChangeCard`) counted in "Waiting for you" and the nav's
+  badge; the hub reads `GET /changes` again as it refreshes (`refreshWaiting`), posting nothing;
+- the chat of the Bot that asked, docked above the composer after any request of the chat's own.
+  The plugin's changes don't record which Bot asked: the chat knows from its own `neo_calendar` or
+  `neo_phone` step, whose result names the change (`{change_id, status: "waiting_for_approval"}`,
+  `PhoneChangeMention`). The card shows only while `NeoPhone` has that change waiting: the words on
+  it are the box's change, never the tool's text. A change the chat names that `NeoPhone` hasn't heard
+  of (nothing woke the phone for it) makes it read `GET /changes` once (`lookUp`).
+
 - Calendar and reminders: `NeoPhoneCalendar` (EventKit). An event's id names one occurrence; an update
   or delete of a repeating event changes that one, or it and the ones after (`span: future`). A
   read-only calendar refuses.

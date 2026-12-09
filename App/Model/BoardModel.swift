@@ -105,7 +105,12 @@ final class BoardModel {
 
     var isOnline: Bool { roster?.isConnected == true }
     var gatewayName: String { workspace?.bot.name ?? "" }
-    var projectName: String { workspace?.projects.project(projectID)?.name ?? info?.projectName ?? "" }
+    var projectName: String {
+        #if HERMES_NEO
+        if let slug = BoardAddress.slug(projectID) { return info?.name ?? slug }
+        #endif
+        return workspace?.projects.project(projectID)?.name ?? info?.projectName ?? ""
+    }
 
     private var rememberedSlugKey: String {
         "board.\(workspace?.id.uuidString ?? "").\(projectID)"
@@ -343,6 +348,10 @@ final class BoardModel {
     /// to the project, or a new one (made the first time someone opens the project's Board).
     private func resolveBoard(_ client: BackendClient) async throws -> BoardInfo? {
         let boards = try await client.boards()
+        #if HERMES_NEO
+        // A board no project owns opens by its slug, and is never made here (`BoardAddress`).
+        if let slug = BoardAddress.slug(projectID) { return boards.first { $0.slug == slug } }
+        #endif
         let project = workspace?.projects.project(projectID)
         let remembered = UserDefaults.standard.string(forKey: rememberedSlugKey)
         if let found = boards.first(where: { $0.slug == remembered && ($0.projectID == nil || $0.projectID == projectID) })
@@ -685,6 +694,9 @@ final class BoardModel {
         var draft = draft
         draft.triage = writeUp
         draft.projectID = projectID
+        #if HERMES_NEO
+        if BoardAddress.slug(projectID) != nil { draft.projectID = nil }
+        #endif
         var created: BoardCreated?
         let ok = await perform(String(localized: "Couldn't add the card.")) { client, slug in
             created = try await client.addBoardCard(draft, board: slug)
@@ -709,6 +721,10 @@ final class BoardModel {
     /// Open Chat: the chat the card came from.
     func openChat(_ card: BoardCard) {
         guard let id = card.sessionID, let workspace else { return }
+        #if HERMES_NEO
+        // In the profile that made the card (`BoardCardChatOwner`).
+        if let slug = info?.slug { return workspace.openCardChat(card, board: slug) }
+        #endif
         workspace.sidebarMode = .chats
         workspace.open(workspace.session(forKey: id) ?? .opened(id: id))
     }

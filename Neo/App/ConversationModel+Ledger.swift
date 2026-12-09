@@ -2,7 +2,17 @@ import HermesActivityKit
 import HermesKit
 
 extension ConversationModel {
-    var hasLedgerCards: Bool { ledgerApproval != nil || ledgerClarification != nil }
+    var hasLedgerCards: Bool { ledgerApproval != nil || ledgerClarification != nil || showsPhoneChange }
+
+    /// A phone change this Bot asked for waits (`waitingPhoneChange`): its card docks above the composer, after any
+    /// request of the chat's own.
+    var showsPhoneChange: Bool {
+        #if os(iOS)
+        pendingApproval == nil && requests.isEmpty && waitingPhoneChange != nil
+        #else
+        false
+        #endif
+    }
 
     func scopeToLedgerProfile(_ profile: String) {
         ledgerProfile = profile

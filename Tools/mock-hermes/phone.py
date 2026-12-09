@@ -16,8 +16,14 @@ Mock-only, to play a Bot and check what the phone did:
   POST /api/mock/phone/plugin  {installed?: bool, wake?: "ready"|"no_push_plugin"|"no_secret"}
 
 Without the plugin (`installed: false`) every route answers Hermes's own 404 for a route nobody mounted.
+
+The words "phone change" in a Bot Chat: the Bot moves an event with `neo_calendar` (an update always asks), as the
+plugin's tool answers it (`tools.py` `_queue`: `{ok, change_id, status: "waiting_for_approval", device, summary, note}`),
+and the change waits for the phone that shares its calendar. The plugin keeps no record of which Bot asked: the chat
+knows it from the tool's `change_id`.
 """
 
+import json
 import re
 import threading
 import time
@@ -203,7 +209,44 @@ def mock_plugin(query, body):
         return 200, {"ok": True, "installed": STATE["installed"], "wake": STATE["wake"]}
 
 
+PHONE_CHANGE = {"kind": "update_event", "summary": "Move \u201cDentist\u201d to Friday 10:00",
+                "reason": "You asked me to find a morning that doesn't clash with the stand-up.",
+                "fields": {"title": "Dentist", "start": "2026-12-11T10:00:00", "end": "2026-12-11T10:45:00"},
+                "target": {"event_id": "evt_dentist"}, "auto": False}
+
+
 def install(backend_globals):
+    B = backend_globals
+    original_turn = B["run_turn"]
+
+    def run_turn(sid, text):
+        if "phone change" not in (text or "").lower():
+            return original_turn(sid, text)
+        stored = B["ensure_row"](sid)
+        B["add_message"](stored, "user", text)
+        status, queued = mock_change({}, PHONE_CHANGE)
+        result = queued if status == 200 else {"ok": False, **(queued or {})}
+        if status == 200:
+            result.update(device="iPhone", summary=PHONE_CHANGE["summary"],
+                          note="Waiting for the person to approve it on their phone.")
+        call = f"call_{uuid.uuid4().hex[:8]}"
+        args = {"action": "update_event", "event_id": "evt_dentist", "start": PHONE_CHANGE["fields"]["start"],
+                "reason": PHONE_CHANGE["reason"]}
+        B["emit"](sid, "session.info", {"running": True})
+        B["emit"](sid, "message.start", {})
+        B["store_row"](sid, stored, "assistant", "", tool_calls=[{"id": call, "type": "function",
+                       "function": {"name": "neo_calendar", "arguments": json.dumps(args)}}], finish_reason="tool_calls")
+        B["emit"](sid, "tool.start", {"tool_id": call, "name": "neo_calendar", "context": "Dentist", "args": args})
+        time.sleep(0.5)
+        B["store_row"](sid, stored, "tool", json.dumps(result), tool_call_id=call, tool_name="neo_calendar")
+        B["emit"](sid, "tool.complete", {"tool_id": call, "name": "neo_calendar", "args": args, "duration_s": 0.5,
+                                          **B["tool_complete_fields"]("neo_calendar", result, 0.5)})
+        answer = ("I've asked to move the dentist to Friday at 10:00. It changes once you approve it on your phone."
+                  if status == 200 else "No phone shares its calendar with me yet.")
+        B["stream"](sid, answer)
+        return B["finish"](sid, stored, answer)
+
+    B["run_turn"] = run_turn
     routes = backend_globals["HTTP_ROUTES"]
     routes[("POST", f"{BASE}/sync")] = sync
     routes[("GET", f"{BASE}/changes")] = changes

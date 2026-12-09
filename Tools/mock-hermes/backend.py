@@ -2477,8 +2477,9 @@ LEGACY_SUBMIT_KEYS = {
     "truncate_before_message_id", "confirm_truncate", "confirm_empty_truncate", "confirm_deep_truncate",
     "rebind_survivor_row_ids",
 }
-# Methods the authority has no handler for, answered -32601 (session_controls.py@v0.23.4:403).
-AUTHORITY_UNKNOWN = {"session.title", "image.detach", "pdf.attach"}
+# Methods the authority has no handler for, answered -32601 (session_controls.py@v0.23.4:403). It has no
+# `session.compress` either: compaction there is `session.mutate {operation: "compress"}` (eb729a56).
+AUTHORITY_UNKNOWN = {"session.title", "image.detach", "pdf.attach", "session.compress"}
 ADMISSIONS = {}  # (stored chat, submission id) -> the receipt it was admitted with
 # Bot -> {staged path: type}. Hermes stages a photo in the Bot's own image cache (session_images.py@v0.23.4:19),
 # so it outlives the runtime that staged it: a chat resumed into a new runtime can still send it.
@@ -2634,7 +2635,8 @@ def method_session_resume(params):
                 **live_turn(runtime), "running": runtime["running"], "session_key": stored,
                 "started_at": session["started_at"], "status": "streaming" if runtime["running"] else "idle",
                 "open_requests": open_requests(sid),
-                **({"execution_generation": runtime.get("generation", 0), "prompts": native + open_prompts(sid),
+                **({"execution_generation": runtime.get("generation", 0), "revision": runtime.get("revision", 1),
+                    "prompts": native + open_prompts(sid),
                     "replay_epoch": runtime["epoch"], "last_sequence": runtime["seq"]}
                    if CONFIG.get("session_authority") else {})}
 
@@ -3019,6 +3021,10 @@ def authority_interrupt_refusal(params):
 
 def method_session_compress(params):
     sid, runtime = runtime_for(params)
+    return method_session_compress_inner(sid, runtime)
+
+
+def method_session_compress_inner(sid, runtime):
     emit(sid, "status.update", {"kind": "compressing", "text": "Compacting context…"})
     time.sleep(1.2)
     count = len(STORED.get(runtime["stored"], {"messages": []})["messages"])
@@ -3032,6 +3038,56 @@ def method_session_compress(params):
             "summary": {"noop": False, "aborted": False, "refused_would_grow": False, "fallback_used": False,
                         "headline": f"Compressed: {count} → {after} messages",
                         "token_line": "Approx request size: ~18,240 → ~4,410 tokens", "note": None}}
+
+
+# `session.mutate` (--session-authority), compaction only (gateway/session_mutations.py@eb729a56): exactly
+# `_FIELDS` plus `expected_generation` (the router strips `profile`), fenced by the session's revision and
+# execution generation; a fence refusal carries the fresh ones, and an exact retry (same `request_id`)
+# returns its receipt without summarising again. /api/mock/mutate/refuse {reason} refuses the next one.
+MUTATE_FIELDS = {"session_id", "request_id", "expected_revision", "operation", "payload"}
+MUTATE_RECEIPTS = {}  # (stored chat, request id) -> result
+REFUSE_MUTATE = []
+
+
+def mutate_refusal(reason, runtime=None):
+    data = {"reason": reason}
+    if runtime is not None and reason in ("revision_conflict", "stale_generation"):
+        data.update(revision=runtime.get("revision", 1), execution_generation=runtime.get("generation", 0))
+    return RPCError(4001, reason, data)
+
+
+def method_session_mutate(params):
+    if not CONFIG.get("session_authority"):
+        raise RPCError(-32601, "unknown method: session.mutate")
+    params = {k: v for k, v in params.items() if k != "profile"}
+    if set(params) - {"expected_generation"} != MUTATE_FIELDS or not isinstance(params.get("payload"), dict):
+        raise mutate_refusal("invalid_params")
+    sid, runtime = runtime_for(params)
+    if params["operation"] != "compress":
+        raise RPCError(4000, f"mock: session.mutate {params['operation']!r} isn't mocked")
+    key = (runtime["stored"], params["request_id"])
+    if key in MUTATE_RECEIPTS:
+        return MUTATE_RECEIPTS[key]
+    if REFUSE_MUTATE:
+        raise mutate_refusal(REFUSE_MUTATE.pop(0), runtime)
+    if "--aggressive" in str(params["payload"].get("focus", "")):
+        raise mutate_refusal("unsupported_compress_options")
+    if runtime["running"]:
+        raise mutate_refusal("session_busy")
+    if params["expected_revision"] != runtime.get("revision", 1):
+        raise mutate_refusal("revision_conflict", runtime)
+    if "expected_generation" in params and params["expected_generation"] != runtime.get("generation", 0):
+        raise mutate_refusal("stale_generation", runtime)
+    result = method_session_compress_inner(sid, runtime)
+    runtime["revision"] = runtime.get("revision", 1) + 1
+    result["revision"] = runtime["revision"]
+    MUTATE_RECEIPTS[key] = result
+    return result
+
+
+def mock_refuse_mutate(query, body):
+    REFUSE_MUTATE.append(str(body.get("reason") or "session_busy"))
+    return 200, {"ok": True, "queued": list(REFUSE_MUTATE)}
 
 
 def method_events_since(params):
@@ -3214,6 +3270,7 @@ METHODS = {
     "session.activate": method_session_activate,
     "session.interrupt": method_session_interrupt,
     "session.compress": method_session_compress,
+    "session.mutate": method_session_mutate,
     "session.events.since": method_events_since,
     "prompt.submit": method_prompt_submit,
     "image.attach_bytes": method_image_attach_bytes,
@@ -3818,6 +3875,9 @@ class Handler(BaseHTTPRequestHandler):
             if entry is None:
                 return self.send_json(404, {"detail": "No open prompt"})
             return self.send_json(200, {"ok": True, "generation": RUNTIME[entry["sid"]]["generation"]})
+        if url.path == "/api/mock/mutate/refuse":
+            status, payload = mock_refuse_mutate({}, body)
+            return self.send_json(status, payload)
         if url.path == "/api/mock/refuse-answer":
             # Mock-only: the next `approval.respond` or `clarify.respond` is refused 4001 with `reason`
             # (invalid_params by default) and its prompt keeps waiting, as Hermes does for a refusal.

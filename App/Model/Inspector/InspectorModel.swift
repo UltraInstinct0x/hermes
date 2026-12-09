@@ -623,9 +623,9 @@ final class InspectorModel {
         return running.max { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }?.id
     }
 
-    /// "Terminal · 2" while two run.
+    /// "Terminal · 2" while two run. A message to a Bot waiting for its reply isn't a Terminal job.
     var terminalRunningCount: Int {
-        conversation?.processes.filter(\.isRunning).count ?? 0
+        conversation?.processes.filter { $0.isRunning && !$0.awaitsReply }.count ?? 0
     }
 
     /// Hermes closed a Terminal tab (`terminal.close`): its page goes back to the list; the

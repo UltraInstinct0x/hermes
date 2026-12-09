@@ -854,7 +854,17 @@ Activity moves as in Hermes, not only with messages (`docs/inbox.md` §2): a Bot
 `last_active` is its heartbeat, a Bot's `last_session` is any of its sessions but workers, and a
 compaction stores its summary as the newest row. Seeded, Ada's routine ran silently 7 minutes ago
 in a `cron` session of its own, Ops' Bot Chat and the chat Release notes draft were compacted with
-nothing after, and `session.compress` stores a summary too.
+nothing after, and `session.compress` stores a summary too. With `--session-authority`,
+`session.compress` answers -32601 as Hermes's authority does, and `/compact` goes through `session.mutate
+{operation: "compress"}` with its fences and receipts; `POST /api/mock/mutate/refuse {"reason": "session_busy"}`
+refuses the next one (`Tools/mock-hermes/tests/test_session_compact.py`).
+
+Three more Bot Chat words (Neo). "wait for a reply" sends one `message_agent` to Ops that waits for its
+answer, listed by `process.list` as Hermes lists a delivery until it's stopped or 30 minutes pass
+(`docs/background-processes.md`); "phone change" has the Bot move an event with `neo_calendar`, which
+waits for approval (`docs/neo-phone.md` §2; the app needs calendar sharing on). The kanban seed adds a
+`default` board no project owns, with a card Research Buddy made for Ada that stopped after two tries
+(`transient`) and a follow-up Ada's worker made from it (`tests/test_board_origin.py`).
 
 It also has helpers (`Tools/mock-hermes/helpers.py`), shaped like Hermes' background delegation. A
 message with "helpers" (or "swift 6") runs a team of four: one auditing for over a minute, one done

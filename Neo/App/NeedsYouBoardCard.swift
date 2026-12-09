@@ -8,6 +8,7 @@ import SwiftUI
 struct NeedsYouBoardCard: View {
     let app: AppModel
     let request: BoardRequest
+    var windowID: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
@@ -95,6 +96,16 @@ struct NeedsYouBoardCard: View {
             Text("Your answer is added to the card as a comment, and the card goes back to Ready.")
                 .font(.caption)
                 .foregroundStyle(Theme.secondaryText)
+            if request.card.sessionID != nil, let workspace = app.workspaces[request.id.gateway] {
+                // The chat the card came from, in the profile that made it (`BoardCardChatOwner`).
+                Button("Open Chat", systemImage: "bubble.left") {
+                    app.select(workspace.id, in: windowID)
+                    workspace.openCardChat(request.card, board: request.id.board)
+                }
+                .buttonStyle(.borderless)
+                .font(.subheadline)
+                .accessibilityIdentifier("needsYou.boardOpenChat")
+            }
         }
     }
 

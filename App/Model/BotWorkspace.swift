@@ -385,7 +385,13 @@ final class BotWorkspace: Identifiable {
         }
         guard let slug, let client = roster?.boardClient else { return }
         Task {
+            #if HERMES_NEO
+            // A board no project owns (Hermes's `default`) opens by its slug (`BoardAddress`).
+            guard let info = try? await client.boards().first(where: { $0.slug == slug }) else { return }
+            let projectID = BoardAddress.of(board: info)
+            #else
             guard let info = try? await client.boards().first(where: { $0.slug == slug }), let projectID = info.projectID else { return }
+            #endif
             selection = .board(projectID)
             board(for: projectID).openCardID = cardID
         }

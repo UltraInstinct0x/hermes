@@ -297,6 +297,22 @@ final class NeoPhone {
         if !viaPush { await notifyMissing(asking) }
     }
 
+    /// Changes waiting for an answer, read again (`GET /changes`) when Needs You opens: a change whose push never
+    /// came still shows there and in the asking Bot's chat. Nothing is sent and no notification is posted again.
+    /// A chat names a change Neo hasn't heard of: nothing woke this phone for it (no push on a simulator or with
+    /// notifications off), so the box's changes are read once for it, and its card shows when it's waiting.
+    func lookUp(_ id: String) {
+        guard !waiting.contains(where: { $0.id == id }), !handled.contains(id), lookedUp.insert(id).inserted else { return }
+        Task { await refreshWaiting() }
+    }
+
+    @ObservationIgnored private var lookedUp: Set<String> = []
+
+    func refreshWaiting() async {
+        guard sharing.sharesAnything, let link = link(), let changes = try? await link.changes(deviceID: deviceID) else { return }
+        await handle(changes, from: link, viaPush: true)
+    }
+
     /// Approve, for the change the person saw.
     func approve(_ id: String) async {
         guard let (change, link) = await find(id) else { return }

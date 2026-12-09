@@ -16,6 +16,7 @@ struct NeedsYouHub: View {
             // Scoped to the question, so a card that blocks again starts with an empty answer.
             case boardCard(BoardRequest.QuestionID)
             case boardReceipt(BoardRequest.QuestionID)
+            case phoneChange(String)
             case chat(UUID, String)
             case group(UUID, String)
             case unlinked(UUID)
@@ -26,6 +27,8 @@ struct NeedsYouHub: View {
         case card(LedgerRow, date: Date, pending: Bool)
         case boardCard(BoardRequest)
         case boardReceipt(NeedsYouBoardFeed.Receipt)
+        /// A phone change a Bot asked for, waiting for Approve or Decline (docs/neo-phone.md §5), by its id.
+        case phoneChange(String)
         case chat(BotWorkspace, HermesSession)
         case group(BotWorkspace, GroupRoom)
         case unlinked(BotWorkspace)
@@ -42,6 +45,7 @@ struct NeedsYouHub: View {
             case .card(let row, _, _): .card(row.id)
             case .boardCard(let request): .boardCard(request.questionID)
             case .boardReceipt(let receipt): .boardReceipt(receipt.id)
+            case .phoneChange(let id): .phoneChange(id)
             case .chat(let workspace, let session): .chat(workspace.id, session.stableID)
             case .group(let workspace, let room): .group(workspace.id, room.id)
             case .unlinked(let workspace): .unlinked(workspace.id)
@@ -81,10 +85,14 @@ struct NeedsYouHub: View {
         .navigationTitle("Needs You")
         .neoPlaceScroll("needsYou")
         .accessibilityIdentifier("needsYou.hubContent")
-        .refreshable { await app.refreshLedger() }
+        .refreshable {
+            await app.refreshLedger()
+            await Self.refreshPhoneChanges()
+        }
         .task {
             while !Task.isCancelled {
                 await app.refreshLedger()
+                await Self.refreshPhoneChanges()
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }
@@ -94,6 +102,22 @@ struct NeedsYouHub: View {
     /// answer, and chats and group chats waiting on the person. The nav's Needs You badge shows it.
     static func waitingCount(app: AppModel) -> Int {
         (app.needsYou.snapshot?.open.count ?? 0) + app.needsYouBoard.requests.count + waitingChats(app: app).count
+            + phoneChangeIDs().count
+    }
+
+    /// Phone changes waiting for the person on this iPhone (`NeoPhone.waiting`); none on the Mac.
+    static func phoneChangeIDs() -> [String] {
+        #if os(iOS)
+        NeoPhone.shared.waiting.map(\.id)
+        #else
+        []
+        #endif
+    }
+
+    static func refreshPhoneChanges() async {
+        #if os(iOS)
+        await NeoPhone.shared.refreshWaiting()
+        #endif
     }
 
     /// Chats and group chats waiting on the person that no request card already stands for.
@@ -119,7 +143,7 @@ struct NeedsYouHub: View {
         let unlinked = workspaces.filter { $0.roster == nil }
         // Board cards waiting for an answer sit with the other requests (docs/neo-requests.md,
         // Board questions).
-        let cards = boards.requests.map(Item.boardCard)
+        let cards = boards.requests.map(Item.boardCard) + Self.phoneChangeIDs().map(Item.phoneChange)
         let unreadBoards = !boards.unreadGateways.isEmpty
         var items: [Item] = [.pending(pending.count + cards.count + chats.count)]
         if feed.hasUncheckedSources { items.append(.uncheckedSources) }
@@ -217,11 +241,21 @@ struct NeedsYouHub: View {
                     }
                 }
         case .boardCard(let request):
-            NeedsYouBoardCard(app: app, request: request)
+            NeedsYouBoardCard(app: app, request: request, windowID: router?.windowID)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("needsYou.boardPending")
         case .boardReceipt(let receipt):
             NeedsYouBoardReceipt(app: app, receipt: receipt)
+        case .phoneChange(let id):
+            #if os(iOS)
+            if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {
+                NeoPhoneChangeCard(change: change)
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("needsYou.phoneChange")
+            }
+            #else
+            EmptyView()
+            #endif
         case .chat(let workspace, let session):
             waitingChat(session.displayTitle, symbol: "bubble.left", workspace: workspace) {
                 app.select(workspace.id, in: router?.windowID)

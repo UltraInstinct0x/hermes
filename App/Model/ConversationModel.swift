@@ -2639,15 +2639,19 @@ final class ConversationModel: Identifiable {
     }
 
     private func listProcesses() async {
-        guard let roster = gatewayRoster, let runtime = runtimeSessionID,
-              let result = try? await roster.request("process.list", ["session_id": .string(runtime)]),
-              case .array(let rows)? = result["processes"] else { return }
+        guard let roster = gatewayRoster, let runtime = runtimeSessionID else { return }
+        guard let result = try? await roster.request("process.list", processParams(runtime)),
+              case .array(let rows)? = result["processes"] else {
+            // No list: a message to a Bot still ends when Hermes's own wait for its reply does.
+            if !processTracker.endReplyWaits().isEmpty { publishProcesses(force: true) }
+            return
+        }
         flushOutput()
         needsProcessList = false
         var tracker = processTracker
         // Names again once the Bots' names are in ("Message to Ada").
         tracker.rename(botName: { self.botTitle($0) })
-        let endings = tracker.apply(list: rows, ignoring: clearedProcesses, botName: { self.botTitle($0) })
+        let endings = tracker.apply(list: rows, ignoring: clearedProcesses, botName: { self.botTitle($0) }) + tracker.endReplyWaits()
         processTracker = tracker
         workspace?.noteDeliveries(tracker.processes)
         for ending in endings where ending.state == .finished { showJustFinished(ending.id) }
@@ -2662,13 +2666,29 @@ final class ConversationModel: Identifiable {
         processTracker.stopRequested(id)
         publishProcesses(force: true)
         Task {
-            let result = try? await roster.request("process.kill", ["session_id": .string(runtime), "process_id": .string(id)])
-            if result == nil || result?["status"]?.stringValue == "error" {
+            var params = processParams(runtime)
+            params["process_id"] = .string(id)
+            do {
+                let result = try await roster.request("process.kill", params)
+                if result["status"]?.stringValue == "error" { processTracker.stopFailed(id) }
+            } catch let refusal as GatewayRPCError where refusal.message == "process_not_found" || refusal.data?["reason"]?.stringValue == "process_not_found" {
+                // Hermes's session authority: this chat owns no such process any more, so it has ended.
+                processTracker.gone(id)
+            } catch {
                 processTracker.stopFailed(id)
-                publishProcesses(force: true)
             }
+            publishProcesses(force: true)
             await refreshProcesses()
         }
+    }
+
+    /// `process.list` and `process.kill` name the chat's profile: Hermes's session authority finds
+    /// a Bot's chat only on its own profile, and answered `not_found` without it, so a Bot Chat's
+    /// processes never listed and Stop never took (2026-12-09).
+    private func processParams(_ runtime: String) -> [String: JSONValue] {
+        var params: [String: JSONValue] = ["session_id": .string(runtime)]
+        if let profile = gatewayProfile { params["profile"] = .string(profile) }
+        return params
     }
 
     /// The chat came on screen or left it: process exits are looked for every 5 s while it shows,
@@ -5751,7 +5771,11 @@ extension ConversationModel {
         guard let roster else { return }
         pendingUser = nil
         apply(.status(String(localized: "Compacting context…")))
+        #if HERMES_NEO
+        let result = try await compactionResult(runtime: runtime, roster: roster)
+        #else
         let result = try await roster.request("session.compress", ["session_id": .string(runtime)], timeout: .seconds(300))
+        #endif
         let headline = result["summary"]?["headline"]?.stringValue ?? String(localized: "Compacted the conversation.")
         live = nil
         if let botName, let stored = sessionID, let transcript = try? await roster.transcript(storedSessionID: stored, profile: botName) {

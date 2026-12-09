@@ -135,8 +135,8 @@ public struct NeoNavStacks: Equatable, Sendable {
     }
 
     /// The selection a pinned place opens as its slot's root; `nil` for slot 1, whose root is the
-    /// list. A Board pin opens the last board used while its project is listed, else Projects
-    /// (`NeoNavBoard`).
+    /// list. A Board pin opens the last board used while its project is listed, else the
+    /// gateway's default board (`NeoNavBoard`).
     public static func rootSelection(for destination: NeoNavDestination, lastBoard: String?) -> SidebarItem? {
         switch destination {
         case .chats, .bots: nil

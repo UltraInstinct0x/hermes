@@ -24,6 +24,9 @@ Scripted turns, in Bot Chats and normal chats:
                                             ended and no longer listed ("Ended"); and a
                                             `message_agent` streamed without `args` (a mirrored row),
                                             ended with no answer and no longer listed: no words live
+  "wait for a reply" (Bot Chats)          -> one `message_agent` to Ops that waits for its reply until it's
+                                            stopped or ended (`/api/mock/processes/exit {process: "ops"}`):
+                                            Hermes's delivery waits up to 30 min (`_LIVE_WAIT_MAX_SECONDS`)
   "background tasks"                      -> five checks in the background, finishing as Hermes tells
                                             the chat (docs/chat.md §2a): the tests (exit 1), a fetch,
                                             a build and a lint, the gateway's batch row (ids only)
@@ -64,7 +67,19 @@ def install(backend_globals, gateway_module, chats_module):
     methods = B["METHODS"]
     previous_list, previous_kill = methods.get("process.list"), methods.get("process.kill")
 
+    def authority_owner(params):
+        """The session authority's `process.list`/`process.kill` (gateway/session_ancillary.py@eb729a56):
+        the session must be live on the profile the call names (the gateway's own without one), else
+        4001 `not_found`, which is how a Bot Chat's list was refused when the app sent no profile."""
+        if not B["CONFIG"].get("session_authority"):
+            return
+        runtime = B["RUNTIME"].get(params.get("session_id") or "")
+        profile = (params.get("profile") or "default").strip() or "default"
+        if runtime is None or runtime.get("dead") or runtime.get("profile", "default") != profile:
+            raise B["RPCError"](4001, "not_found", {"reason": "not_found"})
+
     def process_list(params):
+        authority_owner(params)
         stored = stored_for(params.get("session_id") or "")
         with LOCK:
             # Hermes's registry lets go of a finished process after a while: the list no longer has it.
@@ -74,6 +89,7 @@ def install(backend_globals, gateway_module, chats_module):
 
     def process_kill(params):
         pid = params.get("process_id") or ""
+        authority_owner(params)
         if not pid:
             raise B["RPCError"](4012, "process_id required")
         with LOCK:
@@ -83,6 +99,8 @@ def install(backend_globals, gateway_module, chats_module):
             else:
                 missing = False
                 if process["stored"] != stored_for(params.get("session_id") or ""):
+                    if B["CONFIG"].get("session_authority"):
+                        raise B["RPCError"](4001, "process_not_found", {"reason": "process_not_found"})
                     raise B["RPCError"](4044, f"no such process: {pid}")
                 if not process["running"]:
                     return {"status": "already_exited", "command": process["command"], "exit_code": process["exit_code"],
@@ -90,6 +108,13 @@ def install(backend_globals, gateway_module, chats_module):
                 process.update(running=False, exit_code=-15, exited_at=time.time(), reason="killed")
                 return {"status": "killed", "session_id": pid, "completion_reason": "killed",
                         "termination_source": "process.kill", "output": process["output"][-2000:]}
+        if B["CONFIG"].get("session_authority"):
+            # The `process.list` rule: only a process this chat's list shows can be stopped.
+            others = previous_list(params).get("processes", []) if previous_list else []
+            if previous_kill and any((row.get("session_id") or row.get("id")) == pid for row in others):
+                return previous_kill(params)
+            # Never `not_found` there: Desktop reads that as "this chat is gone".
+            raise B["RPCError"](4001, "process_not_found", {"reason": "process_not_found"})
         if missing and previous_kill:
             return previous_kill(params)
         raise B["RPCError"](4044, f"no such process: {pid}")
@@ -123,7 +148,7 @@ def install(backend_globals, gateway_module, chats_module):
         def run_chat_turn(sid, text):
             kind = scenario(text)
             # `message_agent` is offered in a Bot Chat only (tools/bot_mode_dm.py).
-            if kind is None or kind == "messages":
+            if kind is None or kind in ("messages", "wait"):
                 return original_chat(sid, text)
             stored = B["RUNTIME"][sid]["stored"]
             G.add_message(stored, "user", text)
@@ -140,6 +165,8 @@ def scenario(text):
         return "message"
     if "bot messages" in lower:
         return "messages"
+    if "wait for a reply" in lower:
+        return "wait"
     if "background tasks" in lower:
         return "tasks"
     return None
@@ -237,6 +264,8 @@ def run_scenario(kind, sid, stored, *, stream, finish):
         time.sleep(0.08)
     if kind == "messages":
         return run_messages(sid, stored, stream=stream, finish=finish)
+    if kind == "wait":
+        return run_wait(sid, stored, stream=stream, finish=finish)
     if kind == "tasks":
         return run_tasks(sid, stored, stream=stream, finish=finish)
     if kind == "release":
@@ -364,6 +393,22 @@ def run_messages(sid, stored, *, stream, finish):
         notice(ops, line)
 
     threading.Thread(target=later, daemon=True).start()
+
+
+def run_wait(sid, stored, *, stream, finish):
+    """The words "wait for a reply" in a Bot Chat: one `message_agent` to Ops whose delivery waits for
+    the reply (Hermes waits up to 30 min) and never gets one here: it runs until it's stopped
+    (`process.kill`) or ended (`/api/mock/processes/exit`)."""
+    dm = f"dm_{uuid.uuid4().hex[:8]}"
+    pid = start(stored, delivery_runner("ops", dm), HOME, notify=True, persist=DELIVERIES["persist"])
+    call_tool(sid, stored, "message_agent", {"target": "ops", "message": OPS_ASK},
+              {"status": "queued", "delivery_id": dm, "to": "@ops", "reply_delivery": "notification",
+               "detail": "Message queued for @ops: this acknowledges the hand-off to a background delivery "
+                         "process, not a delivery receipt — do NOT wait or poll.",
+               "process_id": pid, "queued_at": int(time.time())}, 0.5, "Ops")
+    answer = "I've asked Ops about the backup. Their answer will show here."
+    stream(sid, answer)
+    return finish(sid, stored, answer)
 
 
 # "background tasks": what each check prints, how long it runs and how it exits (invented).

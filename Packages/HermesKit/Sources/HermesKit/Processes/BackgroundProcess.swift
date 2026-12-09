@@ -60,6 +60,19 @@ public struct BackgroundProcess: Identifiable, Equatable, Sendable {
         command.contains("bot_mode_dm.py") && command.contains("--run-delivery")
     }
 
+    /// Started by `message_agent` (the call named it, `ToolActivity.startedProcessName`), whether
+    /// or not its command is known yet.
+    public internal(set) var isBotMessage = false
+
+    /// A message to another Bot, waiting for its reply: it reads as one, never as a Terminal job.
+    public var awaitsReply: Bool { isRunning && (isBotMessage || isBotDelivery) }
+
+    /// How long Hermes's delivery waits for a live reply before it lets go (`_LIVE_WAIT_MAX_SECONDS`
+    /// in `bots/dm_delivery.py` at `eb729a56`), and the grace after it before the app calls the
+    /// wait over without a list saying so.
+    public static let replyWait: TimeInterval = 30 * 60
+    public static let replyWaitGrace: TimeInterval = 2 * 60
+
     mutating func setCommand(_ command: String, botName: (String) -> String?) {
         guard command != self.command, !command.isEmpty else { return }
         self.command = command
@@ -96,6 +109,9 @@ public struct BackgroundProcess: Identifiable, Equatable, Sendable {
         switch state {
         case .running:
             if isStopping { return String(localized: "Stopping…") }
+            if awaitsReply {
+                return time.map { String(localized: "Waiting for a reply · \($0)") } ?? String(localized: "Waiting for a reply")
+            }
             return time.map { String(localized: "Running · \($0)") } ?? String(localized: "Running")
         case .finished:
             return time.map { String(localized: "Finished · \($0)") } ?? String(localized: "Finished")
@@ -276,6 +292,33 @@ public struct ProcessTracker: Equatable, Sendable {
         processes[index].isStopping = false
     }
 
+    /// Hermes says this chat owns no such process (`process.kill` → `process_not_found`): it has
+    /// already ended, so Stop dismisses it instead of leaving it "Running".
+    @discardableResult
+    public mutating func gone(_ id: String, now: Date = .now) -> Ending? {
+        guard let index = processes.firstIndex(where: { $0.id == id }), processes[index].isRunning else { return nil }
+        processes[index].state = processes[index].isStopping ? .stopped : .ended
+        processes[index].isStopping = false
+        processes[index].finishedAt = processes[index].finishedAt ?? now
+        return Ending(id: id, state: processes[index].state)
+    }
+
+    /// A message to a Bot still "waiting" past Hermes's own wait (`BackgroundProcess.replyWait`):
+    /// its delivery has let go, so it reads as ended even when no list could say so. A later list
+    /// that still has it running brings it back.
+    public mutating func endReplyWaits(now: Date = .now) -> [Ending] {
+        var endings: [Ending] = []
+        for index in processes.indices where processes[index].awaitsReply {
+            guard let started = processes[index].startedAt,
+                  now.timeIntervalSince(started) > BackgroundProcess.replyWait + BackgroundProcess.replyWaitGrace else { continue }
+            processes[index].state = .ended
+            processes[index].isStopping = false
+            processes[index].finishedAt = started.addingTimeInterval(BackgroundProcess.replyWait)
+            endings.append(Ending(id: processes[index].id, state: .ended))
+        }
+        return endings
+    }
+
     /// The call that started a process (a `terminal` step, `message_agent`), from a turn.
     /// `started`: the call just finished here, so the process runs now, before any list says so.
     public mutating func link(_ id: String, turnID: String?, toolCallID: String?, name: String?, command: String?,
@@ -299,7 +342,11 @@ public struct ProcessTracker: Equatable, Sendable {
         process.turnID = link.turnID ?? process.turnID
         process.toolCallID = link.toolCallID ?? process.toolCallID
         if process.command.isEmpty, let command = link.command { process.setCommand(command, botName: botName) }
-        if let name = link.name { process.give(name: name) }
+        if let name = link.name {
+            // Only `message_agent` names the process it starts.
+            process.give(name: name)
+            process.isBotMessage = true
+        }
     }
 
     /// The Terminal showed it: a failure stops counting in the chip.
@@ -347,7 +394,9 @@ public enum ProcessChip: Equatable, Sendable {
             self = .finished(id: process.id, name: process.name)
             return
         }
-        let running = processes.filter(\.isRunning)
+        // A message waiting for its reply isn't a job: its step in the turn says "Waiting" and opens
+        // the Terminal, where it can be stopped.
+        let running = processes.filter { $0.isRunning && !$0.awaitsReply }
         switch running.count {
         case 0: self = .hidden
         case 1: self = .one(id: running[0].id, name: running[0].name, startedAt: running[0].startedAt)

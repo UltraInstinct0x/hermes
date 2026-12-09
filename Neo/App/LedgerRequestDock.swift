@@ -36,6 +36,13 @@ struct LedgerRequestDock: View {
                 }
             }
             .id(card.reference)
+        } else if conversation.showsPhoneChange {
+            #if os(iOS)
+            if let change = conversation.waitingPhoneChange {
+                NeoPhoneChangeCard(change: change, asker: askerName)
+                    .id(change.id)
+            }
+            #endif
         }
     }
 }
