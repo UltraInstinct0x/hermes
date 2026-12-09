@@ -340,33 +340,31 @@ final class TaskFeedModel {
 
     /// Opens a run's chat: the Bot's own Bot Chat by the Bot's name, any other in Chats, read in the
     /// profile that keeps it (`NeedsYouFeed.openChat`'s rule).
-    /// On iPhone the pages over Tasks (the run's detail, Routines, Past runs) go first, so the chat
-    /// never opens behind them (`NeoNavUnwind`, §4).
+    /// On iPhone the chat opens in slot 1's stack, over the list; Tasks keeps its pages (the run's
+    /// detail, Routines, Past runs) for the next tap on its slot (§4).
     func openChat(_ session: String, profile: String, title: String?) {
         guard let workspace else { return }
-        NeoNavUnwind.open {
-            if let bot = workspace.roster?.bot(named: profile),
-               bot.canonicalSession.map({ $0.id == session || $0.resolvedID == session }) == true {
-                workspace.sidebarMode = .bots
-                workspace.pick(.bot(profile))
-                return
-            }
-            workspace.sidebarMode = .chats
-            let key = workspace.unreadKey(forStoredSession: session)
-            var chat = workspace.session(forKey: key) ?? HermesSession.opened(id: session)
-            if !chat.hasRealTitle { chat.title = title }
-            workspace.openLedgerChat(chat, profile: profile)
+        if let bot = workspace.roster?.bot(named: profile),
+           bot.canonicalSession.map({ $0.id == session || $0.resolvedID == session }) == true {
+            workspace.sidebarMode = .bots
+            workspace.pick(.bot(profile))
+            return
         }
+        workspace.sidebarMode = .chats
+        let key = workspace.unreadKey(forStoredSession: session)
+        var chat = workspace.session(forKey: key) ?? HermesSession.opened(id: session)
+        if !chat.hasRealTitle { chat.title = title }
+        workspace.openLedgerChat(chat, profile: profile)
     }
 
     func openCard(_ card: TaskFeedEntry.CardRef) {
         guard let workspace else { return }
-        NeoNavUnwind.open { workspace.openCard(card.id, board: card.board, projectID: card.projectID) }
+        workspace.openCard(card.id, board: card.board, projectID: card.projectID)
     }
 
     func openNeedsYou() {
         guard let workspace else { return }
-        NeoNavUnwind.open { workspace.pick(.needsYou) }
+        workspace.pick(.needsYou)
     }
 
     func openRoutine(_ entry: TaskFeedEntry) {

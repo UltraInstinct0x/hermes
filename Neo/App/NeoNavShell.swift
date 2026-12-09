@@ -72,7 +72,7 @@ final class NeoNavPinsModel {
 }
 
 /// iPhone (any compact width): the four slots under the composer, the long-press row and the hint,
-/// over the split view's collapsed stack. Wider windows keep the sidebar and show none of it.
+/// over the slots' stacks (`NeoNavStacksView`). Wider windows keep the sidebar and show none of it.
 struct NeoNavShell: ViewModifier {
     let workspace: BotWorkspace
     let isCompact: Bool
@@ -81,6 +81,7 @@ struct NeoNavShell: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @State private var keyboardIsUp = false
     @State private var holding: NeoNavSlot?
+    @State private var stacks = NeoNavStacksModel()
     @FocusState private var pillFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -92,10 +93,18 @@ struct NeoNavShell: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        // Below the split view, not in its safe area: the collapsed stack's own bottom bar (filter,
-        // search, New) ignores a SwiftUI inset and would sit behind the nav.
+        // Below the stacks, not in their safe area: a screen's own bottom bar (Bots' search and New)
+        // ignores a SwiftUI inset and would sit behind the nav.
         VStack(spacing: 0) {
-            content
+            Group {
+                // A compact window's slots each keep a stack of their own, in place of the
+                // collapsed split view's one (`NeoNavStacksView`).
+                if isCompact {
+                    NeoNavStacksView(workspace: workspace, model: stacks)
+                } else {
+                    content
+                }
+            }
                 .overlay {
                     if holding != nil {
                         // Everything but the nav dims; a tap or a drag anywhere puts the row away.
@@ -112,13 +121,13 @@ struct NeoNavShell: ViewModifier {
             if isCompact {
                 VStack(spacing: 0) {
                     if showsPill {
-                        NeoNewChatPill(workspace: workspace, focused: $pillFocused)
+                        NeoSearchOrAskPill(workspace: workspace, focused: $pillFocused)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .transition(.opacity)
                     }
                     if !keyboardIsUp {
-                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, holding: $holding)
+                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks, holding: $holding)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -165,10 +174,11 @@ struct NeoNavShell: ViewModifier {
 }
 
 /// The four slots. A tap opens the slot's pinned place; a long-press shows the slot's places in a
-/// row just above, where a tap opens one and pins it. The lit slot follows the screen on show.
+/// row just above, where a tap opens one and pins it. The lit slot is the one in front.
 struct NeoNavBar: View {
     let workspace: BotWorkspace
     let pinsModel: NeoNavPinsModel
+    let stacks: NeoNavStacksModel
     @Binding var holding: NeoNavSlot?
 
     @Environment(AppModel.self) private var app
@@ -179,22 +189,13 @@ struct NeoNavBar: View {
     @State private var showsHint = false
     @State private var barWidth: CGFloat = 0
     @State private var stripWidth: CGFloat = 0
-    /// The window the nav is in, whose stack a place's opening resets.
-    @State private var window: UIWindow?
     @AccessibilityFocusState private var stripFocus: NeoNavDestination?
 
     private var botMode: Bool { workspace.roster != nil }
     private var pins: NeoNavPins { pinsModel.pins }
 
-    private var litSlot: NeoNavSlot {
-        NeoNavPlace.slot(selection: workspace.selection, showsDetail: workspace.navigation.showsDetail,
-                         parentProject: workspace.navigation.parentProject)
-    }
-
-    private var here: NeoNavDestination? {
-        NeoNavPlace.destination(selection: workspace.selection, mode: workspace.sidebarMode,
-                                showsDetail: workspace.navigation.showsDetail)
-    }
+    /// The slot in front, whose stack is on show.
+    private var litSlot: NeoNavSlot { stacks.stacks.current }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -208,7 +209,6 @@ struct NeoNavBar: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
-        .background(NeoNavStack.WindowProbe(window: $window).accessibilityHidden(true))
         .sensoryFeedback(.selection, trigger: litSlot)
         .sensoryFeedback(trigger: holding) { _, new in new == nil ? nil : .impact(weight: .medium) }
         .animation(reduceMotion ? nil : Theme.snappy, value: litSlot)
@@ -296,51 +296,52 @@ struct NeoNavBar: View {
         .modifier(ShowOptionsAction(isEnabled: choice) { holding = slot })
     }
 
-    /// The place pinned to the slot, unless its own screen is already on show (scrolling it to the
-    /// top is for later).
+    /// Each slot keeps its stack (`NeoNavStacks`): a tap on another slot brings it back as it was
+    /// left, its pinned place when it was at its root; a tap on the lit slot goes back to its root
+    /// (scrolling the root to the top is for later).
     private func tap(_ slot: NeoNavSlot) {
         holding = nil
-        let target = pins.destination(for: slot, botMode: botMode)
-        // On its own place the tap does nothing; on a page pushed over it, it goes back to the place.
-        // A Board can sit over its project's home, so a Board under a card is left as it is.
-        if here == target, target == .board || !(window.map { NeoNavStack.isNested(in: $0) } ?? false) { return }
-        open(target)
+        switch stacks.stacks.tap(slot) {
+        case .toRoot:
+            popToRoot(slot)
+        case .restore(let page):
+            workspace.pick(page.restoredSelection)
+        case .openRoot:
+            openRoot(slot)
+        }
     }
 
+    /// A place picked in the long-press row: pinned, then its slot opens on it, at its root.
     private func open(_ destination: NeoNavDestination) {
-        // A new place replaces the screen pushed over the list, but not the pages a screen pushed
-        // in its own stack (a Board over its project, a run's detail, Routines over Tasks): those
-        // stay on top, even once the screen under them has gone. So when there are some, they go
-        // first (`NeoNavUnwind`: Tasks' and Routines' through their own state, so a run opened
-        // next isn't pushed over a stale one), and the place replaces the screen under them
-        // without a slide.
-        guard workspace.navigation.showsDetail, let window, NeoNavStack.isNested(in: window) else {
-            go(to: destination)
+        let slot = destination.slot
+        if slot == .one {
+            // The list comes back, then turns to the pinned side (`NeoNavStacksView` keeps the
+            // two together): turned first, the chat leaving would show the other side's.
+            if stacks.stacks.current == .one { popToRoot(.one, animated: false) } else { stacks.stacks.showList() }
+            workspace.sidebarMode = destination == .bots ? .bots : .chats
             return
         }
-        NeoNavUnwind.open { go(to: destination) }
+        let before = stacks.root(slot, in: workspace)
+        if stacks.stacks.current == slot, stacks.reopenRoot(slot, in: workspace) == before {
+            popToRoot(slot, animated: !reduceMotion)
+        } else {
+            openRoot(slot)
+        }
     }
 
-    private func go(to destination: NeoNavDestination) {
-        switch destination {
-        case .chats, .bots:
-            // The list comes back (`showChatList` is the one way back to it), on the pinned side:
-            // the list's own switch can have left it on the other.
-            workspace.showChatList()
-            workspace.sidebarMode = destination == .bots ? .bots : .chats
-        case .tasks: workspace.pick(.feed)
-        case .routines: workspace.pick(.tasks)
-        case .projects: workspace.pick(.allProjects)
-        case .skills: workspace.pick(.skills)
-        case .needsYou: workspace.pick(.needsYou)
-        case .board:
-            let last = UserDefaults.standard.string(forKey: Self.boardKey(workspace.id))
-            if let id = NeoNavBoard.project(lastUsed: last, listed: { workspace.projects?.project($0) != nil }) {
-                workspace.pick(.board(id))
-            } else {
-                workspace.pick(.allProjects)
-            }
+    private func openRoot(_ slot: NeoNavSlot) {
+        guard slot != .one else {
+            stacks.stacks.showList()
+            return
         }
+        workspace.pick(stacks.reopenRoot(slot, in: workspace))
+    }
+
+    /// Every page over the slot's root goes, the selection's and the screens' own, as the back
+    /// button's menu would take them.
+    private func popToRoot(_ slot: NeoNavSlot, animated: Bool = true) {
+        guard !stacks.popToRoot(slot, animated: animated && !reduceMotion), stacks.stacks.page != nil else { return }
+        if slot == .one { stacks.stacks.showList() } else { openRoot(slot) }
     }
 
     // MARK: Badges
@@ -388,7 +389,7 @@ struct NeoNavBar: View {
                 Button {
                     pinsModel.pin(option)
                     holding = nil
-                    if here != option { open(option) }
+                    open(option)
                 } label: {
                     NeoNavOption(destination: option, isPinned: option == pinned,
                                  badge: option == pinned ? nil : badge(for: option))
@@ -452,65 +453,6 @@ struct NeoNavBar: View {
 
     static func rememberBoard(_ projectID: String, gateway: UUID) {
         UserDefaults.standard.set(projectID, forKey: boardKey(gateway))
-    }
-}
-
-/// The collapsed split view's one navigation stack, in UIKit's hands: SwiftUI follows a pop there
-/// as it follows the back button's menu, closing every page pushed on the way.
-enum NeoNavStack {
-    /// Whether a page is pushed over the screen the list opened.
-    static func isNested(in window: UIWindow) -> Bool {
-        (stack(in: window)?.viewControllers.count ?? 0) > 2
-    }
-
-    /// Pops the pages pushed over the screen the list opened, back to that screen, which a place
-    /// then replaces as the sidebar's rows replace it. Returns whether there were any.
-    static func popToScreen(in window: UIWindow) -> Bool {
-        guard let stack = stack(in: window), stack.viewControllers.count > 2 else { return false }
-        stack.popToViewController(stack.viewControllers[1], animated: false)
-        return true
-    }
-
-    /// A push or pop is under way: the stack already lists where it goes, but SwiftUI hasn't caught up.
-    static func isMoving(in window: UIWindow) -> Bool {
-        stack(in: window)?.transitionCoordinator != nil
-    }
-
-    private static func stack(in window: UIWindow) -> UINavigationController? {
-        splitView(in: window.rootViewController)?.viewControllers.first as? UINavigationController
-    }
-
-    private static func splitView(in controller: UIViewController?) -> UISplitViewController? {
-        guard let controller else { return nil }
-        if let split = controller as? UISplitViewController { return split }
-        for child in controller.children {
-            if let split = splitView(in: child) { return split }
-        }
-        return nil
-    }
-
-    /// Hands the view's window to SwiftUI once it has one.
-    struct WindowProbe: UIViewRepresentable {
-        @Binding var window: UIWindow?
-
-        func makeUIView(context: Context) -> ProbeView {
-            let view = ProbeView()
-            view.isUserInteractionEnabled = false
-            view.onWindow = { window = $0 }
-            return view
-        }
-
-        func updateUIView(_ uiView: ProbeView, context: Context) {}
-
-        final class ProbeView: UIView {
-            var onWindow: ((UIWindow?) -> Void)?
-
-            override func didMoveToWindow() {
-                super.didMoveToWindow()
-                // After this pass: a state change while SwiftUI updates is dropped.
-                Task { @MainActor [weak self] in self?.onWindow?(self?.window) }
-            }
-        }
     }
 }
 
@@ -606,25 +548,43 @@ private struct NeoNavOption: View {
     }
 }
 
-/// The Chats list's composer: what's typed starts a new chat, which opens; empty, its button
-/// starts Talk in a new chat. It stands where the bottom bar's New Chat was.
-struct NeoNewChatPill: View {
-    let workspace: BotWorkspace
+/// The Chats list's composer, "Search or ask Hermes", where the bottom bar's search and New Chat
+/// were. What's typed searches as it changes: the list shows its search results, with their
+/// filters, and comes back when the text is cleared. Send starts a new chat with the text, which
+/// opens over the list in slot 1. Empty, its button starts Talk in a new chat. Library takes over
+/// these results in a later build (`docs/neo-interface.md`, Bottom navigation).
+struct NeoSearchOrAskPill: View {
+    @Bindable var workspace: BotWorkspace
     var focused: FocusState<Bool>.Binding
 
-    @State private var text = ""
+    @Environment(WindowRouter.self) private var router: WindowRouter?
 
-    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasText: Bool { NeoSearchOrAsk.message(workspace.searchText) != nil }
 
     var body: some View {
-        HStack(spacing: 8) {
-            TextField("Ask Hermes anything", text: $text)
+        HStack(spacing: 4) {
+            TextField("Search or ask Hermes", text: $workspace.searchText)
                 .focused(focused)
                 .submitLabel(.send)
                 .onSubmit { send() }
                 .padding(.leading, 18)
                 .frame(minHeight: 44)
-                .accessibilityIdentifier("neoNav.newChat")
+                .accessibilityIdentifier("neoNav.searchOrAsk")
+                .accessibilityHint(String(localized: "Searches your chats as you type. Send asks Hermes in a new chat."))
+            if !workspace.searchText.isEmpty {
+                Button {
+                    workspace.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(Theme.tertiaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Clear search"))
+                .accessibilityIdentifier("neoNav.searchOrAsk.clear")
+            }
             Button {
                 if hasText { send() } else { talk() }
             } label: {
@@ -642,12 +602,13 @@ struct NeoNewChatPill: View {
             .padding(.trailing, 4)
         }
         .glassEffect(.regular, in: Capsule())
+        // Find (⌥⌘F on a hardware keyboard) lands here, the list's only search.
+        .onChange(of: router?.sidebarSearchFocus) { focused.wrappedValue = true }
     }
 
     private func send() {
-        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else { return }
-        text = ""
+        guard let message = NeoSearchOrAsk.message(workspace.searchText) else { return }
+        workspace.searchText = ""
         focused.wrappedValue = false
         workspace.startNewChat()
         workspace.draft.draft = message
@@ -658,23 +619,6 @@ struct NeoNewChatPill: View {
         focused.wrappedValue = false
         workspace.startNewChat()
         workspace.voiceModeRequested = true
-    }
-}
-
-/// Places the nav opens stand on their own: no Back to the chat list, which is slot 1's.
-struct NeoNavRootBack: ViewModifier {
-    let workspace: BotWorkspace
-    let isCompact: Bool
-
-    private var isSlotRoot: Bool {
-        switch workspace.selection {
-        case .feed, .tasks, .allProjects, .skills, .needsYou: true
-        default: false
-        }
-    }
-
-    func body(content: Content) -> some View {
-        content.navigationBarBackButtonHidden(isCompact && isSlotRoot)
     }
 }
 #endif

@@ -136,11 +136,11 @@ outcome, asked line), then cards, each hidden when it has no source:
 - **Output:** a script-only run's instead of its chat (§4a).
 - **Open the run's chat:** for a run with a chat. The Bot's own Bot Chat selects it in Bots mode;
   any other chat opens in Chats, read in the profile that keeps it (the run's, else the Bot's;
-  `openLedgerChat`, as `NeedsYouFeed.openChat`). On iPhone the pages over Tasks (this detail,
-  Routines, Past runs, a gateway job's runs) go first, through the screens' own state and without
-  a slide, then the chat opens, never behind them (`NeoNavUnwind`). From the Routines sheet or its
-  Past runs the sheet closes first, then the same. The asked line's Needs You and Open the card do
-  the same.
+  `openLedgerChat`, as `NeedsYouFeed.openChat`). On iPhone the chat opens in slot 1's stack, over
+  the chat list, so its Back leads to the list; Tasks keeps this detail (and Routines, Past runs or a
+  gateway job's runs) in its own stack for the next tap on its slot ([Neo interface](neo-interface.md),
+  Bottom navigation). From the Routines sheet or its Past runs the sheet closes first, then the
+  same. The asked line's Needs You and Open the card open in their own slots the same way.
 
 While the stored chat is read the cards show `SkeletonRows`.
 
@@ -179,8 +179,8 @@ runs without an outcome until the next refresh reads them.
 
 ## 6. Navigation
 
-`workspace.pick(.feed)`: iPhone pushes Tasks over the list, iPad and Mac show it in the detail
-column. A row pushes its detail; the orange line goes to Needs You; helper rows open their chats.
+`workspace.pick(.feed)`: on iPhone Tasks is slot 2's root when pinned there (the default), with
+Routines one row in; iPad and Mac show it in the detail column. A row pushes its detail; the orange line goes to Needs You; helper rows open their chats.
 ⌘K has a Tasks row. No ⇧⌘ shortcut.
 
 ## 7. Setup states

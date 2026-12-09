@@ -1,0 +1,156 @@
+import Foundation
+
+/// Each slot's own navigation stack on iPhone (`docs/neo-interface.md`, Bottom navigation). A slot
+/// stands on its root: slot 1 the list on its pinned side, the others their pinned place. A screen
+/// the selection asks for shows in the slot that owns it (`NeoNavPlace.slot`), pushed over that
+/// slot's root unless it is the root, so Back and the edge swipe only ever leave pages inside one
+/// place, and do nothing at its root.
+///
+/// The window's selection stays the one source of what is on show, so only the slot in front has
+/// a page the selection drives. Another slot's page is set aside when the person leaves it and
+/// comes back with a tap on that slot. Pages a screen pushes of its own (a run's detail, Routines
+/// over Tasks, Past runs) stay in their slot's stack as they are.
+public struct NeoNavStacks: Equatable, Sendable {
+    /// A screen the selection put over a slot's root.
+    public struct Page: Equatable, Sendable {
+        /// `nil`: the new-chat draft (or, in Bots mode, All Bots).
+        public var selection: SidebarItem?
+        /// The project home a chat was opened from (`CompactNavigation.parentProject`).
+        public var parentProject: String?
+
+        public init(selection: SidebarItem?, parentProject: String? = nil) {
+            self.selection = selection
+            self.parentProject = parentProject
+        }
+
+        /// What brings the page back. A chat that was open over its project comes back as the
+        /// project: a chat picked again opens from the list, in slot 1.
+        public var restoredSelection: SidebarItem? {
+            switch selection {
+            case nil, .session: parentProject.map(SidebarItem.project) ?? selection
+            default: selection
+            }
+        }
+    }
+
+    /// The slot in front, whose icon is lit.
+    public private(set) var current: NeoNavSlot = .one
+    /// The page over the front slot's root, if any.
+    public private(set) var page: Page?
+    /// The page each slot showed when the person left it.
+    public private(set) var left: [NeoNavSlot: Page] = [:]
+
+    public init() {}
+
+    /// Whether the selected screen is on show (`CompactNavigation.showsDetail`): every root but
+    /// slot 1's list is the selected screen itself.
+    public var showsDetail: Bool { current != .one || page != nil }
+
+    /// A screen was asked for (`CompactNavigation.pushes`): its slot comes to the front, at its root
+    /// when the screen is that root, else with the screen over it.
+    /// - Parameter root: each slot's root selection (`rootSelection(for:lastBoard:)`).
+    public mutating func show(_ selection: SidebarItem?, parentProject: String?, root: (NeoNavSlot) -> SidebarItem?) {
+        let slot = NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject)
+        bringForward(slot)
+        left[slot] = nil
+        if slot != .one, selection == root(slot) {
+            page = nil
+        } else {
+            page = Page(selection: selection, parentProject: parentProject)
+        }
+    }
+
+    /// The selection changed without asking for a screen (Back to a project's home under its chat,
+    /// a draft filed under its chat once sent): the page follows it while it stays in its slot.
+    public mutating func reselected(_ selection: SidebarItem?, parentProject: String?) {
+        guard page != nil,
+              NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject) == current else { return }
+        page = Page(selection: selection, parentProject: parentProject)
+    }
+
+    /// The person went back from the page over the front slot's root (Back, the edge swipe, a tap
+    /// on the lit slot).
+    public mutating func popped() {
+        page = nil
+    }
+
+    /// The list, in front with nothing over it: what was on show went away under the person, or a
+    /// link asked for the list, or slot 1 was tapped with nothing set aside.
+    public mutating func showList() {
+        bringForward(.one)
+        left[.one] = nil
+        page = nil
+    }
+
+    /// What a tap on a slot does.
+    public enum Tap: Equatable, Sendable {
+        /// The lit slot: back to its root.
+        case toRoot
+        /// Back to the page the slot showed when it was left.
+        case restore(Page)
+        /// The slot's root.
+        case openRoot
+    }
+
+    public func tap(_ slot: NeoNavSlot) -> Tap {
+        if slot == current { return .toRoot }
+        if let page = left[slot] { return .restore(page) }
+        return .openRoot
+    }
+
+    /// The selection a pinned place opens as its slot's root; `nil` for slot 1, whose root is the
+    /// list. A Board pin opens the last board used while its project is listed, else Projects
+    /// (`NeoNavBoard`).
+    public static func rootSelection(for destination: NeoNavDestination, lastBoard: String?) -> SidebarItem? {
+        switch destination {
+        case .chats, .bots: nil
+        case .tasks: .feed
+        case .routines: .tasks
+        case .projects: .allProjects
+        case .skills: .skills
+        case .board: lastBoard.map(SidebarItem.board) ?? .allProjects
+        case .needsYou: .needsYou
+        }
+    }
+
+    private mutating func bringForward(_ slot: NeoNavSlot) {
+        guard slot != current else { return }
+        if let page { left[current] = page }
+        page = nil
+        current = slot
+    }
+}
+
+extension NeoNavPins {
+    /// The side slot 1's list shows: its pin is the list's only Chats | Bots switch, so the two
+    /// never disagree.
+    public func listMode(botMode: Bool) -> SidebarMode {
+        destination(for: .one, botMode: botMode) == .bots ? .bots : .chats
+    }
+}
+
+/// The chat list's composer, which searches as it is typed into and asks Hermes on Send
+/// (`docs/neo-interface.md`, Bottom navigation).
+public enum NeoSearchOrAsk {
+    /// The list shows search results while the text has more than spaces, as the search field did.
+    public static func searches(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The message a new chat starts with on Send; nil for blank text, where Send does nothing.
+    public static func message(_ text: String) -> String? {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return message.isEmpty ? nil : message
+    }
+}
+
+/// The filter pills at the top of the chat list on iPhone, in place of the filter menu.
+public enum NeoListPills {
+    /// The Only pills, in the menu's order. Chats lead with a Show pill (a menu) as well.
+    public static let filters: [InboxFilter] = [.unread, .needsYou, .running]
+
+    /// One filter at a time: a tap turns a pill on, or the one that's on off.
+    public static func toggled(_ current: InboxFilter, tapping filter: InboxFilter) -> InboxFilter {
+        current == filter ? .all : filter
+    }
+}
