@@ -62,6 +62,15 @@ split view; design canvas Option A and its navigation rules board).
   1's, Tasks and Routines slot 2's, All Projects, a project, its chats, its Board and Skills slot 3's,
   Needs You slot 4's. So a link (`hermesapp://chat…`, `hermesapp://board/…`), a notification or a
   `-HERMES_OPEN` flag lights the slot that owns its screen, and no pin changes.
+- **Titles and scroll:** Tasks, Routines and Needs You each have the large title that collapses
+  into the bar as the screen scrolls, and each opens where it was left (per gateway for Tasks and
+  Routines; for the app's run, not across launches). On iPhone the three replace each other inside
+  one page whose bar they share: one that set no title mode kept the screen before's, a chat's
+  small title or All Bots' large bar with an empty band under the small title. Each now sets its
+  mode and scrolls to its own offset on appearing, so the bar follows it (`NeoPlaceScroll`).
+- **Openings from pushed pages:** a chat, Needs You or a card opened from a page Tasks or Routines
+  pushed (a run's detail, Routines over Tasks, Past runs) pops those pages first, so it is never
+  behind them (`NeoNavUnwind`, [Neo tasks](neo-tasks.md) §4).
 - **Tasks' top row opens Routines** (pushed over Tasks), so Routines is one tap away while
   Tasks holds slot 2; long-press slot 2 to pin Routines instead.
 - **Board** opens the last board used on this gateway while its project is listed. Opening a

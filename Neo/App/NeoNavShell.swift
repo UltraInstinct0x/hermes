@@ -310,18 +310,15 @@ struct NeoNavBar: View {
     private func open(_ destination: NeoNavDestination) {
         // A new place replaces the screen pushed over the list, but not the pages a screen pushed
         // in its own stack (a Board over its project, a run's detail, Routines over Tasks): those
-        // stay on top, even once the screen under them has gone. So when there are some, they
-        // are popped first, as the back button's menu would, and the place replaces the screen
-        // under them on the next frame, without a slide.
-        guard workspace.navigation.showsDetail, let window, NeoNavStack.popToScreen(in: window) else {
+        // stay on top, even once the screen under them has gone. So when there are some, they go
+        // first (`NeoNavUnwind`: Tasks' and Routines' through their own state, so a run opened
+        // next isn't pushed over a stale one), and the place replaces the screen under them
+        // without a slide.
+        guard workspace.navigation.showsDetail, let window, NeoNavStack.isNested(in: window) else {
             go(to: destination)
             return
         }
-        NextFrame.run {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { go(to: destination) }
-        }
+        NeoNavUnwind.open { go(to: destination) }
     }
 
     private func go(to destination: NeoNavDestination) {
@@ -472,6 +469,11 @@ enum NeoNavStack {
         guard let stack = stack(in: window), stack.viewControllers.count > 2 else { return false }
         stack.popToViewController(stack.viewControllers[1], animated: false)
         return true
+    }
+
+    /// A push or pop is under way: the stack already lists where it goes, but SwiftUI hasn't caught up.
+    static func isMoving(in window: UIWindow) -> Bool {
+        stack(in: window)?.transitionCoordinator != nil
     }
 
     private static func stack(in window: UIWindow) -> UINavigationController? {

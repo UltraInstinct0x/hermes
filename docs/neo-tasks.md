@@ -224,6 +224,11 @@ column. A row pushes its detail; the orange line goes to Needs You; helper rows 
   one per Bot per refresh.
 - The Board card that needs Ada's answer shows "Asked you: … · Needs You", which opens Needs You.
 - A row opens its detail; Open the run's chat opens the run; Back returns to Tasks.
+- Ops's "NAS heartbeat" (a script-only routine in the mock) shows its output in its row and in an
+  Output card, with no Open the run's chat; its failed fire says the ssh error in red, its silent
+  one isn't listed. The gateway's "Disk watchdog" opens its runs in place under Routines.
+- On iPhone, Open the run's chat from a run's detail, from Routines over Tasks, from Past runs or
+  from the Routines sheet: the pages and the sheet go, and the chat is on top.
 - Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each
   row as one element with its hint, Reduce Motion stills the shimmer.
 - Without Bot Mode: the unlinked note. With the mock's Board turned off: no card rows, no line.

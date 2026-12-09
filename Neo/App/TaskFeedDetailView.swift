@@ -78,7 +78,7 @@ struct TaskFeedDetailView: View {
             TaskFeedOutcomeLine(outcome: entry.outcome, lineLimit: nil)
             if let asked = entry.asked {
                 Button {
-                    workspace.pick(.needsYou)
+                    model.openNeedsYou()
                 } label: {
                     Text("Asked you: \(VisibleText.of(asked)) · Needs You")
                         .font(.subheadline)

@@ -79,6 +79,7 @@ struct NeedsYouHub: View {
         }
         .background(Theme.canvas)
         .navigationTitle("Needs You")
+        .neoPlaceScroll("needsYou")
         .accessibilityIdentifier("needsYou.hubContent")
         .refreshable { await app.refreshLedger() }
         .task {
