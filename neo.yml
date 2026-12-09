@@ -109,8 +109,16 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 
   HermesNotificationService:
+    # Phone for your Bots: Neo's principal class opens a phone change's sealed words and hands every other notice to
+    # upstream's NotificationService unchanged (docs/neo-phone.md §4).
+    sources:
+      - path: Neo/NotificationService
+    dependencies:
+      - package: HermesBox
+        product: HermesBox
     settings:
       base:
+        INFOPLIST_FILE: Neo/NotificationService-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Neo Notifications
       configs:REPLACE: {}
 

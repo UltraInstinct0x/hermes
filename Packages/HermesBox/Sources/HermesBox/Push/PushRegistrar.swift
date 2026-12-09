@@ -166,14 +166,19 @@ public final class PushRegistrar {
     /// The id "Phone for your Bots" shares under while it wants the device token; every registration carries it
     /// (`""` once it stops), so the box sends a phone change only to this phone.
     @ObservationIgnored public private(set) var phoneDevice: String?
+    /// The public key the box seals that feature's alerts to (`PhoneNotice`), sent with `phoneDevice`.
+    @ObservationIgnored public private(set) var phoneKey: String?
 
     /// Turns the other feature's need for the device token on or off, and tells the box. `phoneDevice` is the id the
-    /// feature shares under; it is dropped when the token is no longer wanted.
-    public func setDeviceTokenWanted(_ wanted: Bool, phoneDevice: String? = nil) async {
+    /// feature shares under and `phoneKey` the key its alerts are sealed to; both are dropped when the token is no
+    /// longer wanted.
+    public func setDeviceTokenWanted(_ wanted: Bool, phoneDevice: String? = nil, phoneKey: String? = nil) async {
         let device = wanted ? phoneDevice : nil
-        guard deviceTokenWanted != wanted || self.phoneDevice != device else { return }
+        let key = device == nil ? nil : phoneKey
+        guard deviceTokenWanted != wanted || self.phoneDevice != device || self.phoneKey != key else { return }
         deviceTokenWanted = wanted
         self.phoneDevice = device
+        self.phoneKey = key
         guard !isForgetting else { return }
         if wantsDeviceToken {
             state.pendingOptOut = false
@@ -420,6 +425,7 @@ public final class PushRegistrar {
         var registration = registration
         registration.topic = topic
         registration.phoneDevice = phoneDevice ?? ""
+        registration.phoneKey = phoneDevice == nil ? nil : phoneKey
         do {
             try await api.apnsRegister(registration)
             guard generation == pairingGeneration, !pairingRefused else { return }

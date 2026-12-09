@@ -57,10 +57,13 @@ public struct APNsRegistration: Encodable, Equatable, Sendable {
     /// Bot's change for this phone here and to none of the owner's other phones; `""` tells the box it no longer
     /// shares (docs/neo-phone.md §3).
     public var phoneDevice: String?
+    /// The public half (X25519, base64) of the key the box seals a phone change's words to, so the alert APNs carries
+    /// names no event or Shortcut (`PhoneNotice`). Sent with `phoneDevice`; the box drops it when the id goes.
+    public var phoneKey: String?
 
     public init(
         deviceToken: String? = nil, pushToStartTokens: [String: String]? = nil, activity: Activity? = nil, environment: String? = nil,
-        prefs: Prefs? = nil, topic: String? = nil, phoneDevice: String? = nil
+        prefs: Prefs? = nil, topic: String? = nil, phoneDevice: String? = nil, phoneKey: String? = nil
     ) {
         self.deviceToken = deviceToken
         self.pushToStartTokens = pushToStartTokens
@@ -69,6 +72,7 @@ public struct APNsRegistration: Encodable, Equatable, Sendable {
         self.prefs = prefs
         self.topic = topic
         self.phoneDevice = phoneDevice
+        self.phoneKey = phoneKey
     }
 
     public static func prefs(_ p: LockScreenPreferences) -> Prefs {

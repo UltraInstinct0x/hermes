@@ -2,6 +2,7 @@
 import Foundation
 import HermesBox
 import HermesKit
+import HermesPush
 import Observation
 import OSLog
 import UIKit
@@ -69,8 +70,20 @@ final class NeoPhone {
         guard sharing.sharesAnything else { return }
         Task {
             await NeoBox.shared.ensurePaired(quietly: true)
-            await NeoBox.shared.push.setDeviceTokenWanted(true, phoneDevice: deviceID)
+            await NeoBox.shared.push.setDeviceTokenWanted(true, phoneDevice: deviceID, phoneKey: sealKey)
             await sync()
+        }
+    }
+
+    /// The public half of this phone's key for its change notifications (made once, kept in the Keychain group the
+    /// notification service reads): the box seals a change's words to it, so APNs carries only kind-level text
+    /// (docs/neo-phone.md §4). Nil if the Keychain refuses; the alerts then say only what kind of change it is.
+    private var sealKey: String? {
+        do {
+            return try PushShared.current.deviceKey(installation: PhoneNotice.keySlot, create: true)?.publicKeyBase64
+        } catch {
+            log.error("phone notification key unavailable: \(String(describing: type(of: error)), privacy: .public)")
+            return nil
         }
     }
 
@@ -127,7 +140,7 @@ final class NeoPhone {
         if next.sharesAnything {
             // Quietly: without a box the plugin is still reached through Bot Mode; only the wake waits for pairing.
             if !wasSharing { await NeoBox.shared.ensurePaired(quietly: true) }
-            await NeoBox.shared.push.setDeviceTokenWanted(true, phoneDevice: deviceID)
+            await NeoBox.shared.push.setDeviceTokenWanted(true, phoneDevice: deviceID, phoneKey: sealKey)
             await sync()
         } else {
             await NeoBox.shared.push.setDeviceTokenWanted(false)

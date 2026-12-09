@@ -6,15 +6,16 @@ import UIKit
 import UserNotifications
 
 /// Hermes Neo: the notifications of "Phone for your Bots" (docs/neo-phone.md §4). The box's push carries the approval
-/// (`neo.phone.change`, or `neo.phone.run` for a shortcut, which has to open Neo); Neo posts the same one itself
-/// for a change a sync found without its push, and a line when it made a change without asking.
+/// (`neo.phone.change`, or `neo.phone.run` for a shortcut, which has to open Neo) with kind-level text, and its words
+/// sealed to this phone, which the notification service opens (`NeoNotificationService`, `PhoneNotice`); Neo posts
+/// the same one itself for a change a sync found without its push, and a line when it made a change without asking.
 enum NeoPhoneNotifications {
-    static let changeCategory = "neo.phone.change"
-    static let runCategory = "neo.phone.run"
+    static let changeCategory = PhoneNotice.changeCategory
+    static let runCategory = PhoneNotice.runCategory
     static let approveAction = "neo.phone.approve"
     static let runAction = "neo.phone.run"
     static let declineAction = "neo.phone.decline"
-    static let threadID = "neo.phone"
+    static let threadID = PhoneNotice.threadID
 
     static var categories: Set<UNNotificationCategory> {
         let decline = UNNotificationAction(identifier: declineAction, title: "Decline", options: [.destructive])
@@ -31,7 +32,7 @@ enum NeoPhoneNotifications {
 
     /// The change id a notification or push is about, from its `neoPhone` part.
     nonisolated static func changeID(_ userInfo: [AnyHashable: Any]) -> String? {
-        (userInfo["neoPhone"] as? [String: Any])?["changeId"] as? String
+        PhoneNotice.changeID(userInfo)
     }
 
     /// One of ours: Approve, Run or Decline answers the change the person saw, by its id; a tap opens it in Neo.

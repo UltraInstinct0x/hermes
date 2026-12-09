@@ -154,6 +154,7 @@
 		56252BA255BEDF33EE455F58 /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6796E05444B9B3AA58B461E8 /* MarkdownView.swift */; };
 		5625B0C66C6A133BBC284EC0 /* IndicatorsGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D76B8AAF35489A626A4BF8 /* IndicatorsGallery.swift */; };
 		565A433629C433351BC057A6 /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC840AEC0BCAF590D48BC0A /* SetupViews.swift */; };
+		56B76875A2453E3BFE7B3232 /* HermesBox in Frameworks */ = {isa = PBXBuildFile; productRef = 480F438DE33E006276897291 /* HermesBox */; };
 		573C45F686E633652F80135E /* HermesMarkPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7A9ACEFDF186936A067CA8 /* HermesMarkPath.swift */; };
 		588D4F22791BE280DFDD7614 /* RequestDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0732854190179607C1408F94 /* RequestDock.swift */; };
 		58BD5495536D0088C317A71A /* InAppBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E6CB69732E9140B3E9099CB /* InAppBrowser.swift */; };
@@ -178,6 +179,7 @@
 		63300E8C05BBDE160E45D748 /* GatewaySwitcherUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D88841340D54917CC7A1CBE6 /* GatewaySwitcherUITests.swift */; };
 		63D7DBB7EA3A2D9DD3EF1552 /* HermesMarkPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7A9ACEFDF186936A067CA8 /* HermesMarkPath.swift */; };
 		644A4623765318F4DD0E0EED /* UserNotificationsUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61CD31C93D64FDC1978301D2 /* UserNotificationsUI.framework */; };
+		64C88BB1F49C368F1464B8E9 /* NeoNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5A063ECB88F861D8D48A6E /* NeoNotificationService.swift */; };
 		662C61A56FC17B3CBB17E302 /* GetHermesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F390EB0D7681A4F4DC23A61 /* GetHermesView.swift */; };
 		670B6141A13BEB774D38605F /* PairingScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F598C1F620CFFA2270BFE7 /* PairingScanner.swift */; };
 		67F224FDA462CA6A684F55F8 /* NeoRequestLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1FF5CEC9DBBEBF0DF333392 /* NeoRequestLinks.swift */; };
@@ -580,6 +582,7 @@
 		2C7C06890F8BF1B1CCA65981 /* FileAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileAttachment.swift; sourceTree = "<group>"; };
 		2DD7E3A99B8CFC96BECE2ED3 /* MarkdownCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownCache.swift; sourceTree = "<group>"; };
 		2E0FD004BC7950DDB9FD8C02 /* NeoTalkLockScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoTalkLockScreen.swift; sourceTree = "<group>"; };
+		2E5A063ECB88F861D8D48A6E /* NeoNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoNotificationService.swift; sourceTree = "<group>"; };
 		2F6808A0D09D8217C8691F28 /* NeoRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoRequests.swift; sourceTree = "<group>"; };
 		302BCEE40BEABA1550533132 /* VoiceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceUITests.swift; sourceTree = "<group>"; };
 		3068BD6B2F98CF7293C41712 /* BotVoiceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotVoiceModel.swift; sourceTree = "<group>"; };
@@ -960,6 +963,7 @@
 			files = (
 				DCC5EB216847FA863DA62057 /* HermesPush in Frameworks */,
 				1378B630196AFF1D5ADACD45 /* Intents.framework in Frameworks */,
+				56B76875A2453E3BFE7B3232 /* HermesBox in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1163,6 +1167,7 @@
 			children = (
 				C380945535739EB8A86374A5 /* Activities */,
 				70971FC28CDCEC0B921447D0 /* App */,
+				40AA2ABA79AD2EBF822E2F73 /* NotificationService */,
 				732931B4E07F09ED34F1F40F /* Shared */,
 				B6C245D4F2A5F704FF7125F3 /* Assets.xcassets */,
 				EEA3FC52C525821453726F0F /* WatchAssets.xcassets */,
@@ -1257,6 +1262,14 @@
 				35FA7AFDA0D70EE58CADF802 /* ScreenController.swift */,
 			);
 			path = Inspector;
+			sourceTree = "<group>";
+		};
+		40AA2ABA79AD2EBF822E2F73 /* NotificationService */ = {
+			isa = PBXGroup;
+			children = (
+				2E5A063ECB88F861D8D48A6E /* NeoNotificationService.swift */,
+			);
+			path = NotificationService;
 			sourceTree = "<group>";
 		};
 		45724CB5FB37552C406FF9D3 /* Resources */ = {
@@ -1928,6 +1941,7 @@
 			name = HermesNotificationService;
 			packageProductDependencies = (
 				284CBB610E463CC02DD02D5E /* HermesPush */,
+				480F438DE33E006276897291 /* HermesBox */,
 			);
 			productName = HermesNotificationService;
 			productReference = 3EDA001EB1B9EBA7539DBC50 /* HermesNotificationService.appex */;
@@ -2594,6 +2608,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				64C88BB1F49C368F1464B8E9 /* NeoNotificationService.swift in Sources */,
 				27DB14DF5022098104F21EA2 /* NotificationService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2672,7 +2687,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Push/NotificationService/NotificationService.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Push/NotificationService/Info.plist;
+				INFOPLIST_FILE = "Neo/NotificationService-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Neo Notifications";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -2909,7 +2924,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Push/NotificationService/NotificationService.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Push/NotificationService/Info.plist;
+				INFOPLIST_FILE = "Neo/NotificationService-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Neo Notifications";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -3298,6 +3313,10 @@
 		3FF8A833E4B0784E5ACA4A98 /* HermesActivityKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HermesActivityKit;
+		};
+		480F438DE33E006276897291 /* HermesBox */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HermesBox;
 		};
 		4F9BA1E5C50742D4C05114D9 /* HermesKit */ = {
 			isa = XCSwiftPackageProductDependency;

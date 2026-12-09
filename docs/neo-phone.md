@@ -81,14 +81,14 @@ The device id is random (`ph-` and 24 hex characters), made once; never the devi
 The wake: the plugin posts `phone.changes` to the BFF's push intake (through `hermes-bot-push`); the BFF
 sends it to the one Neo registration that shares under the change's device id. An add the box marked `auto`
 goes as a background push (`content-available`), anything else as an alert with the approval category.
-Either brings `{neoPhone: {changeId, kind, deviceId}}` to `PushAppDelegate`, and Neo fetches `/changes`.
+Either brings `{neoPhone: {changeId, deviceId}}` to `PushAppDelegate`, and Neo fetches `/changes`.
 
 The device token reaches the box while anything is shared, even with Requests off
-(`PushRegistrar.setDeviceTokenWanted(_:phoneDevice:)`). Every APNs registration carries `phoneDevice`, this
-phone's device id, or `""` once nothing is shared. The alert names the event or Shortcut, so the box sends it
-only to the registration with that id: the person's other phones, iPad or Mac never show it, and a phone that
-stopped sharing gets no more changes even with Requests on. The push expires with the change on the box (an
-hour for a Shortcut run, at most a day for the rest).
+(`PushRegistrar.setDeviceTokenWanted(_:phoneDevice:phoneKey:)`). Every APNs registration carries `phoneDevice`,
+this phone's device id, or `""` once nothing is shared, and with it `phoneKey`, the public half of this phone's
+notification key (§4). The box sends a change only to the registration with that id: the person's other phones,
+iPad or Mac never show it, and a phone that stopped sharing gets no more changes even with Requests on. The push
+expires with the change on the box (an hour for a Shortcut run, at most a day for the rest).
 
 A change past its `expires_at` isn't started (the table in §2). An outcome for a change Neo had already
 fetched still counts on the box after the deadline, so a run that started in time is reported as it went.
@@ -102,6 +102,30 @@ fetched still counts on the box after the deadline, so a run that started in tim
 
 A tap opens the answer in Neo (an alert over any screen). Changes made without asking, and changes
 that failed, post a plain line in the `neo.phone` thread.
+
+### What Apple sees
+
+The box's push never carries a change's words. Its alert reads "A Bot wants to change your phone" (or "A Bot
+wants to run a shortcut") · "Open Neo to see it.", with the category and `neoPhone {changeId, deviceId,
+sealed}`. `sealed` holds the Bot's line and the summary (`{changeId, kind, title, body}`: an event's title and
+time, a list, which occurrences a recurring change covers, a Shortcut and its input), sealed by the BFF
+(hermes-bot-app `box/bff/phone-seal.mjs`) to this phone's key the same way upstream's notices are (`PushDeviceKey`:
+X25519, HKDF-SHA256, ChaCha20-Poly1305). The silent push for an add without asking carries the ids alone.
+
+- The key: a `PushDeviceKey` made once when sharing starts, kept in the shared Keychain group under
+  `PhoneNotice.keySlot` (HermesPush's device-key store, under a name no gateway has, so removing a gateway or
+  stopping its notices never deletes it). Its public half goes to the box with `phoneDevice`.
+- The notification service's principal class is Neo's `NeoNotificationService` (`Neo/NotificationService-Info.plist`).
+  It opens a `neoPhone` push with that key (`PhoneNotice.open`, HermesBox, tested in `PhoneNoticeTests`), shows the
+  Bot's line and the summary through `VisibleText`, and sets the category from the sealed kind. Every other notice
+  goes to upstream's `NotificationService` unchanged.
+- Anything it can't open (no key, another phone's key, a sealed part for another change id, an older box) keeps
+  the kind-level text. Approve and Decline still work: they answer `neoPhone.changeId`, and Neo reads the change
+  itself from the box before it applies it.
+
+Apple still sees that a Bot wants a change on this phone, whether it is a Shortcut run (the category) or an add
+made without asking (a silent push), when each push was sent, the device token and app, the change id, the random
+sharing id and the sealed part's length.
 
 ## 5. Setup
 
@@ -131,7 +155,8 @@ without a sign-in). Mock-only:
 
 The mock has no BFF, so nothing wakes the simulator: a sync on the foreground or pull to refresh brings
 the change, and Neo posts its notification. `xcrun simctl push` with
-`{"aps": {"content-available": 1}, "neoPhone": {"changeId": "…"}}` plays a wake.
+`{"aps": {"content-available": 1}, "neoPhone": {"changeId": "…"}}` plays a wake. The mock doesn't take the
+registration's `phoneKey` (a BFF field, tested in hermes-bot-app), so a played alert shows its kind-level text.
 
 Tests: `python3 -I -m unittest discover -s Tools/mock-hermes/tests -p test_phone.py`.
 
