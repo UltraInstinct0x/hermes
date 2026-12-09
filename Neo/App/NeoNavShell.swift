@@ -301,20 +301,27 @@ struct NeoNavBar: View {
     private func tap(_ slot: NeoNavSlot) {
         holding = nil
         let target = pins.destination(for: slot, botMode: botMode)
-        guard here != target else { return }
+        // On its own place the tap does nothing; on a page pushed over it, it goes back to the place.
+        // A Board can sit over its project's home, so a Board under a card is left as it is.
+        if here == target, target == .board || !(window.map { NeoNavStack.isNested(in: $0) } ?? false) { return }
         open(target)
     }
 
     private func open(_ destination: NeoNavDestination) {
         // A new place replaces the screen pushed over the list, but not the pages a screen pushed
         // in its own stack (a Board over its project, a run's detail, Routines over Tasks): those
-        // stay on top, even once the screen under them has gone. So the window's stack goes back to
-        // the list first, as the back button's menu would, then the place opens.
-        guard workspace.navigation.showsDetail, let window, NeoNavStack.popToList(in: window) else {
+        // stay on top, even once the screen under them has gone. So when there are some, they
+        // are popped first, as the back button's menu would, and the place replaces the screen
+        // under them on the next frame, without a slide.
+        guard workspace.navigation.showsDetail, let window, NeoNavStack.popToScreen(in: window) else {
             go(to: destination)
             return
         }
-        NextFrame.run { go(to: destination) }
+        NextFrame.run {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { go(to: destination) }
+        }
     }
 
     private func go(to destination: NeoNavDestination) {
@@ -454,13 +461,21 @@ struct NeoNavBar: View {
 /// The collapsed split view's one navigation stack, in UIKit's hands: SwiftUI follows a pop there
 /// as it follows the back button's menu, closing every page pushed on the way.
 enum NeoNavStack {
-    /// Pops to the chat list. Returns whether anything was pushed.
-    static func popToList(in window: UIWindow) -> Bool {
-        guard let split = splitView(in: window.rootViewController),
-              let stack = split.viewControllers.first as? UINavigationController,
-              stack.viewControllers.count > 1 else { return false }
-        stack.popToRootViewController(animated: false)
+    /// Whether a page is pushed over the screen the list opened.
+    static func isNested(in window: UIWindow) -> Bool {
+        (stack(in: window)?.viewControllers.count ?? 0) > 2
+    }
+
+    /// Pops the pages pushed over the screen the list opened, back to that screen, which a place
+    /// then replaces as the sidebar's rows replace it. Returns whether there were any.
+    static func popToScreen(in window: UIWindow) -> Bool {
+        guard let stack = stack(in: window), stack.viewControllers.count > 2 else { return false }
+        stack.popToViewController(stack.viewControllers[1], animated: false)
         return true
+    }
+
+    private static func stack(in window: UIWindow) -> UINavigationController? {
+        splitView(in: window.rootViewController)?.viewControllers.first as? UINavigationController
     }
 
     private static func splitView(in controller: UIViewController?) -> UISplitViewController? {

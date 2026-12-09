@@ -48,10 +48,11 @@ split view; design canvas Option A and its navigation rules board).
 
 - **Tap** opens the slot's pinned place: Chats and Bots bring the list back on that side (the
   list's own switch still changes sides without changing the pin), the
-  others open as the sidebar's rows do (`workspace.pick`). Anything pushed over the list goes
-  first, pages a screen pushed in its own stack included (a Board over its project, a run's
-  detail), and the place opens without a slide. A tap on the slot whose place is already on show
-  does nothing.
+  others open as the sidebar's rows do (`workspace.pick`), replacing the screen over the list.
+  When a screen has pushed pages of its own (a Board over its project, a run's detail, Routines
+  over Tasks) those are popped first and the place replaces the screen under them, without a slide
+  (`NeoNavStack`). A tap on the slot whose place is on show does nothing; on a page pushed over
+  that place it goes back to the place (a Board's card stays).
 - **Long-press** shows the slot's places as a row of buttons just above the nav, with a tip at
   the slot held. It is the nav's own overlay, not a `Menu`. Everything but the nav dims; a tap or a
   drag elsewhere puts the row away and changes nothing. A tap on a place opens it and pins it to
