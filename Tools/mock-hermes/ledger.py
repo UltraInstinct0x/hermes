@@ -25,6 +25,10 @@ class Ledger:
         self.experimental_rpc = experimental_rpc
         self.settled_at = {}
         self.unreadable = {}
+        # Profiles that exist but no gateway serves (scout, zztest1 on a real box), and profiles
+        # whose ledger read didn't answer the box in time (a gateway that did answer /api/profiles).
+        self.unserved = set()
+        self.late = set()
         backend["METHODS"]["client.capabilities"] = self.capabilities
         if experimental_rpc:
             backend["METHODS"].update({
@@ -243,12 +247,40 @@ class Ledger:
                 self.unreadable[profile] = count
                 self.wrap_resume()
                 return 200, {"ok": True}
+            if "unserved" in body or "late" in body:
+                profile = body.get("profile_id")
+                if profile not in self.b["PROFILES"]:
+                    return 400, {"detail": "Unknown source"}
+                for key, names in (("unserved", self.unserved), ("late", self.late)):
+                    if key in body:
+                        (names.add if body[key] else names.discard)(profile)
+                self.wrap_unserved()
+                return 200, {"ok": True}
             if "profile_id" in body:
                 profile, state = body["profile_id"], body.get("state")
                 if profile not in self.b["PROFILES"] or state not in STATES:
                     return 400, {"detail": "Unknown source or state"}
                 self.states[profile] = state
         return 200, {"ok": True}
+
+    def wrap_unserved(self):
+        """Every socket method refuses a profile nobody serves, before its handler runs, as the
+        gateway does (`gateway/session_controls.py` `_sibling_for`: 4001 `profile_mismatch`)."""
+        methods = self.b["METHODS"]
+        for name, method in list(methods.items()):
+            if getattr(method, "serves", False):
+                continue
+
+            def serving(params, method=method):
+                profile = (params or {}).get("profile")
+                if isinstance(profile, str) and profile in self.unserved:
+                    raise self.problem(4001, "profile_mismatch", {"reason": "profile_mismatch"})
+                return method(params)
+
+            serving.serves = True
+            if getattr(method, "unreadable", False):
+                serving.unreadable = True
+            methods[name] = serving
 
     def wrap_resume(self):
         methods = self.b["METHODS"]
@@ -448,7 +480,12 @@ class Ledger:
         with self.b["LOCK"]:
             if not self.federation:
                 return 404, {"detail": "Not found"}
-            sources = [{"gateway_id": self.gateway_id, "profile_id": profile, "status": self.states.get(profile, "live")}
+            # The box reads every profile `/api/profiles` lists, served or not. It reports the gateway's
+            # `profile_mismatch` as not_authorized and a read its 3 s budget ran out on as offline
+            # (`box/bff/ledger-rpc.mjs` `replyFor`, `readLedgerRpc`).
+            sources = [{"gateway_id": self.gateway_id, "profile_id": profile,
+                        "status": "not_authorized" if profile in self.unserved
+                        else "offline" if profile in self.late else self.states.get(profile, "live")}
                        for profile in sorted(self.b["PROFILES"]) if self.states.get(profile) != "offline"]
             if "offline" in self.states.values():
                 sources.append({"gateway_id": "mock-offline", "profile_id": None, "status": "offline"})

@@ -19,7 +19,9 @@ the menu. At accessibility text sizes the status still moves to the first row.
 The gateway's scheduled jobs are **Routines**, as they are inside a Bot. The sidebar row,
 ⌘K, the View menu (⇧⌘1), Search's scope, the screen's title and the built-in tool all say
 Routines. The code keeps `SidebarItem.tasks` and the `-HERMES_OPEN tasks` launch flag, so
-links and shortcuts still work. Upstream's [Tasks](tasks.md) covers the screen itself.
+links and shortcuts still work. It lists every job the gateway has: without Bot Mode as
+upstream's [Tasks](tasks.md) list, with it beside each Bot's routines, with pills for All, each
+Bot and Automations ([Neo tasks](neo-tasks.md) §10).
 
 The navigation rows are Needs You, then (in Bots mode, on iPad and Mac) New Bot and New
 Group Chat, then Routines. **All Bots** and **Skills** sit at the bottom of the gateway

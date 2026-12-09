@@ -48,24 +48,66 @@ public enum LedgerCoverage {
         return gaps
     }
 
-    /// One sentence naming what couldn't be checked, for the hub's coverage note. `name` labels a
-    /// source the way Setup does. At most `limit` sources are named; the rest are counted.
-    public static func summary(_ gaps: [LedgerCoverageGap], limit: Int = 3, name: (LedgerSource.ID) -> String) -> String {
+    /// One sentence naming what couldn't be checked, for the hub's coverage note. `gateway` labels
+    /// a gateway and `bot` a source's Bot, the way Setup does. Bots of one gateway that failed the
+    /// same way share one phrase ("mac: default and freeworker didn't answer"). At most `limit`
+    /// phrases are written; the sources left over are counted.
+    public static func summary(
+        _ gaps: [LedgerCoverageGap], limit: Int = 3,
+        gateway: (String) -> String, bot: (LedgerSource.ID) -> String
+    ) -> String {
         guard !gaps.isEmpty else { return String(localized: "Every request source was checked.") }
-        var parts = gaps.prefix(limit).map { gap in phrase(gap, name: name(gap.id)) }
-        let rest = gaps.count - parts.count
+        var groups: [[LedgerCoverageGap]] = []
+        for gap in gaps {
+            if case .source = gap.reason, gap.id.profileID != nil,
+               let index = groups.firstIndex(where: { group in
+                   guard let first = group.first, case .source = first.reason, first.id.profileID != nil else { return false }
+                   return first.id.gatewayID == gap.id.gatewayID && first.reason == gap.reason
+               }) {
+                groups[index].append(gap)
+            } else {
+                groups.append([gap])
+            }
+        }
+        var parts: [String] = []
+        var named = 0
+        for group in groups.prefix(limit) {
+            named += group.count
+            if group.count == 1, let gap = group.first {
+                let name = gap.id.profileID == nil ? gateway(gap.id.gatewayID) : "\(gateway(gap.id.gatewayID)) · \(bot(gap.id))"
+                parts.append(phrase(gap, name: name))
+            } else if let first = group.first {
+                let bots = group.map { bot($0.id) }.formatted(.list(type: .and))
+                parts.append(String(localized: "\(gateway(first.id.gatewayID)): \(phrase(first.reason, many: bots))"))
+            }
+        }
+        let rest = gaps.count - named
         if rest > 0 { parts.append(String(localized: "\(rest) more couldn't be checked")) }
         return parts.joined(separator: "; ") + "."
     }
 
     static func phrase(_ gap: LedgerCoverageGap, name: String) -> String {
         switch gap.reason {
-        case .source(.offline): String(localized: "\(name) is offline")
-        case .source(.notAuthorized): String(localized: "\(name) needs a sign-in with access")
+        // A gateway that didn't answer its profile list is offline. A profile on a gateway that
+        // did answer only didn't answer its own read in time (the box's shared timeout).
+        case .source(.offline) where gap.id.profileID == nil: String(localized: "\(name) is offline")
+        case .source(.offline): String(localized: "\(name) didn't answer")
+        case .source(.notAuthorized) where gap.id.profileID == nil: String(localized: "\(name) needs a sign-in with access")
+        // A Bot the gateway refused. Not a sign-in: the gateway's sign-in reached its other Bots.
+        case .source(.notAuthorized): String(localized: "\(name) refused access")
         case .source: String(localized: "\(name) couldn't be checked")
         case .chats(0, _): String(localized: "\(name): its chats couldn't be listed")
         case .chats(1, _): String(localized: "\(name): 1 chat couldn't be checked")
         case .chats(let failed, _): String(localized: "\(name): \(failed) chats couldn't be checked")
+        }
+    }
+
+    /// Several Bots of one gateway that failed the same way, named in `bots`.
+    static func phrase(_ reason: LedgerCoverageGap.Reason, many bots: String) -> String {
+        switch reason {
+        case .source(.offline): String(localized: "\(bots) didn't answer")
+        case .source(.notAuthorized): String(localized: "\(bots) refused access")
+        default: String(localized: "\(bots) couldn't be checked")
         }
     }
 

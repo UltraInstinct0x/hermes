@@ -165,6 +165,36 @@ class RequestLedger(MockCase):
         self.assertEqual(self.box("/bff/ledger")[0], 404)
 
 
+class UnservedProfiles(MockCase):
+    """A profile that exists but no gateway serves, one the box couldn't read in time, and one with
+    no routines, on a gateway with several profiles (docs/neo-requests.md, docs/neo-tasks.md §7)."""
+
+    def box(self, path):
+        return self.call("GET", path, headers={"Cookie": f"bff_device={TOKEN}"})
+
+    def mark(self, profile, **flags):
+        status, _ = self.call("POST", "/api/mock/ledger-source", {"profile_id": profile, **flags})
+        self.assertEqual(status, 200)
+        self.addCleanup(self.call, "POST", "/api/mock/ledger-source", {"profile_id": profile, **{k: False for k in flags}})
+
+    def test_unserved_profiles_are_refused_before_any_handler(self):
+        self.mark("scout", unserved=True)
+        self.mark("ops", late=True)
+        ws = Socket(self.port, f"/api/ws?token={TOKEN}")
+        self.addCleanup(ws.close)
+        self.next_id, self.events, self.requests = 0, [], []
+        for method, params in [("session.list", {"limit": 1}), ("cron.manage", {"action": "list", "include_disabled": True})]:
+            error = self.rpc(ws, method, {"profile": "scout", **params})["error"]
+            self.assertEqual((error["code"], error["message"], error["data"]["reason"]),
+                             (4001, "profile_mismatch", "profile_mismatch"))
+        # A served profile without routines lists none, as Hermes does without a jobs.json.
+        listed = self.rpc(ws, "cron.manage", {"action": "list", "profile": "default", "include_disabled": True})["result"]
+        self.assertEqual((listed["success"], listed["jobs"]), (True, []))
+        self.assertTrue(self.rpc(ws, "cron.manage", {"action": "list", "profile": "researcher"})["result"]["jobs"])
+        states = {s["profile_id"]: s["status"] for s in self.box("/bff/ledger")[1]["sources"]}
+        self.assertEqual([states[p] for p in ("default", "scout", "ops")], ["live", "not_authorized", "offline"])
+
+
 class ReadOnlyLedger(MockCase):
     def test_default_box_observes_only_an_exact_attached_response(self):
         chat, runtime, stored = self.open_chat(profile="writer")

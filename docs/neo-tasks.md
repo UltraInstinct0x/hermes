@@ -159,8 +159,15 @@ column. A row pushes its detail; the orange line goes to Needs You; helper rows 
 ## 7. Setup states
 
 - No Bot Mode: the hub's unlinked note (Edit Gateway), no rows ([setup.md](setup.md) §4.25).
-- A read that failed keeps the rows it had and shows one line: "Couldn't check: routines, the
-  Board. Rows from there may be missing.", with Check again.
+- A read that failed keeps the rows it had and shows one line: "Couldn't check: routines for
+  Scout, the Board. Rows from there may be missing.", with Check again. Each failed read is kept
+  with its Bot (`TaskFeedCoverage`), so the line names only the Bots the chips show, plus the
+  Board, which is the gateway's; with one Bot chosen it names no Bot ("Couldn't check: routines").
+  More than three Bots are counted ("routines for 5 Bots").
+- A Bot the gateway doesn't serve: `profiles.list` names every profile under the Hermes root, and
+  a call naming one the gateway doesn't serve is refused with `profile_mismatch`
+  (`gateway/session_controls.py` `_sibling_for`). Its routines don't fire, so its reads are no
+  gap (`ProfileServing`). A Bot with no routines lists none, as Hermes does without a `jobs.json`.
 - No Board (`boards` 404): no card rows, no line.
 - Loading: `SkeletonRows`. Nothing since yesterday: "Nothing since yesterday" with a line saying
   what will show.
@@ -193,3 +200,44 @@ column. A row pushes its detail; the orange line goes to Needs You; helper rows 
 - Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each
   row as one element with its hint, Reduce Motion stills the shimmer.
 - Without Bot Mode: the unlinked note. With the mock's Board turned off: no card rows, no line.
+
+## 10. Routines for every Bot
+
+The sidebar's **Routines** (`SidebarItem.tasks`) lists every scheduled job the gateway has. Its
+own jobs (`GET /api/jobs`) are there with Bot Mode on or off; without Bot Mode it is upstream's
+Tasks screen, a plain list ([tasks.md](tasks.md)). With Bot Mode the jobs each Bot keeps in its
+own profile (`cron.manage list` with `profile`) join them, and pills separate them
+(`RoutineBoardScreen`, `RoutineBoardModel`, `RoutineBoard`):
+
+- **Pills:** All, each shown Bot (at most 12, as in Tasks), then **Automations**: the gateway's
+  own jobs no Bot owns. A gateway job belongs to a Bot when its name is tagged for it
+  (`[bot:<name>]`, how the app names a Bot's routine); every other job, untagged or tagged for a
+  Bot that isn't shown, is an Automation. No job is left out. `cron.manage` with the gateway's own
+  profile reads the same `jobs.json` as `/api/jobs`, so a job both list shows once, as the
+  gateway's. Bots the gateway doesn't serve have no pill; a note under the list names them ("Not
+  served by this gateway: Scout. Their routines don't run.").
+- **Rows:** the owner ("Research Buddy", "Automation") over the row. A gateway job is `TaskRow`
+  and opens its detail, with its runs, as without Bot Mode; a Bot's is the Bot's Routines row
+  with its switch. Running ones first by next run, paused ones last. Swipe or the context menu:
+  Run Now, Pause or Resume, Delete…, and Past Runs for a Bot's.
+- **New** (+): an Automation (New Task) under Automations, New Routine for the chosen Bot, a menu
+  of both under All. Setup's suggested task (`pendingNewTask`, ⌘N) opens New Task, as without Bot
+  Mode.
+- **Past runs** (a Bot's pill, or from its row): that Bot's `RoutineRunsView`. A run opens in
+  Chats, read in the profile that keeps it (`RoutineBoard.chatProfile`: the run's `profile`, else
+  its Bot), as Tasks opens a run.
+- One `/api/jobs` read and one `cron.manage list` per Bot per refresh, on appear, on reconnect and
+  on pull to refresh. A failed read is named: "Couldn't check: routines for Ada. Routines from
+  there may be missing.", or "routines" alone for the gateway's own list, with Check again.
+
+**A run opened from a Bot's Routines sheet** (`RoutinesView` → Past runs) closes the sheet first
+and opens once it has gone, read in the run's profile (`openLedgerChat`), never through the
+gateway's own chat API: a Bot's run is kept in its own profile's store, and the gateway's
+`GET /api/sessions/{id}/messages` answers 404 for it (`gateway/platforms/api_server_store.py`
+`_get_existing_session_or_404`).
+
+What to check: `-HERMES_OPEN tasks` against the mock shows Morning briefing and Check NAS
+backups as Automations beside Research Buddy's, Ada's and Ops's routines; Research Buddy's pill
+shows only its own, Automations only the gateway's two; a switch flips at once; Past runs → a run
+opens its chat with the reply. `POST /api/mock/ledger-source {"profile_id": "ops", "unserved":
+true}` and Check again: Ops leaves the pills and the note names it.

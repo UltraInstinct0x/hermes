@@ -10,10 +10,8 @@ import os
 @MainActor
 @Observable
 final class TaskFeedModel {
-    /// What couldn't be read on the last check, for the screen's coverage line (§7).
-    enum Gap: Hashable, Comparable {
-        case routines, sessions, board
-    }
+    /// What couldn't be read on the last check, by Bot, for the screen's coverage line (§7).
+    typealias Gap = TaskFeedCoverage.Gap
 
     private(set) var hasLoaded = false
     private(set) var routines: [String: [BotRoutine]] = [:]
@@ -115,6 +113,11 @@ final class TaskFeedModel {
         Array((workspace?.roster?.visibleBots ?? []).prefix(Self.maxBots))
     }
 
+    /// The gaps the chips' choice concerns, in order (§7).
+    var shownGaps: [Gap] {
+        TaskFeedCoverage.shown(gaps, bots: shownBots)
+    }
+
     private var shownBots: [String] {
         let names = bots.map(\.name)
         guard let chosenBot, names.contains(chosenBot) else { return names }
@@ -193,6 +196,9 @@ final class TaskFeedModel {
         let now = Date.now
         let since = TaskFeedSections.windowStart(now: now, calendar: .current)
         var gaps: Set<Gap> = []
+        // Bots the gateway refused as not served (`ProfileServing`): their routines don't fire and
+        // their reads are no gap (§7).
+        var unserved: Set<String> = []
         var routines: [String: [BotRoutine]] = [:]
         var sessions: [String: [HermesSession]] = [:]
         var deliveries: [String: CronDeliveries] = [:]
@@ -204,16 +210,18 @@ final class TaskFeedModel {
                 routines[bot] = try await roster.routines(for: bot)
             } catch is CancellationError {
                 return
+            } catch let error where ProfileServing.isUnserved(error) {
+                unserved.insert(bot)
             } catch {
                 Self.log.notice("routines: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
                 routines[bot] = self.routines[bot]
-                gaps.insert(.routines)
+                gaps.insert(Gap(.routines, bot: bot))
             }
             if let rows = await listed {
                 sessions[bot] = rows
-            } else {
+            } else if !unserved.contains(bot) {
                 sessions[bot] = self.sessions[bot]
-                gaps.insert(.sessions)
+                gaps.insert(Gap(.sessions, bot: bot))
             }
             switch await delivered {
             case .read(let read): deliveries[bot] = read
@@ -230,12 +238,12 @@ final class TaskFeedModel {
                 return
             } catch {
                 Self.log.notice("runs: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
-                gaps.insert(.routines)
+                gaps.insert(Gap(.routines, bot: bot))
             }
         }
         let cards = await Self.cards(on: roster.boardClient)
         guard !Task.isCancelled else { return }
-        if cards == nil { gaps.insert(.board) }
+        if cards == nil { gaps.insert(Gap(.board, bot: nil)) }
         self.routines = routines
         self.sessions = sessions
         self.deliveries = deliveries
