@@ -1,7 +1,10 @@
 # Neo tasks
 
-Tasks is Hermes Neo's run log: for each Bot on this window's gateway, what woke it, what it worked
-on, what it said or asked, and when it wakes next. It is read-only and keeps nothing of its own
+Tasks is Hermes Neo's run log: for each Bot on this window's gateway, the work it did on its own
+(its routines, the follow-ups it set, its Board cards and the helpers it sent), what it said or asked,
+and when it wakes next. A conversation someone had with a Bot, on Discord, Telegram, Slack, WhatsApp,
+Signal, email or any other platform, in a terminal or in this app, is a chat: it stays in Chats and
+never shows here (§2). It is read-only and keeps nothing of its own
 (S35 decision 1): every row is built again from what the gateway already has and what the app
 already follows live. It follows Anthropic's "Building always-on agents" (event inbox, timers,
 memory, permissions, outbox) and LangChain's "Building persistent agents".
@@ -35,8 +38,11 @@ Needs You. A tap anywhere else opens the run's detail (§4).
 | Routine run | Bot · Routine (or One-time routine, or Follow-up it set itself) | Routine title | Running (shimmer), the error, Sent you: the reply's first line, Couldn't send, Stayed quiet, or the reply's first line (§3) |
 | Removed routine's run | Bot · Routine | Its session's title, else "A removed routine" | As a routine run |
 | Board card (running, started or done since yesterday, or waiting for your answer) | Bot · Board card | Card title | Working (shimmer) with "2 of 5 cards" when split, Card done · summary, In review, Blocked |
-| Other session | Bot · Telegram (Webhook, Discord, Terminal…) | Session title | Working (shimmer) while live, else none |
-| Live chat turn | Bot · Chat | Bot Chat | Its activity line, with "1 of 3 to-dos done · 2 helpers" when the chat is loaded |
+| Helper whose run has no row (one a chat started) | Bot · Helper | Its title, else "Helper" | Working (shimmer) while live, else none |
+
+A row whose session the app follows live takes that session's activity line, with "1 of 3 to-dos
+done · 2 helpers" when it is loaded. A live line never makes a row: a Bot Chat or a Discord channel at
+work is a chat turn, and the nav's Tasks dot is the only sign of it here.
 
 ## 2. Sources and calls
 
@@ -49,27 +55,39 @@ store (`TaskFeedModel` reads, `TaskFeedBuilder` decides).
 | Routine runs | `GET /api/cron/jobs/{id}/runs?profile=<bot>&limit=5` for routines that ran since yesterday or are due | Routine runs; empty runs stay out (`ScheduledRuns.shown`'s rule) |
 | Replies | `GET /api/sessions/{id}/messages?profile=<bot>&limit=20`, then `ScheduledRuns.reply(in:)` | A finished run's outcome; cached by session id |
 | Delivery (v2) | `GET /api/plugins/hermes-bot-harness/runs?bot=<bot>&since=<yesterday 00:00>&limit=100` (`BackendClient.cronDeliveries`, `CronDeliveries`) | Each run's delivery outcome; who set each routine (§3) |
-| Sessions | `GET /api/sessions?order=recent&limit=30&profile=<bot>` | Other sessions, removed routines' runs, helpers |
+| Sessions | `GET /api/sessions?order=recent&limit=30&profile=<bot>` | Removed routines' runs, helpers; never chats |
 | Board | `GET /api/plugins/kanban/boards`, then `board?board=<slug>` for each | Cards whose `assignee` is a shown Bot |
 | Needs You | `app.needsYou.snapshot.open` by session id; `app.needsYouBoard.requests` for this gateway by card id | The asked line |
-| Live | `workspace.activity.lines`, the loaded chats' `livePlan` and `HelperStore.tracker` | Live chat turns; a session row's live line |
+| Live | `workspace.activity.lines`, the loaded sessions' `livePlan` and `HelperStore.tracker` | A run's or helper's live line |
+| Output docs | `GET /api/cron/jobs/{id}?profile=<bot>` (`hermes_home`), then `GET /api/fs/read-text?path=<home>/cron/output/<job>/<stem>.md&profile=<bot>` | A script-only run's whole output, in its detail (§4a) |
 
 Rules (`TaskFeedBuilder`, tested in `TaskFeedTests.swift`):
 
+- **Only a Bot's own work has a row** (`TaskFeedSource`). A session's `source` is the surface Hermes
+  made it on (the list's `source`, else its `created_source`, `HermesSession.creatingSource`), and at
+  the pinned `eb729a56` only Hermes's own runners write three of them: `cron` (a routine's run, a
+  follow-up included: `gateway/session_cron.py`), `kanban` (a card's worker: `gateway/session_kanban.py`)
+  and `subagent` (a helper: `agent/subagents/child_run.py`). Every other source is a chat and stays
+  out: `discord`, `telegram`, `slack`, `whatsapp`, `signal`, `email`, `sms`, `matrix` and the rest of
+  `gateway/config.py`'s `Platform`, this app and Hermes Desktop (`api_server`, `desktop`), a terminal
+  (`cli`, `tui`, `local`), a group chat (`bot_room`), a `webhook`, and any source this build doesn't
+  know, since plugins add platforms (`Platform._missing_`). The rule is an allowlist for that reason.
+  What a chat asked still waits in Needs You.
 - A run and its session are one row: any session a listed routine's run names is that run's.
 - A `cron` session no listed run claims, and not named after a listed routine (Hermes names a run's
   session `cron_<job id>_<time>`, `cron/scheduler.py`), is the run of a routine Hermes no longer
   lists. A one-time routine is removed after its run (`repeat: "once"`, `cron/job_args.py`
   `_repeat_display`), so this is how its run stays visible. Empty ones stay out. Its title is its
   session's own, never the list preview, which is the run's last message.
-- Other sessions show once per compression lineage, at its first part's start, opening its newest
-  part. Sessions this app started (`SessionOrigin.thisApp`) don't: their live line is a live chat
-  turn. Neither do the Board's workers (`source == "kanban"`): the card stands for them.
-- A card's `session_id` is the chat that created it (`hermes_cli/kanban_db.py`), not its worker, so
-  that chat keeps its own row.
+- A removed routine's run shows once per compression lineage, at its first part's start, opening its
+  newest part. The Board's workers (`source == "kanban"`) have no row: the card stands for them.
+- A card's `session_id` is the chat that created it (`hermes_cli/kanban_db.py`), not its worker; that
+  chat is a chat and has no row.
 - Helper runs (`source == "subagent"`, listed only with `sessions.show_subagents` on) fold under
-  the row whose session is their `parent_session_id`, never as rows. A compression child keeps its
-  parent's source and continues the chat instead.
+  the row whose session is their `parent_session_id`. A helper whose parent has no row (a chat's, or
+  one older than the window) is a row of its own, "Helper", since handing work out is the Bot's own;
+  its own helpers fold under it. A compression child keeps its parent's source and continues the run
+  instead.
 - A session or routine run counts as live while it hasn't ended and moved in the last 5 minutes,
   Hermes's own `is_active` rule. A run with no end alone isn't proof (`CronRun.withLiveRun`).
 
@@ -116,16 +134,16 @@ Deviations from the design canvas (drawn → v1 → what unlocks it):
 | "Sent you a summary / the result" | v2: "Sent you: <the reply's first line>", from the box's harness route; without it, the reply's first line | Done (box plugin, not a fork) |
 | "Follow-up it set for itself" | v2: "Follow-up it set itself" for a one-time routine with an `origin` (a repeating one with an `origin` reads as a routine). A follow-up a Bot sets from the app's own chats has none (`_origin_from_env` stamps none for the API server) and reads "One-time routine" | Hermes recording who created a job |
 | "Decided: …" | Dropped | No source |
-| "Stayed quiet" everywhere | Routine runs only (from the ledger, else `CronSilence`); chats and cards have no delivery record | v3 |
-| Every wake in a reused chat | A session row proves only its first wake; later wakes in the same Telegram chat or Bot Chat aren't shown unless live | v3 |
+| "Stayed quiet" everywhere | Routine runs only (from the ledger, else `CronSilence`); cards have no delivery record | v3 |
+| Wakes by a message (Telegram, Bot Chat), a webhook | Left out: a conversation is a chat, not a task, and a webhook isn't one of Hermes's own runners (§2) | Goku's call on webhooks |
 
 ## 4. Run detail
 
 Pushed inside Tasks (`navigationDestination(item:)`). The header repeats the row (header, title,
 outcome, asked line), then cards, each hidden when it has no source:
 
-- **Woke for:** always. "The routine Daily digest · 08:00", "A message on Telegram · …", "The card
-  …". Open the card (`workspace.openCard`) or Open routine (`roster.routinesBot`, `routinesFocus`).
+- **Woke for:** always. "The routine Daily digest · 08:00", "The card …", "Work it handed to a
+  helper: …". Open the card (`workspace.openCard`) or Open routine (`roster.routinesBot`, `routinesFocus`).
 - **To-dos:** the loaded chat's live plan, else the `todo_list` fold of the stored chat
   (`TaskFeedDetail`, `TranscriptBuilder`).
 - **Helpers:** the loaded chat's `HelperStore.tracker` teams (live ones shimmer), and the folded
@@ -156,12 +174,34 @@ its `# Cron Job: … **Mode:** no_agent (script)` header first. Opening that id 
 "Session not found".
 
 The app decides per run, never per routine (`ScriptRunOutput`, `CronRun.isScriptOnly`): such a run
-has no chat, so it has no Open the run's chat, and its detail shows an **Output** card: the preview
-without its header, as Markdown, in a box of at most 240 pt that scrolls. Its row's line is that
-output's first line; `FAILED · …` reads as the error. Silent fires ("silent (empty output)",
-"wakeAgent=false") are empty runs and aren't shown. Routines' run lists open such a run in place
-(`TaskRunsSection`, `RoutineRunsView`). No route at the pinned Hermes returns a doc's full text,
-so the card says Hermes lists the start of it.
+has no chat, so it has no Open the run's chat, and its detail shows an **Output** card. Its row's
+line is the preview's first line; `FAILED · …` reads as the error. Silent fires ("silent (empty
+output)", "wakeAgent=false") are empty runs and aren't shown. Routines' run lists open such a run in
+place (`TaskRunsSection`, `RoutineRunsView`) with the preview.
+
+**The whole output** (`ScriptRunDoc`, `TaskFeedModel.loadOutput`). No cron route at the pinned Hermes
+serves a doc by id; the dashboard's own file preview does, and it is a sanctioned read for this path:
+
+- The doc is `<profile home>/cron/output/<job>/<%Y-%m-%d_%H-%M-%S>.md` (`cron/jobs.py`
+  `save_job_output`, `_job_output_dir`; the runs route reads the same folder, `_cron_output_runs_dir`).
+  The home is the routine's own `hermes_home` (`GET /api/cron/jobs/{id}?profile=<bot>`,
+  `_annotate_cron_job`), never guessed. The path is built only from a run id that parses strictly
+  (`cron_output:<job>:<stem>`, the stem a timestamp, the job one path component with no dots first,
+  the job the routine's): `:latest` and `:exec:<n>` rows name no doc and keep the preview.
+- `GET /api/fs/read-text?path=&profile=<bot>` (`hermes_cli/web_routers/files.py` `fs_read_text`) is the
+  route the Inspector already reads gateway files with. Nothing is widened: on an unlocked deployment
+  it reads any regular host file but sensitive names and credential folders (`_is_sensitive_path`,
+  `CREDENTIAL_STORE_DIRS`), and `cron/output` is neither; a locked one (`HERMES_DASHBOARD_FILES_ROOT`,
+  or a Hermes root at `/opt/data`) reads only under its root (403 "Path is outside the managed read
+  boundary"); an SSH profile reads its own machine, where the doc isn't (404). 64 MB at most, the first
+  512 KB returned (`truncated`), binary flagged.
+- Any refusal, a missing doc, a binary file or a doc with nothing to show leaves the card on the
+  preview with its note, "Hermes lists the start of what it printed"; a run is asked once while the
+  app runs. The domain and code are logged, never the path or the text.
+- The card shows the output without the doc's header and `---`, line for line in a monospaced font
+  (Markdown would join a script's lines), selectable, in the same box of at most 240 pt that scrolls.
+  At most 20,000 characters, cut at a line; when Hermes or the card cut it, a line says so. The row
+  keeps the preview's first line.
 
 ## 5. Refresh and bounds
 
@@ -214,8 +254,10 @@ Routines one row in; iPad and Mac show it in the detail column. A row pushes its
 - `-HERMES_OPEN feed` against the mock: Research Buddy's latest digest says "Sent you: Three new
   papers…" and yesterday's "Couldn't send" in red (that one pairs by time), its quiet digest run
   says "Stayed quiet", Ops's failed disk report shows its error in red, the removed routine's run
-  ("Check the flight to Porto") says "Sent you: TP1950 left on time…", the webhook row has one
-  helper in its detail, Ops's running card shimmers "Working", Research Buddy's finished card says
+  ("Check the flight to Porto") says "Sent you: TP1950 left on time…", no chat is listed (Research
+  Buddy's Discord "#papers · weekend reading", its webhook, the Telegram chat that made Ops's card,
+  the default profile's terminal chat), the webhook's helper "Compare the benchmarks" is a Helper
+  row, Ops's running card shimmers "Working", Research Buddy's finished card says
   "Card done", and Wakes next says "Follow-up it set itself: …" for the Lisbon check on its second
   line.
 - The mock's harness route (`Tools/mock-hermes/harness_runs.py`) seeds every outcome; `POST
@@ -224,9 +266,12 @@ Routines one row in; iPad and Mac show it in the detail column. A row pushes its
   one per Bot per refresh.
 - The Board card that needs Ada's answer shows "Asked you: … · Needs You", which opens Needs You.
 - A row opens its detail; Open the run's chat opens the run; Back returns to Tasks.
-- Ops's "NAS heartbeat" (a script-only routine in the mock) shows its output in its row and in an
-  Output card, with no Open the run's chat; its failed fire says the ssh error in red, its silent
-  one isn't listed. The gateway's "Disk watchdog" opens its runs in place under Routines.
+- Ops's "NAS heartbeat" (a script-only routine in the mock) shows its output's first line in its row
+  and its whole output in an Output card (the disk table and "next scrub: Sunday 03:00", line for
+  line), with no Open the run's chat; its failed fire says the ssh error in red, its silent one isn't
+  listed. `POST /api/mock/cron-output-docs {"locked": true}` (403, as a locked deployment) and a run
+  not opened yet: the card keeps the preview and says Hermes lists the start of it. The gateway's
+  "Disk watchdog" opens its runs in place under Routines, with the preview.
 - On iPhone, Open the run's chat from a run's detail, from Routines over Tasks, from Past runs or
   from the Routines sheet: the pages and the sheet go, and the chat is on top.
 - Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each

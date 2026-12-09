@@ -112,29 +112,73 @@ private func build(
         #expect(orphan.outcome == .replied("Your flight is on time."))
     }
 
-    @Test func helpersFoldUnderTheirRunButCompressionContinuesTheChat() {
+    @Test func helpersFoldUnderTheirRunButCompressionContinuesTheRun() {
         let entries = build(sessions: ["researcher": [
-            session("tg_1", source: "telegram", title: "Flights", startedMinutesAgo: 120),
-            session("tg_2", source: "telegram", title: "Flights", startedMinutesAgo: 60, parent: "tg_1"),
-            session("sub_1", source: "subagent", title: "Compare fares", startedMinutesAgo: 59, parent: "tg_2"),
-        ]])
+            session("cron_1", source: "cron", title: "Fares", startedMinutesAgo: 120),
+            session("cron_2", source: "cron", title: "Fares", startedMinutesAgo: 60, parent: "cron_1"),
+            session("sub_1", source: "subagent", title: "Compare fares", startedMinutesAgo: 59, parent: "cron_2"),
+        ]], replies: ["cron_2": "Cheapest on Friday."])
         #expect(entries.count == 1)
         let row = entries[0]
-        #expect(row.wake == .platform("telegram"))
+        #expect(row.wake == .routine(oneTime: false))
         #expect(row.startedAt == now.addingTimeInterval(-120 * 60), "a row proves the lineage's first wake")
-        #expect(row.sessionID == "tg_2", "the chat opens at its newest part")
+        #expect(row.sessionID == "cron_2", "the run opens at its newest part")
         #expect(row.helpers.map(\.sessionID) == ["sub_1"])
     }
 
-    @Test func otherSessionsShowByWhereTheyStartedAndSkipCoveredSources() {
+    /// Tasks is a Bot's own work: a conversation on any platform, in a terminal or in this app is a
+    /// chat, and a source this build doesn't know isn't trusted to be anything else.
+    @Test func chatsFromEveryPlatformAndThisAppStayOut() {
+        let chats = ["discord", "telegram", "slack", "whatsapp", "signal", "email", "sms", "matrix", "webhook",
+                     "api_server", "desktop", "cli", "tui", "local", "acp", "bot_room", "irc", ""]
+        var sessions = chats.enumerated().map { index, source in
+            session("chat_\(index)", source: source, title: "Chat on \(source)", startedMinutesAgo: Double(10 + index))
+        }
+        sessions.append(session("kb_1", source: "kanban", title: "Worker", startedMinutesAgo: 10))
+        var untagged = session("none", source: "x", title: "No source", startedMinutesAgo: 5)
+        untagged.source = nil
+        sessions.append(untagged)
+        let entries = build(sessions: ["researcher": sessions])
+        #expect(entries.isEmpty)
+        #expect(chats.allSatisfy { TaskFeedSource(source: $0) == nil })
+        #expect(TaskFeedSource(source: " Cron ") == .routine)
+        #expect(TaskFeedSource(source: "kanban") == .card)
+        #expect(TaskFeedSource(source: "subagent") == .helper)
+    }
+
+    /// The default profile's Discord conversation that showed in Tasks on a phone: listed today, live,
+    /// asked something, with a live line. None of it makes a row; the routine run beside it stays.
+    @Test func aLiveDiscordChatWithAQuestionMakesNoRow() throws {
+        let brief = try routine("job_brief", title: "Morning brief")
+        let entries = build(bots: ["default"], routines: ["default": [brief]],
+                            runs: ["job_brief": [run("cron_brief", minutesAgo: 30)]],
+                            sessions: ["default": [
+                                session("cron_brief", source: "cron", title: "Morning brief", startedMinutesAgo: 30),
+                                session("dc_1", source: "discord", title: "#general", startedMinutesAgo: 4, ended: false),
+                            ]],
+                            ledger: [try ledgerRow(session: "dc_1", profile: "default", prompt: "Which channel?")],
+                            live: [.init(bot: "default", key: "dc_1", sessionID: "dc_1", line: .writing("Typing")),
+                                   .init(bot: "default", key: "bot:default", sessionID: "bc", line: .thinking)],
+                            replies: ["cron_brief": "Two meetings today."])
+        #expect(entries.map(\.sessionID) == ["cron_brief"])
+        #expect(entries[0].asked == nil)
+    }
+
+    @Test func aHelperWhoseParentHasNoRowIsARowOfItsOwn() {
         let entries = build(sessions: ["researcher": [
-            session("wh_1", source: "webhook", title: "Deploy finished", startedMinutesAgo: 30),
-            session("app_1", source: "api_server", title: "From this app", startedMinutesAgo: 20),
-            session("kb_1", source: "kanban", title: "Worker", startedMinutesAgo: 10),
-            session("tg_old", source: "telegram", title: "Last week", startedMinutesAgo: 6 * 24 * 60),
+            session("tg_1", source: "telegram", title: "Flights", startedMinutesAgo: 120),
+            session("sub_1", source: "subagent", title: "Compare fares", startedMinutesAgo: 119, parent: "tg_1"),
+            session("sub_2", source: "subagent", title: "Read the fare rules", startedMinutesAgo: 118, parent: "sub_1"),
+            session("sub_live", source: "subagent", startedMinutesAgo: 2, ended: false, parent: "gone"),
+            session("sub_old", source: "subagent", title: "Last week", startedMinutesAgo: 6 * 24 * 60, parent: "tg_1"),
         ]])
-        #expect(entries.map(\.sessionID) == ["wh_1"])
-        #expect(entries[0].outcome == .none)
+        #expect(entries.map(\.id) == ["helper:sub_live", "helper:sub_1"])
+        let fares = entries[1]
+        #expect(fares.wake == .helper)
+        #expect(fares.sessionID == "sub_1")
+        #expect(fares.helpers.map(\.sessionID) == ["sub_2"], "a helper's own helper folds under it")
+        #expect(entries[0].title == "Helper")
+        #expect(entries[0].outcome == .working("Working", detail: nil))
     }
 
     @Test func aCardStandsForItsWorkerSessionButNotForTheChatThatMadeIt() {
@@ -144,7 +188,7 @@ private func build(
             session("tg_1", source: "telegram", title: "Please bump it", startedMinutesAgo: 30),
             session("kb_1", source: "kanban", title: "Bump swift-collections", startedMinutesAgo: 10, ended: false),
         ]], cards: [.init(board: "app", projectID: "p1", card: card)])
-        #expect(Set(entries.map(\.id)) == ["card:app:t_1", "session:tg_1"])
+        #expect(entries.map(\.id) == ["card:app:t_1"], "the chat that made the card is a chat")
         let row = entries.first { $0.card != nil }
         #expect(row?.outcome == .working("Working", detail: "2 of 5 cards"))
         #expect(row?.wake == .card)
@@ -167,12 +211,12 @@ private func build(
                              startedAt: now.addingTimeInterval(-1800))
         let request = BoardRequest(id: .init(gateway: gateway, board: "app", card: "t_ask"), boardName: nil, card: card,
                                    question: "Which category?", blockEventID: 1, askedAt: now)
-        let entries = build(sessions: ["researcher": [session("tg_1", source: "telegram", title: "Trip", startedMinutesAgo: 30)]],
+        let entries = build(sessions: ["researcher": [session("cron_1", source: "cron", title: "Trip", startedMinutesAgo: 30)]],
                             cards: [.init(board: "app", projectID: nil, card: card)],
-                            ledger: [try ledgerRow(session: "tg_1", profile: "researcher", prompt: "Window or aisle?"),
+                            ledger: [try ledgerRow(session: "cron_1", profile: "researcher", prompt: "Window or aisle?"),
                                      try ledgerRow(session: "tg_9", profile: "researcher", prompt: "Elsewhere")],
-                            boardRequests: [request])
-        #expect(entries.first { $0.sessionID == "tg_1" }?.asked == "Window or aisle?")
+                            boardRequests: [request], replies: ["cron_1": "Booked."])
+        #expect(entries.first { $0.sessionID == "cron_1" }?.asked == "Window or aisle?")
         #expect(entries.first { $0.card?.id == "t_ask" }?.asked == "Which category?")
 
         // A card started days ago still shows while it waits, at the time it asked.
@@ -189,29 +233,30 @@ private func build(
     @Test func onlyTheChosenBotsShow() throws {
         let card = BoardCard(id: "t_ops", title: "Rotate keys", column: "running", assignee: "ops")
         let entries = build(bots: ["researcher"],
-                            sessions: ["ops": [session("tg_ops", source: "telegram", startedMinutesAgo: 5)]],
+                            sessions: ["ops": [session("cron_ops", source: "cron", title: "Disks", startedMinutesAgo: 5)]],
                             cards: [.init(board: "app", projectID: nil, card: card)],
-                            live: [.init(bot: "ops", key: "bot:ops", title: "Bot Chat", sessionID: nil, line: .thinking)])
+                            live: [.init(bot: "ops", key: "cron_ops", sessionID: "cron_ops", line: .thinking)],
+                            replies: ["cron_ops": "All fine."])
         #expect(entries.isEmpty)
     }
 
-    @Test func aLiveChatTakesItsSessionsRowOrStandsAlone() {
-        let entries = build(sessions: ["researcher": [session("tg_1", source: "telegram", title: "Trip", startedMinutesAgo: 3, ended: false)]],
+    @Test func aLiveLineMovesItsRunsRowAndMakesNoneOfItsOwn() {
+        let entries = build(sessions: ["researcher": [session("cron_1", source: "cron", title: "Trip", startedMinutesAgo: 3, ended: false)]],
                             live: [
-                                .init(bot: "researcher", key: "tg_1", title: "Trip", sessionID: "tg_1", line: .writing("Looking"),
+                                .init(bot: "researcher", key: "cron_1", sessionID: "cron_1", line: .writing("Looking"),
                                       todos: .init(done: 1, total: 3), helpers: 2),
-                                .init(bot: "researcher", key: "bot:researcher", title: "Bot Chat", sessionID: "bc", line: .thinking),
-                                .init(bot: "researcher", key: "x", title: "Stopped", sessionID: nil, line: .failed("boom")),
+                                .init(bot: "researcher", key: "bot:researcher", sessionID: "bc", line: .thinking),
+                                .init(bot: "researcher", key: "x", sessionID: nil, line: .failed("boom")),
                             ])
-        #expect(entries.count == 2)
-        #expect(entries.first { $0.sessionID == "tg_1" }?.outcome == .activity(.writing("Looking"), detail: "1 of 3 to-dos done · 2 helpers"))
-        #expect(entries.first { $0.id == "chat:bot:researcher" }?.isLive == true)
+        #expect(entries.count == 1)
+        #expect(entries[0].outcome == .activity(.writing("Looking"), detail: "1 of 3 to-dos done · 2 helpers"))
+        #expect(entries[0].liveKey == "cron_1")
     }
 }
 
 @Suite struct TaskFeedSectionsTests {
     private func entry(_ id: String, startedAt: Date?, live: Bool = false) -> TaskFeedEntry {
-        TaskFeedEntry(id: id, bot: "b", wake: .chat, title: id, startedAt: startedAt,
+        TaskFeedEntry(id: id, bot: "b", wake: .card, title: id, startedAt: startedAt,
                       outcome: live ? .working("Running", detail: nil) : .none)
     }
 

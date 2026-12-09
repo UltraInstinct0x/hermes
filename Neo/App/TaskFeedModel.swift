@@ -30,6 +30,10 @@ final class TaskFeedModel {
     /// Run details read so far, by session id, and the ones that couldn't be read.
     private(set) var details: [String: TaskFeedDetail] = [:]
     private(set) var unreadableDetails: Set<String> = []
+    /// Script-only runs' whole output read so far, by run id (§4a); a run whose doc couldn't be read
+    /// (refused, gone, nothing to show) keeps its preview and isn't asked again while the app runs.
+    private(set) var outputs: [String: ScriptRunDoc.Shown] = [:]
+    private(set) var previewOnlyOutputs: Set<String> = []
 
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -142,24 +146,19 @@ final class TaskFeedModel {
                              setByBot: selfSet, now: .now)
     }
 
-    /// Each shown Bot's chats with something going on now: its Bot Chat, and any session of its own
-    /// the activity lines follow. To-dos and helpers come only from a chat that is loaded.
+    /// Each shown Bot's own work with something going on now, as the activity lines follow it: a run
+    /// or a helper, never a chat (`TaskFeedSource`), so a Bot Chat or a Discord channel at work adds
+    /// no row. To-dos and helpers come only from a session that is loaded (`loadedConversation`'s key).
     private func liveChats(for bots: [String], in workspace: BotWorkspace) -> [TaskFeedBuilder.LiveChat] {
         let lines = workspace.activity.lines
         let attached = Dictionary(workspace.attachedConversations, uniquingKeysWith: { first, _ in first })
         var chats: [TaskFeedBuilder.LiveChat] = []
         for bot in bots {
-            let key = UnreadStore.botKey(bot)
-            if let line = lines[key], line.isLive {
-                let conversation = attached[key]
-                let canonical = workspace.roster?.bot(named: bot)?.canonicalSession
-                chats.append(.init(bot: bot, key: key, title: String(localized: "Bot Chat"),
-                                   sessionID: canonical?.resolvedID ?? canonical?.id, line: line,
-                                   todos: conversation.flatMap(Self.todos), helpers: conversation.map(Self.helperCount)))
-            }
-            for session in sessions[bot] ?? [] {
+            for session in sessions[bot] ?? [] where TaskFeedSource.isBotWork(session) {
                 guard let line = lines[session.id], line.isLive else { continue }
-                chats.append(.init(bot: bot, key: session.id, title: session.displayTitle, sessionID: session.id, line: line))
+                let conversation = attached[session.id]
+                chats.append(.init(bot: bot, key: session.id, sessionID: session.id, line: line,
+                                   todos: conversation.flatMap(Self.todos), helpers: conversation.map(Self.helperCount)))
             }
         }
         return chats
@@ -333,6 +332,25 @@ final class TaskFeedModel {
             unreadableDetails.remove(id)
         } catch {
             unreadableDetails.insert(id)
+        }
+    }
+
+    /// Reads a script-only run's whole output doc through Hermes's file preview (`ScriptRunDoc`, §4a).
+    /// Any refusal leaves the run on the runs list's preview; only the domain and code are logged.
+    func loadOutput(_ entry: TaskFeedEntry) async {
+        guard entry.isScriptOnly, let id = entry.outputID, let job = entry.routineID,
+              outputs[id] == nil, !previewOnlyOutputs.contains(id), let roster = workspace?.roster else { return }
+        do {
+            if let shown = try await roster.backendClient.scriptRunDoc(outputID: id, jobID: job, profile: entry.profile ?? entry.bot) {
+                outputs[id] = shown
+            } else {
+                previewOnlyOutputs.insert(id)
+            }
+        } catch {
+            // Left before the read finished: the next visit asks again.
+            if Task.isCancelled || error is CancellationError { return }
+            Self.log.notice("output doc: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
+            previewOnlyOutputs.insert(id)
         }
     }
 

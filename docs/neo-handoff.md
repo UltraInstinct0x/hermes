@@ -45,20 +45,20 @@ Last updated 2026-12-09.
 
 **Shipped since (2026-12-09)**
 
-- `hermes` into `neo`: [#39](https://github.com/UltraInstinct0x/hermes/pull/39) phone for your Bots (sealed phone-change pushes, "Phone change alerts" setting), [#45](https://github.com/UltraInstinct0x/hermes/pull/45) queue docs, [#46](https://github.com/UltraInstinct0x/hermes/pull/46) Tasks feed v1, [#47](https://github.com/UltraInstinct0x/hermes/pull/47) Tasks v2 ("Sent you", "Couldn't send", "Follow-up it set itself"), [#48](https://github.com/UltraInstinct0x/hermes/pull/48) honest coverage lines and Routines for every Bot, [#49](https://github.com/UltraInstinct0x/hermes/pull/49) bottom nav with pinned slots, [#50](https://github.com/UltraInstinct0x/hermes/pull/50) script-run output inline, run chats on top, one title and scroll memory per place.
+- `hermes` into `neo`: [#39](https://github.com/UltraInstinct0x/hermes/pull/39) phone for your Bots (sealed phone-change pushes, "Phone change alerts" setting), [#45](https://github.com/UltraInstinct0x/hermes/pull/45) queue docs, [#46](https://github.com/UltraInstinct0x/hermes/pull/46) Tasks feed v1, [#47](https://github.com/UltraInstinct0x/hermes/pull/47) Tasks v2 ("Sent you", "Couldn't send", "Follow-up it set itself"), [#48](https://github.com/UltraInstinct0x/hermes/pull/48) honest coverage lines and Routines for every Bot, [#49](https://github.com/UltraInstinct0x/hermes/pull/49) bottom nav with pinned slots, [#50](https://github.com/UltraInstinct0x/hermes/pull/50) script-run output inline, run chats on top, one title and scroll memory per place, [#53](https://github.com/UltraInstinct0x/hermes/pull/53) nav cleanup (filter pills, one stack per slot, "Search or ask Hermes").
 - `hermes-bot-app` (deployed 2026-12-09): [#184](https://github.com/UltraInstinct0x/hermes-bot-app/pull/184) phone plugin and BFF sealing, [#186](https://github.com/UltraInstinct0x/hermes-bot-app/pull/186) harness runs route (`delivery_outcome`, no fork PR needed).
 
 **In flight**
 
-1. **Nav cleanup** (`neo-nav-cleanup`): old rows and the Chats | Bots switch leave the list, filter pills on top, one navigation stack per slot (an edge swipe never changes place), the list composer becomes "Search or ask Hermes".
+1. **Tasks fixes** (`neo-tasks-chats-output`): chats from Discord, Telegram and the app leave Tasks (only `cron`, `kanban` and `subagent` sessions count, [Neo tasks](neo-tasks.md) §2); #53's two stale UI tests use the pills and slot 1's pin.
+   - **Full script output: done, without box code.** No cron route serves an output doc, but the dashboard's own file preview (`GET /api/fs/read-text`, which the Inspector already uses) reads it at `<hermes_home>/cron/output/<job>/<stem>.md`, the home from `GET /api/cron/jobs/{id}`; refusals keep the preview ([Neo tasks](neo-tasks.md) §4a). No `hermes-bot-harness` route is needed.
 
 **Next, in order**
 
-1. **Full script output:** a `hermes-bot-harness` route that returns a cron output doc's text, so a script-only run shows its whole output (the runs API keeps a 180-character preview, about 50 characters of output).
-2. **Library** (slot 3 default): the search-or-ask results move here and a tapped result switches the nav to Library; media, artifacts and files indexed on the device.
-3. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
-4. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
-5. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
+1. **Library** (slot 3 default): the search-or-ask results move here and a tapped result switches the nav to Library; media, artifacts and files indexed on the device.
+2. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
+3. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
+4. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
 
 **Waiting on Goku**
 

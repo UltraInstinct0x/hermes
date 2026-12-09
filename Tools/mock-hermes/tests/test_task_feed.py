@@ -6,6 +6,7 @@ routine's run and the Board's cards for Bots.
 """
 
 import time
+import urllib.parse
 import unittest
 
 from test_sending import MockCase
@@ -25,6 +26,15 @@ class TaskFeedSources(MockCase):
         self.assertIsNone(hook["parent_session_id"])
         self.assertEqual(hook["created_source"], "webhook")
         self.assertFalse(any(row["title"] == "Bot Chat" for row in rows.values()), "the Bot Chat is hidden")
+
+    def test_a_bots_discord_chat_is_listed_with_its_platform_source(self):
+        # Tasks leaves it out by its source (`TaskFeedSource`); the list itself names it as Hermes does.
+        rows = self.sessions("researcher")
+        chat = next(row for row in rows.values() if row["source"] == "discord")
+        self.assertEqual((chat["created_source"], chat["title"]), ("discord", "#papers · weekend reading"))
+        self.assertIsNone(chat["parent_session_id"])
+        self.assertLess(time.time() - chat["started_at"], 2 * 3600)
+        self.assertGreater(chat["message_count"], 0)
 
     def test_helpers_stay_out_where_the_profile_doesnt_show_them(self):
         self.assertFalse(any(row["source"] == "subagent" for row in self.sessions("ops").values()))
@@ -71,6 +81,72 @@ class TaskFeedSources(MockCase):
         _, body = self.call("GET", "/api/cron/jobs/job_heartbeat/runs?profile=ops&limit=20")
         fire = next(run for run in body["runs"] if run["id"].startswith("cron_output:job_heartbeat:exec:"))
         self.assertEqual((fire["title"], fire["preview"]), ("FAILED · Script timed out after 120s", "Script timed out after 120s"))
+
+    def doc_path(self, job, profile):
+        status, run_rows = self.call("GET", f"/api/cron/jobs/{job}/runs?limit=20" + (f"&profile={profile}" if profile else ""))
+        self.assertEqual(status, 200)
+        ok = next(run for run in run_rows["runs"] if run["id"].count(":") == 2 and "FAILED" not in run["title"]
+                  and "silent" not in run["preview"])
+        status, job_row = self.call("GET", f"/api/cron/jobs/{job}" + (f"?profile={profile}" if profile else ""))
+        self.assertEqual(status, 200)
+        stem = ok["id"].split(":")[2]
+        return f"{job_row['hermes_home']}/cron/output/{job}/{stem}.md", ok
+
+    def test_a_routine_names_its_profile_home_like_hermes(self):
+        # `_annotate_cron_job`: the routine's home is where its output docs are kept.
+        status, job = self.call("GET", "/api/cron/jobs/job_heartbeat?profile=ops")
+        self.assertEqual(status, 200)
+        self.assertEqual((job["job_id"], job["profile"], job["profile_name"], job["is_default_profile"]),
+                         ("job_heartbeat", "ops", "ops", False))
+        self.assertEqual(job["hermes_home"], "/Users/demo/.hermes/profiles/ops")
+        # A wrong profile hint still finds the job (`_job_owner_profile`).
+        status, job = self.call("GET", "/api/cron/jobs/job_heartbeat?profile=researcher")
+        self.assertEqual((status, job["profile"]), (200, "ops"))
+        status, gateway_job = self.call("GET", "/api/cron/jobs/job_watchdog")
+        self.assertEqual((status, gateway_job["hermes_home"]), (200, "/Users/demo/.hermes"))
+        self.assertEqual(self.call("GET", "/api/cron/jobs/job_nope?profile=ops"), (404, {"detail": "Job not found"}))
+        self.assertEqual(self.call("GET", "/api/cron/jobs/job_heartbeat?profile=nobody"),
+                         (404, {"detail": "Profile 'nobody' does not exist."}))
+        status, _ = self.call("GET", "/api/cron/jobs/job_heartbeat?profile=Bad%20Name")
+        self.assertEqual(status, 400)
+
+    def test_a_script_runs_whole_doc_reads_through_the_file_preview(self):
+        for job, profile in (("job_heartbeat", "ops"), ("job_watchdog", None)):
+            path, run = self.doc_path(job, profile)
+            status, body = self.call("GET", "/api/fs/read-text?path=" + urllib.parse.quote(path)
+                                     + (f"&profile={profile}" if profile else ""))
+            self.assertEqual(status, 200, body)
+            self.assertEqual((body["path"], body["binary"], body["truncated"], body["language"]), (path, False, False, "markdown"))
+            self.assertTrue(body["text"].startswith("# Cron Job: "))
+            self.assertIn("**Mode:** no_agent (script)\n\n---\n\n", body["text"])
+            self.assertEqual(body["byteSize"], len(body["text"].encode()))
+            # The runs row is the same doc, collapsed and cut at 180 characters.
+            self.assertTrue(" ".join(body["text"].split()).startswith(run["preview"].rstrip("…")))
+        path, _ = self.doc_path("job_heartbeat", "ops")
+        status, body = self.call("GET", "/api/fs/read-text?path=" + urllib.parse.quote(path) + "&profile=ops")
+        self.assertGreater(len(" ".join(body["text"].split())), 180, "the heartbeat says more than its preview")
+        self.assertIn("next scrub: Sunday 03:00", body["text"])
+
+    def test_the_file_preview_keeps_its_refusals(self):
+        path, _ = self.doc_path("job_heartbeat", "ops")
+        folder = path.rsplit("/", 1)[0]
+        read = lambda p, extra="": self.call("GET", "/api/fs/read-text?path=" + urllib.parse.quote(p) + extra)
+        self.assertEqual(read(""), (400, {"detail": "Path is required"}))
+        self.assertEqual(read(path + "\0"), (400, {"detail": "Invalid path"}))
+        self.assertEqual(read(folder), (400, {"detail": "Path points to a directory"}))
+        self.assertEqual(read(folder + "/2001-01-01_00-00-00.md"), (404, {"detail": "File not found"}))
+        self.assertEqual(read(folder + "/../../../.env"), (403, {"detail": "Access to sensitive files is not allowed"}))
+        self.assertEqual(read(path, "&profile=nobody"), (404, {"detail": "Profile 'nobody' does not exist."}))
+        # `..` resolves before the lookup, as Path.resolve does.
+        status, body = read(folder + "/../job_heartbeat/" + path.rsplit("/", 1)[1])
+        self.assertEqual((status, body["path"]), (200, path))
+        try:
+            self.assertEqual(self.call("POST", "/api/mock/cron-output-docs", {"locked": True}), (200, {"locked": True}))
+            self.assertEqual(read(path, "&profile=ops"), (403, {"detail": "Path is outside the managed read boundary"}))
+        finally:
+            self.call("POST", "/api/mock/cron-output-docs", {"locked": False})
+        status, log = self.call("GET", "/api/mock/cron-output-docs")
+        self.assertIn(path, log["reads"])
 
     def test_todays_quiet_and_failed_runs_and_the_removed_routines_run(self):
         status, body = self.call("GET", "/api/cron/jobs/job_digest/runs?profile=researcher&limit=5")

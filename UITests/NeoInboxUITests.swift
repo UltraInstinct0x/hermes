@@ -48,55 +48,70 @@ final class NeoInboxUITests: XCTestCase {
         try await mock.reset()
     }
 
-    /// Bots use the same menu without Show, keep their own choice and mark only their own chats.
+    /// Bots have the Only pills without Show, keep their own choice and mark only their own chats. On
+    /// iPhone slot 1's pin is the list's side (docs/neo-interface.md, Bottom navigation).
     @MainActor
     func testBotsFiltersStayIndependentOfChats() async throws {
-        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_OPEN", "bots",
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let bots = app.buttons["Bots"].firstMatch
-        XCTAssertTrue(bots.waitForExistence(timeout: 30))
-        bots.tap()
+        XCTAssertTrue(pill("unread", in: app).waitForExistence(timeout: 30), "the list's pills did not show")
+        XCTAssertTrue(app.buttons["inbox.pills.show"].exists, "Chats lead with Show")
+        pin("bots", in: app)
         let researcher = row("Research Buddy", in: app)
         XCTAssertTrue(researcher.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["inbox.pills.show"].exists, "Bots must not inherit the Chats source filter")
 
-        let filter = app.buttons["inbox.filter"].firstMatch
-        filter.tap()
-        XCTAssertFalse(app.buttons["All Chats"].exists, "Bots must not inherit the Chats source filter")
-        app.buttons["Mark All as Read"].tap()
+        app.buttons["inbox.pills.markRead"].tap()
         try await eventually(timeout: 15) { !researcher.label.contains("unread") }
         researcher.swipeRight()
-        app.buttons["Unread"].tap()
+        // The row's swipe action, not the pill of the same name.
+        app.buttons.matching(NSPredicate(format: "label == 'Unread' AND identifier != 'inbox.pills.unread'")).firstMatch.tap()
         try await eventually(timeout: 15) { researcher.label.contains("marked unread") }
-        choose("Unread", in: app)
+        pill("unread", in: app).tap()
+        XCTAssertTrue(pill("unread", in: app).isSelected)
         XCTAssertTrue(researcher.waitForExistence(timeout: 10))
         XCTAssertFalse(row("Ada", in: app).exists)
         XCTAssertFalse(row("Scout", in: app).exists, "Hidden Bots stay out of filtered results")
-        XCTAssertTrue(app.buttons["inbox.filter.clear"].exists)
 
-        app.buttons["Chats"].firstMatch.tap()
-        XCTAssertFalse(app.buttons["inbox.filter.clear"].exists, "The Bots filter must not narrow Chats")
-        choose("Running", in: app)
-        XCTAssertTrue(app.staticTexts["Running"].firstMatch.waitForExistence(timeout: 5))
-        bots.tap()
-        XCTAssertTrue(app.staticTexts["Unread"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(researcher.exists)
-        app.buttons["inbox.filter.clear"].tap()
+        pin("chats", in: app)
+        XCTAssertTrue(app.buttons["inbox.pills.show"].waitForExistence(timeout: 10))
+        XCTAssertFalse(pill("unread", in: app).isSelected, "The Bots filter must not narrow Chats")
+        pill("running", in: app).tap()
+        XCTAssertTrue(pill("running", in: app).isSelected)
+        pin("bots", in: app)
+        XCTAssertTrue(researcher.waitForExistence(timeout: 10))
+        XCTAssertTrue(pill("unread", in: app).isSelected, "Bots kept their own choice")
+        XCTAssertFalse(pill("running", in: app).isSelected)
+        // A tap on the pill that's on shows everything again.
+        pill("unread", in: app).tap()
+        XCTAssertFalse(pill("unread", in: app).isSelected)
         XCTAssertTrue(row("Ada", in: app).waitForExistence(timeout: 10))
-        choose("Needs You", in: app)
-        XCTAssertTrue(app.staticTexts["Needs You"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["inbox.filter.clear"].tap()
-        choose("Running", in: app)
-        XCTAssertTrue(app.staticTexts["Running"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Chats"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Running"].firstMatch.waitForExistence(timeout: 5))
+        pill("needsYou", in: app).tap()
+        XCTAssertTrue(pill("needsYou", in: app).isSelected)
+        pill("running", in: app).tap()
+        XCTAssertTrue(pill("running", in: app).isSelected, "one pill at a time")
+        XCTAssertFalse(pill("needsYou", in: app).isSelected)
+        pin("chats", in: app)
+        XCTAssertTrue(pill("running", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(pill("running", in: app).isSelected, "Chats kept theirs")
     }
 
     @MainActor
-    private func choose(_ title: String, in app: XCUIApplication) {
-        app.buttons["inbox.filter"].firstMatch.tap()
-        let option = app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ",")).firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 5), "No \(title) filter")
+    private func pill(_ filter: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons["inbox.pills.\(filter)"].firstMatch
+    }
+
+    /// Pins a side to slot 1 from its long-press row, which also brings the list to that side.
+    @MainActor
+    private func pin(_ side: String, in app: XCUIApplication) {
+        let slot = app.buttons["neoNav.slot1"].firstMatch
+        XCTAssertTrue(slot.waitForExistence(timeout: 10))
+        slot.press(forDuration: 1.2)
+        let option = app.buttons["neoNav.option.\(side)"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
         option.tap()
+        XCTAssertTrue(app.buttons[side == "bots" ? "inbox.pills.markRead" : "inbox.pills.show"].waitForExistence(timeout: 15),
+                      "the list did not turn to \(side)")
     }
 
     @MainActor

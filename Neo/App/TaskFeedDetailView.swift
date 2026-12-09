@@ -110,8 +110,7 @@ struct TaskFeedDetailView: View {
         let what: String = switch entry.wake {
         case .routine: String(localized: "The routine \(VisibleText.of(entry.title))")
         case .card: String(localized: "The card \(VisibleText.of(entry.title))")
-        case .platform: String(localized: "A message on \(TaskFeedFormat.wake(entry.wake))")
-        case .chat: String(localized: "A message in \(VisibleText.of(entry.title))")
+        case .helper: String(localized: "Work it handed to a helper: \(VisibleText.of(entry.title))")
         }
         return when.map { "\(what) · \($0)" } ?? what
     }
@@ -159,30 +158,50 @@ struct TaskFeedDetailView: View {
         }
     }
 
-    /// A script-only run has no chat: what it printed shows here, as far as Hermes's runs list
-    /// gives it (§4a). Bounded, so a long one scrolls inside the card.
+    /// A script-only run has no chat: what it printed shows here (§4a), the whole output doc once it
+    /// is read, else the start the runs list gives. Bounded, so a long one scrolls inside the card.
     @ViewBuilder
     private func outputCard(_ entry: TaskFeedEntry) -> some View {
+        let full = entry.outputID.flatMap { model.outputs[$0] }
+        let reading = full == nil && entry.outputID.map { !model.previewOnlyOutputs.contains($0) } == true
         card(title: String(localized: "Output")) {
-            if let output = entry.output {
+            if let text = full?.text ?? entry.output {
                 ScrollView {
-                    MarkdownView(text: VisibleText.of(output))
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        if full != nil {
+                            // What a script printed, line for line: Markdown would join its lines.
+                            Text(VisibleText.of(text))
+                                .font(.system(.footnote, design: .monospaced))
+                                .textSelection(.enabled)
+                        } else {
+                            MarkdownView(text: VisibleText.of(text))
+                                .font(.subheadline)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 240)
                 .fixedSize(horizontal: false, vertical: true)
                 .scrollBounceBehavior(.basedOnSize)
                 .accessibilityIdentifier("tasks.output")
-                Text("A script ran with no chat. Hermes lists the start of what it printed.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondaryText)
+                if let full {
+                    if full.isCut {
+                        Text("A script ran with no chat. This is the start of what it printed; the rest is too long to show here.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                } else if !reading {
+                    Text("A script ran with no chat. Hermes lists the start of what it printed.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                }
             } else {
                 Text("A script ran with no chat, and Hermes lists nothing it printed.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
             }
         }
+        .task(id: entry.outputID) { await model.loadOutput(entry) }
     }
 
     private func learnedCard(_ skills: [String]) -> some View {
