@@ -43,6 +43,8 @@ final class LibraryModel {
     /// The profile Library files Hermes's own chats under: they are read through the gateway.
     static let hermesProfile = "default"
     static let refreshInterval: Duration = .seconds(60)
+    /// While chats are still waiting to be read (a first build), the next pass comes soon.
+    static let backlogInterval: Duration = .seconds(2)
 
     private(set) var index: LibraryIndex
     /// The index has something to show, or a read finished: the screen stops showing skeletons.
@@ -50,6 +52,8 @@ final class LibraryModel {
     private(set) var isRefreshing = false
     /// Chats that couldn't be read on the last refresh: their items may be missing.
     private(set) var unreadable = 0
+    /// Listed chats that changed and are still to be read after the last pass.
+    @ObservationIgnored private var backlog = 0
 
     /// Library's own search: what's typed in its field, or handed over from the chat list.
     var query = "" {
@@ -77,10 +81,15 @@ final class LibraryModel {
         search = ChatSearch(workspace: workspace)
     }
 
-    var items: [LibraryEntry] { index.items }
+    /// What Library shows. Without Bot Mode only Hermes's own chats' items: the Bots' can't be read
+    /// or opened then, and the index keeps them for when Bot Mode is back.
+    var items: [LibraryEntry] {
+        guard let workspace, workspace.roster == nil else { return index.items }
+        return index.items.filter { $0.profile == Self.hermesProfile }
+    }
 
     /// Items matching the query, for the search view.
-    var found: [LibraryEntry] { LibraryQuery.matches(query, in: index.items) }
+    var found: [LibraryEntry] { LibraryQuery.matches(query, in: items) }
 
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -101,7 +110,8 @@ final class LibraryModel {
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                do { try await Task.sleep(for: Self.refreshInterval) } catch { return }
+                let interval = (self?.backlog ?? 0) > 0 ? Self.backlogInterval : Self.refreshInterval
+                do { try await Task.sleep(for: interval) } catch { return }
             }
         }
     }
@@ -139,8 +149,8 @@ final class LibraryModel {
 
     // MARK: Reading
 
-    /// Lists the chats (Hermes's from the chat list the app holds; each Bot's newest 30, as Tasks
-    /// reads them), then reads the ones that moved, at most 12 a refresh, their newest 60 rows.
+    /// Lists the chats (Hermes's from the chat list the app holds; each Bot's Bot Chat and newest
+    /// 30, as Tasks reads them), then reads the ones that moved, at most 12 a refresh, their newest 60 rows.
     private func read() async {
         guard let workspace else { return }
         var candidates = workspace.sessions.prefix(LibraryRefresh.chatsPerProfile).map {
@@ -150,6 +160,11 @@ final class LibraryModel {
         let roster = workspace.roster
         if let roster, roster.isConnected {
             for bot in roster.visibleBots.filter({ !$0.isDefault }).prefix(LibraryRefresh.maxBots) {
+                // The Bot Chat, which a Bot's list leaves out (hidden), from the roster the app has.
+                if let chat = bot.canonicalSession {
+                    candidates.append(LibraryRefresh.Candidate(profile: bot.name, sessionID: chat.resolvedID, title: chat.title,
+                                                               lastActive: chat.lastActive ?? chat.startedAt))
+                }
                 guard let listed = await Self.recentSessions(roster.backendClient, profile: bot.name) else { continue }
                 guard !Task.isCancelled else { return }
                 candidates += listed.map {
@@ -160,7 +175,8 @@ final class LibraryModel {
         }
         var index = self.index
         var unreadable = 0
-        for chat in LibraryRefresh.toRead(candidates, index: index) {
+        let toRead = LibraryRefresh.toRead(candidates, index: index)
+        for chat in toRead {
             do {
                 let messages: [SessionMessage]
                 if chat.profile == Self.hermesProfile {
@@ -190,7 +206,9 @@ final class LibraryModel {
             LibraryStore.save(index, gateway: workspace.id)
         }
         self.unreadable = unreadable
-        hasLoaded = true
+        backlog = LibraryRefresh.toRead(candidates, index: index, limit: .max).count - unreadable
+        // A first build shows its skeleton until something is found or every chat was read.
+        if !index.isEmpty || backlog <= 0 { hasLoaded = true }
     }
 
     private nonisolated static func recentSessions(_ client: BackendClient, profile: String) async -> [HermesSession]? {

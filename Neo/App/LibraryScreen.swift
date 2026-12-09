@@ -99,10 +99,10 @@ struct LibraryScreen: View {
                 let all = LibraryQuery.section(section, in: library.items)
                 if !all.isEmpty {
                     LibrarySectionHeader(section: section, count: all.count,
-                                         showsSeeAll: all.count > LibraryQuery.browseLimit(section)) {
+                                         showsSeeAll: true) {
                         library.seeAll = section
                     }
-                    LibraryEntrys(workspace: workspace, section: section,
+                    LibrarySectionItems(workspace: workspace, section: section,
                                  items: Array(all.prefix(LibraryQuery.browseLimit(section)))) { open(.item($0)) }
                 }
             }
@@ -249,7 +249,7 @@ extension LibraryScope {
 }
 
 /// A section's items: media as a grid of tiles, the rest as rows.
-struct LibraryEntrys: View {
+struct LibrarySectionItems: View {
     let workspace: BotWorkspace
     let section: LibrarySection
     let items: [LibraryEntry]
@@ -446,10 +446,10 @@ struct LibraryResults: View {
         ForEach([LibrarySection.artifacts, .media, .files], id: \.self) { section in
             let items = LibraryQuery.section(section, in: found)
             if scope.shows(section), !items.isEmpty {
-                LibrarySectionHeader(section: section, count: items.count, showsSeeAll: scope == .all && items.count > LibraryQuery.browseLimit(section)) {
+                LibrarySectionHeader(section: section, count: items.count, showsSeeAll: scope == .all) {
                     scope = LibraryScope(rawValue: section.rawValue) ?? .all
                 }
-                LibraryEntrys(workspace: workspace, section: section,
+                LibrarySectionItems(workspace: workspace, section: section,
                              items: scope == .all ? Array(items.prefix(LibraryQuery.browseLimit(section))) : items) { open(.item($0)) }
             }
         }
@@ -620,7 +620,7 @@ struct LibrarySectionPage: View {
             if items.isEmpty {
                 LibraryEmptyNote().modifier(SidebarRowInsets())
             } else {
-                LibraryEntrys(workspace: workspace, section: section, items: items, open: open)
+                LibrarySectionItems(workspace: workspace, section: section, items: items, open: open)
             }
         }
         .listStyle(.plain)

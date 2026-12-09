@@ -7,8 +7,9 @@ under Tasks. Hermes Neo only (`Neo/App/Library*.swift`, the logic in HermesKit `
 
 ## 1. What v1 is
 
-- **Browse** (no query): Artifacts, Media and Files, newest first. Artifacts and Files show four
-  rows, Media six tiles; each section has **See all** (a grid for media, a list for the rest).
+- **Browse** (no query): Artifacts, Media and Files, newest first, a section only when it has
+  something. Artifacts and Files show four rows, Media six tiles; each section has **See all** (a
+  grid for media, a list for the rest).
 - **Search**: one field at the top of Library. Results are today's search results (`ChatSearch`:
   full text with Bot Mode, titles without it) in a **Chats** section, then **Artifacts**,
   **Media** and **Files** whose title, chat title, format or path holds every word typed. The
@@ -18,7 +19,8 @@ under Tasks. Hermes Neo only (`Neo/App/Library*.swift`, the logic in HermesKit `
   video or file opens its chat with the file in that chat's Inspector (§3).
 - **Without Bot Mode** Library stays in the nav. It lists Hermes's own chats' artifacts and the
   files they name, says Bot Mode adds the Bots' and opens files (`GatewaySetup.needsBotMode`), and
-  its search is the title search the chat list has then.
+  its search is the title search the chat list has then. Bots' items found earlier stay in the
+  index, hidden until Bot Mode is back.
 - Loading is a shimmering line over skeleton rows (`ShimmerText`, `SkeletonRows`); pull to refresh
   reads again.
 
@@ -31,13 +33,15 @@ and bounds Tasks uses ([Neo tasks](neo-tasks.md) §5).
 |---|---|---|
 | Hermes's own chats | The chat list the app holds (`GET /api/sessions` on the gateway) | its newest 30 |
 | Each Bot's chats | `GET /api/sessions?order=recent&limit=30&profile=<bot>` (`hermes_cli/web_routers/sessions.py` `get_sessions`) | 12 Bots, 30 each |
+| Each Bot's Bot Chat (hidden from that list) | The roster the app holds (`canonical_session`) | one per Bot |
 | A Hermes chat's rows | `GET /api/sessions/{id}/messages?limit=60&order=latest` on the gateway (`gateway/platforms/api_server.py`, `session_messages`) | newest 60 rows |
 | A Bot chat's rows | `GET /api/sessions/{id}/messages?limit=60&order=latest&profile=<bot>` (`get_session_messages`) | newest 60 rows |
 | Thumbnails | `GET /api/fs/download?path=` (`hermes_cli/web_routers/files.py`), as a reply's picture reads | in memory only |
 
 A refresh reads only the chats whose last activity moved since they were read, newest first, at
 most 12 a refresh (`LibraryRefresh`); the rest wait for the next one. It runs when Library comes on
-screen, every minute while it is there, and on pull to refresh. A chat that answers 404 is gone
+screen, every minute while it is there (every 2 seconds while chats are still waiting, as on a
+first build, which shows its skeleton until something is found), and on pull to refresh. A chat that answers 404 is gone
 and its items with it; any other failure keeps what was found and says "Couldn't read N chats".
 
 What a chat made is found by the transcript's own rules (`LibraryScanner`), so Library lists what
