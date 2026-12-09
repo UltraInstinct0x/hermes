@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
@@ -470,6 +471,7 @@ def get_all_memories(
 @app.get("/memories/{memory_id}", summary="Get a memory")
 def get_memory(memory_id: str, _auth=Depends(verify_auth)):
     """Retrieve a specific memory by ID."""
+    _check_memory_id(memory_id)
     try:
         return get_memory_instance().get(memory_id)
     except Exception:
@@ -502,7 +504,18 @@ def search_memories(search_req: SearchRequest, _auth=Depends(verify_auth)):
         raise upstream_error()
 
 
+def _check_memory_id(memory_id: str) -> None:
+    """Row ids are UUIDs (pgvector's id column is UUID). Anything else is answered 404 here, because
+    Postgres would reject it with an error the route reports as a 5xx, and clients count 5xx toward
+    their circuit breakers and retry queues."""
+    try:
+        uuid.UUID(memory_id)
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=404, detail=f"Memory not found: {memory_id}")
+
+
 def _require_row(memory, memory_id: str) -> None:
+    _check_memory_id(memory_id)
     if memory.vector_store.get(vector_id=memory_id) is None:
         raise HTTPException(status_code=404, detail=f"Memory not found: {memory_id}")
 
@@ -532,6 +545,7 @@ def update_memory(
 @app.get("/memories/{memory_id}/history", summary="Get memory history")
 def memory_history(memory_id: str, _auth=Depends(verify_auth)):
     """Retrieve memory history."""
+    _check_memory_id(memory_id)
     try:
         return get_memory_instance().history(memory_id=memory_id)
     except Exception:

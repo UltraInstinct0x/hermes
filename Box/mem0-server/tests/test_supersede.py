@@ -216,6 +216,17 @@ def test_unknown_row_is_404_and_bad_actor_is_422(world):
     assert client.delete(f"/memories/{row['id']}", headers={"X-Mem0-Actor": "not ok!"}).status_code == 422
 
 
+def test_a_malformed_id_is_404_not_a_server_error(world):
+    """pgvector's id column is a UUID; a non-UUID id must not reach Postgres and come back as a 5xx."""
+    client, _, _ = world
+    for bad in ("old-1", "1; drop", "x" * 40):
+        assert client.get(f"/memories/{bad}").status_code == 404
+        assert client.get(f"/memories/{bad}/history").status_code == 404
+        assert client.put(f"/memories/{bad}", json={"text": "x"}).status_code == 404
+        assert client.delete(f"/memories/{bad}").status_code == 404
+        assert client.post(f"/memories/{bad}/supersede", json={}).status_code == 404
+
+
 def test_supersede_can_be_switched_off(world, monkeypatch):
     client, memory, llm = world
     monkeypatch.setenv("MEM0_SUPERSEDE", "false")
