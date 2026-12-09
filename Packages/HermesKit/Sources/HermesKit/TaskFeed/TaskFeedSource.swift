@@ -32,4 +32,14 @@ public enum TaskFeedSource: Hashable, Sendable {
     public static func isBotWork(_ session: HermesSession) -> Bool {
         TaskFeedSource(source: session.source) != nil
     }
+
+    /// Whether the nav's Tasks dot lights (`docs/neo-interface.md`, Bottom navigation): a live line
+    /// for a session that is a Bot's own work. A Bot Chat (`bot:` key), a chat from any platform and
+    /// a session whose source isn't known yet stay dark, by the same allowlist.
+    /// - Parameter source: the `source` of the session a line's key names, when the app has it.
+    public static func dotLights(liveKeys: some Sequence<String>, source: (String) -> String?) -> Bool {
+        liveKeys.contains { key in
+            !key.hasPrefix("bot:") && TaskFeedSource(source: source(key)) != nil
+        }
+    }
 }
