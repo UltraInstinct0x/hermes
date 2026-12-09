@@ -96,6 +96,16 @@ struct TaskFeedOutcomeLine: View {
                 .foregroundStyle(Theme.secondaryText)
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
+        case .sent(let line):
+            Text(line.map { String(localized: "Sent you: \(VisibleText.of($0))") } ?? String(localized: "Sent you the result"))
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(lineLimit)
+                .multilineTextAlignment(.leading)
+        case .notSent:
+            Label("Couldn't send", systemImage: "exclamationmark.triangle")
+                .font(.subheadline)
+                .foregroundStyle(Theme.danger)
         case .stayedQuiet:
             Text("Stayed quiet")
                 .font(.subheadline)

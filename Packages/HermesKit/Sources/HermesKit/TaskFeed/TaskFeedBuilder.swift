@@ -13,6 +13,7 @@ import Foundation
 /// - Board cards assigned to a shown Bot show while running, or when started or finished in the
 ///   window.
 /// - Live chat turns come from the activity lines, under Now only.
+/// - A routine run's outcome follows the box's delivery record when it has one (`CronDeliveries`, §3).
 public enum TaskFeedBuilder {
     /// A card read from one of the gateway's boards.
     public struct Card: Hashable, Sendable {
@@ -68,17 +69,19 @@ public enum TaskFeedBuilder {
     ///   - ledger: open requests (`app.needsYou`), matched to runs by session id.
     ///   - boardRequests: this gateway's cards waiting for an answer, matched by card id.
     ///   - replies: what each run said last, by session id; an empty string for a run read with no reply.
+    ///   - deliveries: what each Bot's runs did with their results, by profile name, where the box says.
     public static func entries(
         bots: [String], routines: [String: [BotRoutine]], runs: [String: [CronRun]],
         sessions: [String: [HermesSession]], cards: [Card], ledger: [LedgerRow], boardRequests: [BoardRequest],
-        live: [LiveChat], replies: [String: String], now: Date, calendar: Calendar
+        live: [LiveChat], replies: [String: String], deliveries: [String: CronDeliveries] = [:], now: Date,
+        calendar: Calendar
     ) -> [TaskFeedEntry] {
         let since = TaskFeedSections.windowStart(now: now, calendar: calendar)
         let shown = Set(bots)
         var entries: [TaskFeedEntry] = []
         for bot in bots {
             entries += botEntries(bot, routines: routines[bot] ?? [], runs: runs, sessions: sessions[bot] ?? [],
-                                  replies: replies, now: now, since: since)
+                                  replies: replies, deliveries: deliveries[bot] ?? .init(), now: now, since: since)
         }
         entries += cards.compactMap { card in
             guard let assignee = card.card.assignee, shown.contains(assignee) else { return nil }
@@ -95,7 +98,8 @@ public enum TaskFeedBuilder {
     // MARK: One Bot
 
     private static func botEntries(_ bot: String, routines: [BotRoutine], runs: [String: [CronRun]],
-                                   sessions: [HermesSession], replies: [String: String], now: Date, since: Date) -> [TaskFeedEntry] {
+                                   sessions: [HermesSession], replies: [String: String], deliveries: CronDeliveries,
+                                   now: Date, since: Date) -> [TaskFeedEntry] {
         let rows = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var entries: [TaskFeedEntry] = []
         var claimed = Set<String>()
@@ -106,13 +110,16 @@ public enum TaskFeedBuilder {
                 guard isLive || (!run.isEmpty && (run.startedAt ?? .distantPast) >= since) else { continue }
                 let key = run.sessionID ?? "\(Int(run.startedAt?.timeIntervalSince1970 ?? 0))"
                 var entry = TaskFeedEntry(
-                    id: "run:\(routine.id):\(key)", bot: bot, wake: .routine(oneTime: routine.isOneTime),
+                    id: "run:\(routine.id):\(key)", bot: bot,
+                    wake: .routine(oneTime: routine.isOneTime, selfSet: deliveries.setByBot(routine.id)),
                     title: routine.title, startedAt: run.startedAt, endedAt: run.endedAt,
                     sessionID: run.sessionID, profile: run.profile ?? bot, routineID: routine.id,
                     nextRunAt: routine.isPaused ? nil : routine.nextRunAt)
+                let delivery = deliveries.run(sessionIDs: run.sessionID.map { [$0] } ?? [], jobID: routine.id,
+                                              startedAt: run.startedAt)
                 entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil)
                     : run.failed ? .failed(run.error ?? String(localized: "The run stopped with an error."))
-                    : replyOutcome(run.sessionID.flatMap { replies[$0] })
+                    : outcome(delivery, job: deliveries.jobs[routine.id], reply: run.sessionID.flatMap { replies[$0] })
                 entries.append(entry)
             }
         }
@@ -146,7 +153,10 @@ public enum TaskFeedBuilder {
                 guard !lineage.allSatisfy(\.isEmptyScheduledRun) else { continue }
                 // Hermes's list preview is the last message, here the run's reply: not a title.
                 entry.title = tip.hasRealTitle ? tip.displayTitle : String(localized: "A removed routine")
-                entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil) : replyOutcome(replies[tip.id])
+                let job = legacyRunJob(root.id)
+                let delivery = deliveries.run(sessionIDs: lineage.map(\.id), jobID: job, startedAt: root.startedAt)
+                entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil)
+                    : outcome(delivery, job: job.flatMap { deliveries.jobs[$0] }, reply: replies[tip.id])
             } else if isLive {
                 entry.outcome = .working(String(localized: "Working"), detail: nil)
             }
@@ -242,6 +252,10 @@ public enum TaskFeedBuilder {
                let row = ledger.first(where: { $0.state == "open" && $0.sessionID == session }) {
                 entries[index].asked = row.prompt.flatMap { $0.isEmpty ? nil : $0 } ?? askedFallback(row.kind)
             }
+            // The orange line says what it sent and still waits on; "Sent you" would say it twice.
+            if entries[index].asked != nil, case .sent(let line) = entries[index].outcome {
+                entries[index].outcome = line.map(TaskFeedEntry.Outcome.replied) ?? .none
+            }
             if let card = entries[index].card,
                let request = boardRequests.first(where: { $0.id.card == card.id && $0.id.board == card.board }) {
                 entries[index].asked = request.question
@@ -254,6 +268,31 @@ public enum TaskFeedBuilder {
     }
 
     // MARK: Pieces
+
+    /// A finished routine run's outcome (§3): what the box's ledger says it did with the result, else what the
+    /// reply says. `suppressed` means it stayed quiet only for a routine whose results go somewhere: Hermes
+    /// books every run of a `deliver: local` routine `suppressed`, and a removed routine's lane is unknown, so
+    /// those fall back to the reply and `CronSilence`. `queued` and `not_configured` read as before.
+    static func outcome(_ delivery: CronDeliveries.Run?, job: CronDeliveries.Job?, reply: String?) -> TaskFeedEntry.Outcome {
+        switch delivery?.outcome {
+        case .delivered:
+            return .sent(reply.flatMap { CronSilence.isSilent($0) ? nil : firstLine(of: $0) })
+        case .failed:
+            return .notSent
+        case .suppressed, .suppressedAcked:
+            if let job, !job.localOnly { return .stayedQuiet }
+            return replyOutcome(reply)
+        case .queued, .notConfigured, nil:
+            return replyOutcome(reply)
+        }
+    }
+
+    /// The job a run session from before Hermes's unified runtime names: `cron_<job id>_<YYYYmmdd_HHMMSS>`
+    /// (`legacy_cron_run_job`, `persistence/sqlite/_state/keys.py`).
+    static func legacyRunJob(_ sessionID: String) -> String? {
+        guard let match = sessionID.wholeMatch(of: /cron_(.+)_\d{8}_\d{6}/) else { return nil }
+        return String(match.1)
+    }
 
     static func replyOutcome(_ reply: String?) -> TaskFeedEntry.Outcome {
         guard let reply, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .none }

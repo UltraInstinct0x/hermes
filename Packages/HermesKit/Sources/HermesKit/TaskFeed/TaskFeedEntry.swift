@@ -98,7 +98,12 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
         case failed(String)
         /// The first line of what the run said.
         case replied(String)
-        /// A routine run that chose to say nothing (`CronSilence`).
+        /// A routine run whose result reached the person (the ledger's `delivered`), with the first line of
+        /// what it said once its chat is read.
+        case sent(String?)
+        /// A routine run whose result didn't reach the person (the ledger's `failed`).
+        case notSent
+        /// A routine run that chose to say nothing: the ledger's `suppressed`, else `CronSilence`.
         case stayedQuiet
         /// A card finished, with its latest handoff summary.
         case cardDone(String?)
@@ -110,8 +115,9 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
 
 /// What woke a Bot (`docs/neo-tasks.md` §1): the row's header after the Bot's name.
 public enum WakeReason: Hashable, Sendable {
-    /// One of its routines. `oneTime` is a routine set to run once (`repeat == "once"`).
-    case routine(oneTime: Bool)
+    /// One of its routines. `oneTime` is a routine set to run once (`repeat == "once"`); `selfSet` one a Bot
+    /// set for itself (`CronDeliveries.Job.setByBot`).
+    case routine(oneTime: Bool, selfSet: Bool = false)
     case card
     /// A message on another surface, by the session's `source` (`telegram`, `webhook`…).
     case platform(String)

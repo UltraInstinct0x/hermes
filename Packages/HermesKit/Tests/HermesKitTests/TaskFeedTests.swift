@@ -51,10 +51,12 @@ private func ledgerRow(session: String, profile: String, prompt: String, state: 
 private func build(
     bots: [String] = ["researcher"], routines: [String: [BotRoutine]] = [:], runs: [String: [CronRun]] = [:],
     sessions: [String: [HermesSession]] = [:], cards: [TaskFeedBuilder.Card] = [], ledger: [LedgerRow] = [],
-    boardRequests: [BoardRequest] = [], live: [TaskFeedBuilder.LiveChat] = [], replies: [String: String] = [:]
+    boardRequests: [BoardRequest] = [], live: [TaskFeedBuilder.LiveChat] = [], replies: [String: String] = [:],
+    deliveries: [String: CronDeliveries] = [:]
 ) -> [TaskFeedEntry] {
     TaskFeedBuilder.entries(bots: bots, routines: routines, runs: runs, sessions: sessions, cards: cards, ledger: ledger,
-                            boardRequests: boardRequests, live: live, replies: replies, now: now, calendar: utc)
+                            boardRequests: boardRequests, live: live, replies: replies, deliveries: deliveries,
+                            now: now, calendar: utc)
 }
 
 @Suite struct TaskFeedBuilderTests {
@@ -260,7 +262,7 @@ private func build(
         let wake = try #require(NextWake.pick(routines: [("a", later), ("b", paused), ("c", soon), ("d", stale)], now: now))
         #expect(wake.next.routine.id == "s")
         #expect(wake.next.bot == "c")
-        #expect(wake.oneTime == nil)
+        #expect(wake.followUp == nil)
     }
 
     @Test func addsTheNextOneTimeRoutineWhenItIsAnotherOne() throws {
@@ -268,10 +270,10 @@ private func build(
         let once = try routine("o", title: "Check the flight", repeat: "once", next: "2026-12-09T16:00:00Z")
         let wake = try #require(NextWake.pick(routines: [("a", soon), ("a", once)], now: now))
         #expect(wake.next.routine.id == "s")
-        #expect(wake.oneTime?.routine.id == "o")
+        #expect(wake.followUp?.routine.id == "o")
         #expect(once.isOneTime && !soon.isOneTime)
         let alone = try #require(NextWake.pick(routines: [("a", once)], now: now))
-        #expect(alone.next.routine.id == "o" && alone.oneTime == nil)
+        #expect(alone.next.routine.id == "o" && alone.followUp == nil)
     }
 
     @Test func nothingScheduledIsNil() throws {
@@ -363,5 +365,177 @@ private func build(
         #expect(SidebarItem(storedValue: "tasks") == .tasks)
         #expect(DetailRoute(selection: .feed, mode: .bots, hasBotMode: true) == .feed)
         #expect(DetailRoute(selection: .feed, mode: .chats, hasBotMode: false) == .feed)
+    }
+}
+
+// Tasks feed v2: the box's delivery record (`CronDeliveries`, `docs/neo-tasks.md` §3).
+
+private func delivered(_ execution: String, job: String, session: String?, minutesAgo: Double,
+                       _ outcome: String?, status: String = "completed") -> [String: Any] {
+    var row: [String: Any] = ["execution_id": execution, "job_id": job, "status": status,
+                              "started_at": now.timeIntervalSince1970 - minutesAgo * 60, "finished_at": NSNull()]
+    row["session_id"] = session ?? NSNull()
+    row["delivery_outcome"] = outcome ?? NSNull()
+    return row
+}
+
+private func deliveries(_ runs: [[String: Any]], jobs: [[String: Any]] = []) throws -> CronDeliveries {
+    let body: [String: Any] = ["ok": true, "bot": "researcher", "since": 0, "limit": 100, "runs": runs, "jobs": jobs]
+    return CronDeliveries(json: try #require(JSONValue.parse(try JSONSerialization.data(withJSONObject: body))))
+}
+
+private func job(_ id: String, setByBot: Bool = false, localOnly: Bool = false) -> [String: Any] {
+    ["job_id": id, "set_by_bot": setByBot, "local_only": localOnly]
+}
+
+@Suite struct TaskFeedDeliveryTests {
+    @Test func theRouteAnswerDecodes() throws {
+        let read = try deliveries([
+            delivered("e1", job: "job_digest", session: "local-1", minutesAgo: 10, "delivered"),
+            delivered("e2", job: "job_digest", session: nil, minutesAgo: 20, "suppressed_acked", status: "failed"),
+            delivered("e3", job: "job_digest", session: "", minutesAgo: 30, "something_new"),
+            ["job_id": "no execution id"],
+        ], jobs: [job("job_digest", localOnly: true), job("job_flight", setByBot: true), ["set_by_bot": true]])
+        #expect(read.runs.map(\.executionID) == ["e1", "e2", "e3"])
+        #expect(read.runs[0].sessionID == "local-1" && read.runs[0].outcome == .delivered)
+        #expect(read.runs[1].outcome == .suppressedAcked && read.runs[1].status == "failed" && read.runs[1].sessionID == nil)
+        #expect(read.runs[2].outcome == nil && read.runs[2].sessionID == nil, "an outcome Hermes adds later reads as none")
+        #expect(read.runs[0].startedAt == now.addingTimeInterval(-600))
+        #expect(read.jobs.count == 2)
+        #expect(read.setByBot("job_flight") && !read.setByBot("job_digest") && !read.setByBot("gone"))
+        #expect(read.jobs["job_digest"]?.localOnly == true)
+    }
+
+    @Test func aRunPairsByItsSessionElseByTimeWithinTwoMinutes() throws {
+        let read = try deliveries([
+            delivered("by-session", job: "job_digest", session: "local-1", minutesAgo: 10, "delivered"),
+            delivered("near", job: "job_digest", session: nil, minutesAgo: 31, "failed"),
+            delivered("nearer", job: "job_digest", session: nil, minutesAgo: 30.5, "suppressed"),
+            delivered("other-job", job: "job_watch", session: nil, minutesAgo: 30, "delivered"),
+            delivered("has-session", job: "job_digest", session: "local-2", minutesAgo: 60, "delivered"),
+        ])
+        let started = now.addingTimeInterval(-30 * 60)
+        #expect(read.run(sessionIDs: ["local-1"], jobID: "job_digest", startedAt: started)?.executionID == "by-session")
+        #expect(read.run(sessionIDs: ["cron_job_digest_20261209_143000"], jobID: "job_digest", startedAt: started)?.executionID == "nearer")
+        #expect(read.run(sessionIDs: [], jobID: "job_digest", startedAt: now.addingTimeInterval(-34 * 60)) == nil, "over 2 min apart")
+        #expect(read.run(sessionIDs: [], jobID: "job_digest", startedAt: now.addingTimeInterval(-60 * 60)) == nil,
+                "a ledger run with its own session never pairs by time")
+        #expect(read.run(sessionIDs: [], jobID: nil, startedAt: started) == nil)
+    }
+
+    @Test func eachOutcomeHasItsLine() throws {
+        let digest = try routine("job_digest", title: "Digest")
+        let read = try deliveries([
+            delivered("e1", job: "job_digest", session: "sent", minutesAgo: 10, "delivered"),
+            delivered("e2", job: "job_digest", session: "quiet", minutesAgo: 20, "suppressed"),
+            delivered("e3", job: "job_digest", session: "bounced", minutesAgo: 30, "failed"),
+            delivered("e4", job: "job_digest", session: "queued", minutesAgo: 40, "queued"),
+            delivered("e5", job: "job_digest", session: "nowhere", minutesAgo: 50, "not_configured"),
+            delivered("e6", job: "job_digest", session: "unread", minutesAgo: 60, "delivered"),
+            delivered("e7", job: "job_digest", session: "acked", minutesAgo: 70, "suppressed_acked"),
+        ], jobs: [job("job_digest")])
+        let ids = ["sent", "quiet", "bounced", "queued", "nowhere", "unread", "acked"]
+        let entries = build(routines: ["researcher": [digest]],
+                            runs: ["job_digest": ids.enumerated().map { run($1, minutesAgo: Double($0 + 1) * 10) }],
+                            replies: ["sent": "**Three new papers.**\nMore.", "quiet": "Not silent, but held back.",
+                                      "bounced": "Two papers.", "queued": "On its way.", "nowhere": "[SILENT]",
+                                      "acked": "Done."],
+                            deliveries: ["researcher": read])
+        let outcomes = Dictionary(uniqueKeysWithValues: entries.map { ($0.sessionID ?? "", $0.outcome) })
+        #expect(outcomes["sent"] == .sent("Three new papers."))
+        #expect(outcomes["quiet"] == .stayedQuiet, "the ledger wins over the CronSilence guess")
+        #expect(outcomes["bounced"] == .notSent)
+        #expect(outcomes["queued"] == .replied("On its way."))
+        #expect(outcomes["nowhere"] == .stayedQuiet, "not_configured reads as before: CronSilence")
+        #expect(outcomes["unread"] == .sent(nil), "its reply isn't read yet")
+        #expect(outcomes["acked"] == .stayedQuiet)
+    }
+
+    @Test func withoutTheRouteTheFeedReadsAsBefore() throws {
+        let digest = try routine("job_digest", title: "Digest")
+        let runs = ["job_digest": [run("quiet", minutesAgo: 10), run("said", minutesAgo: 20),
+                                   run("failed", minutesAgo: 30, failed: true, error: "Folder moved.")]]
+        let replies = ["quiet": "[SILENT]", "said": "Three new papers."]
+        let before = build(routines: ["researcher": [digest]], runs: runs, replies: replies)
+        #expect(build(routines: ["researcher": [digest]], runs: runs, replies: replies,
+                      deliveries: ["researcher": CronDeliveries()]) == before)
+        #expect(build(routines: ["researcher": [digest]], runs: runs, replies: replies,
+                      deliveries: ["ops": try deliveries([delivered("e", job: "job_digest", session: "said", minutesAgo: 20, "failed")])])
+                == before, "another Bot's record never applies")
+        #expect(before.map(\.outcome) == [.stayedQuiet, .replied("Three new papers."), .failed("Folder moved.")])
+    }
+
+    @Test func aLocalRoutinesSuppressedRunsFallBackToTheReply() throws {
+        let notes = try routine("job_notes", title: "Notes")
+        let read = try deliveries([
+            delivered("e1", job: "job_notes", session: "kept", minutesAgo: 10, "suppressed"),
+            delivered("e2", job: "job_notes", session: "silent", minutesAgo: 20, "suppressed"),
+        ], jobs: [job("job_notes", localOnly: true)])
+        let entries = build(routines: ["researcher": [notes]],
+                            runs: ["job_notes": [run("kept", minutesAgo: 10), run("silent", minutesAgo: 20)]],
+                            replies: ["kept": "Saved the notes.", "silent": "[SILENT]"], deliveries: ["researcher": read])
+        #expect(entries.map(\.outcome) == [.replied("Saved the notes."), .stayedQuiet])
+    }
+
+    @Test func aFailedOrLiveRunKeepsItsLine() throws {
+        let digest = try routine("job_digest", title: "Digest")
+        let read = try deliveries([
+            delivered("e1", job: "job_digest", session: "failed", minutesAgo: 10, "delivered", status: "failed"),
+            delivered("e2", job: "job_digest", session: "live", minutesAgo: 1, nil, status: "running"),
+        ], jobs: [job("job_digest")])
+        let entries = build(routines: ["researcher": [digest]],
+                            runs: ["job_digest": [run("failed", minutesAgo: 10, failed: true, error: "No disk."),
+                                                  run("live", minutesAgo: 1, ended: false, messages: 0)]],
+                            deliveries: ["researcher": read])
+        #expect(entries.map(\.outcome) == [.working("Running", detail: nil), .failed("No disk.")])
+    }
+
+    @Test func theAskedLineStillWinsOverSentYou() throws {
+        let digest = try routine("job_digest", title: "Digest")
+        let read = try deliveries([delivered("e1", job: "job_digest", session: "asked", minutesAgo: 10, "delivered")],
+                                  jobs: [job("job_digest")])
+        let entries = build(routines: ["researcher": [digest]], runs: ["job_digest": [run("asked", minutesAgo: 10)]],
+                            ledger: [try ledgerRow(session: "asked", profile: "researcher", prompt: "Which paper first?")],
+                            replies: ["asked": "Which paper first?"], deliveries: ["researcher": read])
+        #expect(entries[0].asked == "Which paper first?")
+        #expect(entries[0].outcome == .replied("Which paper first?"))
+    }
+
+    @Test func aRemovedRoutinesRunPairsByItsSessionOrItsName() throws {
+        let read = try deliveries([
+            delivered("e1", job: "job_porto", session: "cron_job_porto_20261209_123000", minutesAgo: 150, "delivered"),
+            delivered("e2", job: "job_lisbon", session: nil, minutesAgo: 90.5, "failed"),
+        ])
+        let entries = build(sessions: ["researcher": [
+            session("cron_job_porto_20261209_123000", source: "cron", title: "Check the flight to Porto", startedMinutesAgo: 150),
+            session("cron_job_lisbon_20261209_133000", source: "cron", title: "Check the flight to Lisbon", startedMinutesAgo: 90),
+        ]], replies: ["cron_job_porto_20261209_123000": "TP1950 left on time."], deliveries: ["researcher": read])
+        let outcomes = Dictionary(uniqueKeysWithValues: entries.map { ($0.title, $0.outcome) })
+        #expect(outcomes["Check the flight to Porto"] == .sent("TP1950 left on time."))
+        #expect(outcomes["Check the flight to Lisbon"] == .notSent)
+        #expect(TaskFeedBuilder.legacyRunJob("cron_job_porto_20261209_123000") == "job_porto")
+        #expect(TaskFeedBuilder.legacyRunJob("cron_a_b_20261209_123000") == "a_b")
+        #expect(TaskFeedBuilder.legacyRunJob("local-abc") == nil && TaskFeedBuilder.legacyRunJob("cron_x_1796828400") == nil)
+    }
+
+    @Test func aFollowUpABotSetForItselfSaysSo() throws {
+        let flight = try routine("job_flight", title: "Flight", repeat: "once", next: "2026-12-09T15:30:00Z")
+        let watch = try routine("job_watch", title: "Watch", next: "2026-12-09T16:00:00Z")
+        let digest = try routine("job_digest", title: "Digest", next: "2026-12-09T15:10:00Z")
+        let read = try deliveries([delivered("e1", job: "job_watch", session: "w", minutesAgo: 10, "delivered")],
+                                  jobs: [job("job_watch", setByBot: true), job("job_digest")])
+        let entries = build(routines: ["researcher": [watch]], runs: ["job_watch": [run("w", minutesAgo: 10)]],
+                            deliveries: ["researcher": read])
+        #expect(entries[0].wake == .routine(oneTime: false, selfSet: true))
+        // A recurring routine the Bot set is a follow-up; it comes before a later one-time one.
+        let wake = try #require(NextWake.pick(routines: [("researcher", digest), ("researcher", flight), ("researcher", watch)],
+                                              setByBot: ["job_watch"], now: now))
+        #expect(wake.next.routine.id == "job_digest" && !wake.next.setByBot)
+        #expect(wake.followUp?.routine.id == "job_flight" && wake.followUp?.setByBot == false)
+        let selfSet = try #require(NextWake.pick(routines: [("researcher", digest), ("researcher", watch)],
+                                                 setByBot: ["job_watch"], now: now))
+        #expect(selfSet.followUp?.routine.id == "job_watch" && selfSet.followUp?.isFollowUp == true)
+        let alone = try #require(NextWake.pick(routines: [("researcher", watch)], setByBot: ["job_watch"], now: now))
+        #expect(alone.next.setByBot && alone.followUp == nil)
     }
 }

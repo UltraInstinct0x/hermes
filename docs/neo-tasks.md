@@ -16,8 +16,10 @@ and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskF
 - **Bot chips:** All Bots, then each shown Bot (at most 12). One chip at a time; the rows, the next
   wake and the sections follow it. Hidden when the gateway has one Bot.
 - **Wakes next:** the earliest next run among the chosen Bots' running routines ("18:00 · Research
-  Buddy · Daily digest"), and below it "One-time: …" for the next routine set to run once, when
-  that is another routine (`NextWake.pick`). Paused routines, routines with no next run and next
+  Buddy · Daily digest"), and below it the next follow-up, when that is another routine
+  (`NextWake.pick`): "Follow-up it set itself: …" for a routine a Bot set for itself (§3), else
+  "One-time: …" for one set to run once. The first line ends "· Follow-up it set itself" or
+  "· One-time" the same way. Paused routines, routines with no next run and next
   runs already past (a stale schedule) are left out; no card when nothing is scheduled.
 - **Now, Today, Yesterday** by the person's calendar (`TaskFeedSections`). A live row is under Now
   whatever day it started; older rows are left out.
@@ -28,7 +30,7 @@ Needs You. A tap anywhere else opens the run's detail (§4).
 
 | Row | Header | Title | Outcome |
 |---|---|---|---|
-| Routine run | Bot · Routine (or One-time routine) | Routine title | Running (shimmer), the error, Stayed quiet, or the reply's first line |
+| Routine run | Bot · Routine (or One-time routine, or Follow-up it set itself) | Routine title | Running (shimmer), the error, Sent you: the reply's first line, Couldn't send, Stayed quiet, or the reply's first line (§3) |
 | Removed routine's run | Bot · Routine | Its session's title, else "A removed routine" | As a routine run |
 | Board card (running, started or done since yesterday, or waiting for your answer) | Bot · Board card | Card title | Working (shimmer) with "2 of 5 cards" when split, Card done · summary, In review, Blocked |
 | Other session | Bot · Telegram (Webhook, Discord, Terminal…) | Session title | Working (shimmer) while live, else none |
@@ -36,14 +38,15 @@ Needs You. A tap anywhere else opens the run's detail (§4).
 
 ## 2. Sources and calls
 
-All existing calls; no new endpoint, socket or store (`TaskFeedModel` reads, `TaskFeedBuilder`
-decides).
+Existing calls, plus one route of the box's own `hermes-bot-harness` plugin (v2); no socket or
+store (`TaskFeedModel` reads, `TaskFeedBuilder` decides).
 
 | Source | Call | Rows |
 |---|---|---|
 | Routines | `cron.manage list` with `profile` and `include_disabled` (`BotRoster.routines(for:)`) | The next wake; which runs to read |
 | Routine runs | `GET /api/cron/jobs/{id}/runs?profile=<bot>&limit=5` for routines that ran since yesterday or are due | Routine runs; empty runs stay out (`ScheduledRuns.shown`'s rule) |
 | Replies | `GET /api/sessions/{id}/messages?profile=<bot>&limit=20`, then `ScheduledRuns.reply(in:)` | A finished run's outcome; cached by session id |
+| Delivery (v2) | `GET /api/plugins/hermes-bot-harness/runs?bot=<bot>&since=<yesterday 00:00>&limit=100` (`BackendClient.cronDeliveries`, `CronDeliveries`) | Each run's delivery outcome; who set each routine (§3) |
 | Sessions | `GET /api/sessions?order=recent&limit=30&profile=<bot>` | Other sessions, removed routines' runs, helpers |
 | Board | `GET /api/plugins/kanban/boards`, then `board?board=<slug>` for each | Cards whose `assignee` is a shown Bot |
 | Needs You | `app.needsYou.snapshot.open` by session id; `app.needsYouBoard.requests` for this gateway by card id | The asked line |
@@ -70,6 +73,30 @@ Rules (`TaskFeedBuilder`, tested in `TaskFeedTests.swift`):
 
 ## 3. Outcomes and what isn't shown
 
+A routine run's outcome comes from the box's delivery record when the box has one (v2), else from
+its reply. The record is the box's `hermes-bot-harness` route (hermes-bot-app
+`box/hermes-bot-harness/README.md`): Hermes keeps each run's `delivery_outcome` in its cron
+execution ledger (`cron/executions.py`), but its own runs route doesn't return it. The route answers,
+per run, its execution, routine, session, status and outcome, and per routine `set_by_bot` (the job
+carries an `origin`, which only a Bot's cron tool stamps) and `local_only` (`deliver: local`). The Bot
+is named with `bot`, not `profile`: the gateway claims `?profile=` on plugin routes.
+
+- A run pairs with its ledger row by session id (any part of a removed routine's lineage). A run
+  from before Hermes's unified runtime has no session in the ledger: it pairs with the same
+  routine's ledger row that started nearest it, within 2 minutes; a removed routine's is named by
+  its session (`cron_<job id>_<time>`) (`CronDeliveries.run`).
+- `delivered`: **Sent you:** the reply's first line ("Sent you the result" until its chat is read).
+  The orange asked line still wins: with it, the row shows the reply's first line without "Sent
+  you", since the orange line already says what it sent.
+- `suppressed`, `suppressed_acked`: **Stayed quiet**, whatever the reply looks like. Not for a
+  routine that delivers `local`, whose runs Hermes books `suppressed` whether or not it said
+  anything, nor for a removed routine, whose lane is unknown: those read as below.
+- `failed`: **Couldn't send** (red).
+- `queued`, `not_configured`, no record, or no route: as below.
+- A run that failed keeps its error, and a live run its shimmer, whatever the record says.
+
+Without a record:
+
 - **The reply's first line**, without Markdown marks, from the run's last reply. `CronRun.summary`
   is the prompt's preview, not the answer, so it isn't used.
 - **Stayed quiet** (grey): the reply matches Hermes's rule for holding back a routine's delivery,
@@ -84,10 +111,10 @@ Deviations from the design canvas (drawn → v1 → what unlocks it):
 
 | Drawn | v1 | Unlocked by |
 |---|---|---|
-| "Sent you a summary / the result" | The reply's first line, no "sent" | v2: `delivery_outcome` on cron runs |
-| "Follow-up it set for itself" | "One-time routine" | v2 fork PR: `cron.manage list` exposes neither `origin` nor the schedule kind |
+| "Sent you a summary / the result" | v2: "Sent you: <the reply's first line>", from the box's harness route; without it, the reply's first line | Done (box plugin, not a fork) |
+| "Follow-up it set for itself" | v2: "Follow-up it set itself" for a routine with an `origin`. A follow-up a Bot sets from the app's own chats has none (`_origin_from_env` stamps none for the API server) and reads "One-time routine" | Hermes recording who created a job |
 | "Decided: …" | Dropped | No source |
-| "Stayed quiet" everywhere | Routine runs only | v2 `delivery_outcome` |
+| "Stayed quiet" everywhere | Routine runs only (from the ledger, else `CronSilence`); chats and cards have no delivery record | v3 |
 | Every wake in a reused chat | A session row proves only its first wake; later wakes in the same Telegram chat or Bot Chat aren't shown unless live | v3 |
 
 ## 4. Run detail
@@ -117,7 +144,8 @@ waits for one more read (`NeedsYouBoardFeed.refresh`'s coalescing). Each refresh
 Needs You, for the asked lines. While Tasks is on screen it keeps the activity lines polled
 (`LiveActivity.listAppeared`), so live rows move with the chat list away.
 
-Per refresh: at most 12 Bots; per Bot one `cron.manage list` and one session list of 30; runs for
+Per refresh: at most 12 Bots; per Bot one `cron.manage list`, one session list of 30 and one
+delivery read (100 runs since yesterday, at the same time as the session list); runs for
 at most 8 routines, 5 each; at most 6 boards, no card details; at most 8 new reply reads (each
 session is read once while the app runs). The first load of a busy gateway can show some routine
 runs without an outcome until the next refresh reads them.
@@ -139,19 +167,27 @@ column. A row pushes its detail; the orange line goes to Needs You; helper rows 
 
 ## 8. v2 and v3
 
-- **v2 (fork PR on hermes-agent):** `delivery_outcome` on cron runs ("Sent you the result", "Stayed
-  quiet" for every lane), `cron_job_id` on session list rows (name the routine of a removed
-  run), and the schedule kind and `origin` in `cron.manage list` (a Bot's own follow-up).
+- **v2 (shipped through the box's `hermes-bot-harness` plugin, not a fork):** each routine run's
+  `delivery_outcome` ("Sent you", "Couldn't send", "Stayed quiet" on every lane) and the routine's
+  `origin` (a Bot's own follow-up), §3. Not yet: `cron_job_id` on session list rows (the routine of
+  a removed run whose session isn't `cron_<job id>_…`), and a Bot's follow-ups set from the app's
+  chats, which Hermes stamps no `origin` for.
 - **v3:** every wake inside a reused chat (per-turn wake records), decisions, and memory saves under
   Learned.
 
 ## 9. What to check
 
-- `-HERMES_OPEN feed` against the mock: Research Buddy's quiet digest run says "Stayed quiet",
-  Ops's failed disk report shows its error in red, the removed routine's run ("Check the flight to
-  Porto") shows its reply, the webhook row has one helper in its detail, Ops's running card
-  shimmers "Working", Research Buddy's finished card says "Card done", and Wakes next lists the
-  one-time Lisbon check on its second line.
+- `-HERMES_OPEN feed` against the mock: Research Buddy's latest digest says "Sent you: Three new
+  papers…" and yesterday's "Couldn't send" in red (that one pairs by time), its quiet digest run
+  says "Stayed quiet", Ops's failed disk report shows its error in red, the removed routine's run
+  ("Check the flight to Porto") says "Sent you: TP1950 left on time…", the webhook row has one
+  helper in its detail, Ops's running card shimmers "Working", Research Buddy's finished card says
+  "Card done", and Wakes next says "Follow-up it set itself: …" for the Lisbon check on its second
+  line.
+- The mock's harness route (`Tools/mock-hermes/harness_runs.py`) seeds every outcome; `POST
+  /api/mock/harness-runs {"installed": false}` takes it away (404), and the feed reads as v1: the
+  digest's reply lines, "Stayed quiet" from the reply, "One-time: …". `GET` it lists the Bots asked,
+  one per Bot per refresh.
 - The Board card that needs Ada's answer shows "Asked you: … · Needs You", which opens Needs You.
 - A row opens its detail; Open the run's chat opens the run; Back returns to Tasks.
 - Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each
