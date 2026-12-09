@@ -35,14 +35,18 @@ struct NeoRequestSources: View {
         source.state == .live && workspace.app?.needsYou.scanGap(for: source.id) == nil
     }
 
-    /// How Needs You names a source: the local gateway and Bot when the gateway identity matches,
-    /// else the box's gateway ID and the profile, as Source Details shows them.
-    static func label(for id: LedgerSource.ID, app: AppModel) -> String {
-        guard let local = app.workspaces.values.first(where: { $0.id.uuidString == id.gatewayID }) else {
-            return id.profileID.map { "\(id.gatewayID) · \($0)" } ?? id.gatewayID
-        }
-        let bot = id.profileID.flatMap { local.roster?.bot(named: $0)?.title ?? $0 }
-        return [local.bot.name, bot].compactMap { $0 }.joined(separator: " · ")
+    /// How Needs You names a source's gateway: the local gateway's name when the gateway identity
+    /// matches, else the box's gateway ID, as Source Details shows it.
+    static func gatewayLabel(for gatewayID: String, app: AppModel) -> String {
+        app.workspaces.values.first { $0.id.uuidString == gatewayID }?.bot.name ?? gatewayID
+    }
+
+    /// How Needs You names a source's Bot: the local Bot's name when the gateway identity matches,
+    /// else the profile.
+    static func botLabel(for id: LedgerSource.ID, app: AppModel) -> String {
+        let profile = id.profileID ?? ""
+        let local = app.workspaces.values.first { $0.id.uuidString == id.gatewayID }
+        return local?.roster?.bot(named: profile)?.title ?? profile
     }
 
     fileprivate static func status(for source: LedgerSource, workspace: BotWorkspace) -> SetupStatus {

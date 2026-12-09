@@ -125,7 +125,9 @@ final class NeedsYouFeed {
             var coverage: [LedgerSource] = []
             do {
                 if let (backend, received) = try await roster.backendClient.federatedLedger(preferring: Self.ledgerBackend(for: roster)) {
-                    var box = received
+                    // A Bot the gateway doesn't serve can't have requests; the box reports it as
+                    // refused, so ask the gateway the way the box did (docs/neo-requests.md, Needs You).
+                    var box = received.removingSources(await Self.unservedSources(box: received, backend: backend))
                     boxes[workspace.id] = backend
                     liveBoxSources[workspace.id] = Set((box.sources ?? []).filter { $0.state == .live }.map(\.id))
                     for source in box.sources ?? [] where source.state == .unsupported || source.state == .live {
@@ -165,6 +167,9 @@ final class NeedsYouFeed {
                     if let failure = scan.failure {
                         incomplete[source] = .chats(failed: scan.failedSessions, state: failure)
                     }
+                } catch let error where ProfileServing.isUnserved(error) {
+                    // Not served by this gateway: no requests can wait there.
+                    continue
                 } catch {
                     coverage.append(.init(id: source, state: RequestLedgerClient.state(of: error)))
                 }
@@ -317,6 +322,23 @@ final class NeedsYouFeed {
             return
         }
         app.invalidateLedger()
+    }
+
+    /// The box's refused Bot sources whose gateway says it doesn't serve them (`ProfileServing`),
+    /// asked through the box's own route to each gateway. A source whose answer is anything else
+    /// stays reported.
+    private static func unservedSources(box: LedgerSnapshot, backend: BackendClient) async -> Set<LedgerSource.ID> {
+        let refused = Dictionary(grouping: (box.sources ?? []).filter { $0.state == .notAuthorized && $0.profileID != nil },
+                                 by: \.gatewayID)
+        var unserved: Set<LedgerSource.ID> = []
+        for (gateway, sources) in refused.sorted(by: { $0.key < $1.key }) {
+            let profiles = sources.compactMap(\.profileID)
+            guard let names = try? await withRoute(.box(backend, gateway), perform: { request in
+                try await ProfileServing.unserved(profiles, request: request)
+            }) else { continue }
+            unserved.formUnion(names.map { LedgerSource.ID(gatewayID: gateway, profileID: $0) })
+        }
+        return unserved
     }
 
     private static func scanLegacyRequests(

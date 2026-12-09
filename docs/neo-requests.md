@@ -39,9 +39,18 @@ stale requests settle without sending. Earlier entries are receipts, not expanda
 Earlier groups settlements into Today, Yesterday, and Earlier and can load older box entries.
 The hub keeps Earlier visible next to an "All caught up" message when all sources were checked
 and nothing is pending. A gateway without Bot Mode offers a setup link instead. If a source
-couldn't be checked, the hub's note names it and why, using the names Setup uses: a source
-that is offline, needs a sign-in or failed, or a source whose chats couldn't all be opened to
-look for requests ("box · writer: 2 chats couldn't be checked"). One unreadable chat keeps its
+couldn't be checked, the hub's note names it and why, using the names Setup uses: a gateway that
+is offline or needs a sign-in, a Bot that didn't answer, refused access or failed, or a source
+whose chats couldn't all be opened to look for requests ("box · writer: 2 chats couldn't be
+checked"). Bots of one gateway that failed the same way share one phrase ("mac: default,
+freeworker, and poke-mac didn't answer"). A Bot's "didn't answer" isn't "offline": the box reads
+a gateway's profile list first, and a gateway that didn't answer that is one source with no Bot
+("mac is offline"); a Bot's own read ran out of the box's time (3 s for the whole gateway,
+`box/bff/ledger.mjs`) or lost its socket. A Bot the gateway doesn't serve isn't checked and isn't
+named: the box lists every profile under the Hermes root and reports the gateway's
+`profile_mismatch` refusal as `not_authorized` (`box/bff/ledger-rpc.mjs` `replyFor`), so for each
+refused Bot the app asks the gateway itself, through the box, and leaves the Bot out when it says
+`profile_mismatch` (`ProfileServing`). Any other refusal stays "refused access". One unreadable chat keeps its
 source unchecked, so the note stays until that chat opens again or leaves the list. Check Again
 reads every source again and reads "Checking…" until that read is published.
 The box doesn't report outcomes or answerers. "Answer
@@ -197,6 +206,10 @@ requests. The mock serves the authenticated read-only `/bff/ledger` and
 future notification-answer contract. Use
 `POST /api/mock/ledger-source {profile_id, state}` to set a source to `live`, `unsupported`,
 `not_authorized`, `offline` or `error`, or send `{federation: false}` to simulate an older box.
+`POST /api/mock/ledger-source {profile_id, unserved: true}` makes a profile one no gateway serves:
+every socket call naming it is refused with 4001 `profile_mismatch` and the box reports it as
+`not_authorized`. `{profile_id, late: true}` makes the box report that Bot as `offline` while its
+gateway answers, as when the box's time runs out. Send `false` to clear either.
 `POST /api/mock/answer-elsewhere` can take a `ledger_id` to settle one specific request.
 `POST /api/mock/ledger-source {profile_id, unreadable_chats: N}` makes the first N of that
 profile's chats (by stored ID) fail `session.resume` the way unreadable session storage does
