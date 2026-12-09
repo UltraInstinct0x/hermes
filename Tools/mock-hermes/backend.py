@@ -4294,6 +4294,11 @@ def main():
         grok_live = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(grok_live)
         grok_live.install(globals())
+        # Hermes Neo: the box's hermes-bot-harness runs route, Tasks' delivery outcomes (docs/neo-tasks.md §3).
+        spec = importlib.util.spec_from_file_location("mock_harness_runs", here / "harness_runs.py")
+        harness_runs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(harness_runs)
+        harness_runs.install(globals())
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)
