@@ -1,0 +1,30 @@
+{
+  "comment": "Shared by tests/test_aliases.py (Python engine) and src/features/voice-engine/transcript-aliases.test.ts (TypeScript engine). Both must give exactly `out` and the rule ids in `rules` when applying data/aliases.json to `in`.",
+  "cases": [
+    { "in": "cat sayfasini ac", "out": "chat sayfasini ac", "rules": ["chat-page"] },
+    { "in": "Cat sayfasını aç.", "out": "chat sayfasını aç.", "rules": ["chat-page"] },
+    { "in": "Fed kapat, sonra cet goster", "out": "chat kapat, sonra chat goster", "rules": ["chat-page", "chat-page"] },
+    { "in": "“Cad” aç", "out": "“chat” aç", "rules": ["chat-page"] },
+    { "in": "super sayyan nokta dev sitesini ac", "out": "supersaiyan.dev sitesini ac", "rules": ["supersaiyan-dev"] },
+    { "in": "Süper   sayam nokta dev", "out": "supersaiyan.dev", "rules": ["supersaiyan-dev"] },
+    { "in": "botasor ve bot'a sor", "out": "bota sor ve bota sor", "rules": ["bota-sor", "bota-sor"] },
+    { "in": "çat penceresini göster", "out": "chat penceresini göster", "rules": ["chat-page"] },
+    { "in": "süper sayen nokta dev", "out": "supersaiyan.dev", "rules": ["supersaiyan-dev"] },
+    { "in": "Fed faiz oranını açıkladı", "out": "Fed faiz oranını açıkladı", "rules": [] },
+    { "in": "my cat is sleeping", "out": "my cat is sleeping", "rules": [] },
+    { "in": "fed faiz oranini", "out": "fed faiz oranini", "rules": [] },
+    { "in": "cad cizimini gonder", "out": "cad cizimini gonder", "rules": [] },
+    { "in": "cat", "out": "cat", "rules": [] },
+    { "in": "cat ac", "out": "chat ac", "rules": ["chat-page"] },
+    { "in": "locat sayfasini ac", "out": "locat sayfasini ac", "rules": [] },
+    { "in": "super sayan bir film", "out": "super sayan bir film", "rules": [] },
+    { "in": "bota sor", "out": "bota sor", "rules": [] },
+    { "in": "chat sayfasini ac", "out": "chat sayfasini ac", "rules": [] },
+    { "in": "ilerleyelim mi öncelikle prima agend yani prime agend ve hermes agend nasıl birbirine bağlanır", "out": "ilerleyelim mi öncelikle Prime Agent yani Prime Agent ve Hermes Agent nasıl birbirine bağlanır", "rules": ["hermes-agent", "prime-agent", "prime-agent"] },
+    { "in": "agemd ermez agent", "out": "agent Hermes Agent", "rules": ["hermes-agent", "agent-word"] },
+    { "in": "heyecand diye aratacağız", "out": "agent diye aratacağız", "rules": ["agent-word"] },
+    { "in": "hermes bota sor", "out": "hermes bota sor", "rules": [] },
+    { "in": "Hermes Agent kurulumu", "out": "Hermes Agent kurulumu", "rules": [] },
+    { "in": "", "out": "", "rules": [] }
+  ]
+}

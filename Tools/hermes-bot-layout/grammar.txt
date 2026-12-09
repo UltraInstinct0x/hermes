@@ -1,0 +1,28 @@
+Arrange the Hermes Bot app: 1 to 4 panes in one row, each with its own tabs.
+You cannot read the current layout, so address things you know: chat, history, library,
+url:<https URL>, artifact:<file path>, title:<part of a tab title>, tab:<tab id>.
+Pane refs: @1..@4 (left to right), @new (new pane at the right end, max 4), @left, @right.
+No @ means the focused pane. Several commands are separated by ';' and run left to right.
+
+Commands:
+  open:<target>[@pane]   open it (or bring the open one) into that pane
+  move:<target>@<pane>   move an open tab to another pane
+  focus:<target>         bring a tab to the front
+  close:<target>         close that tab (the bot chat too; already closed = no-op)
+  close-pane:<n>         close pane n (its tabs join the neighbour; absent pane = no-op)
+  single                 back to one pane
+  widths:60,40           pane widths in percent, left to right
+  order:<n>:<t1>,<t2>    reorder tabs inside pane n
+  focus | default        hide | restore the side panels
+
+Examples:
+  two pages side by side    open:url:https://a.com@new;open:url:https://b.com@new
+  history left of the chat  open:history@left
+  artifact next to chat     open:artifact:/path/report.html@new;widths:55,45
+  clean up                  close:title:checkout;single
+
+Only works when the Hermes Bot app is the live client of this turn. If the app reports a
+failure note, say so; never claim the layout changed without the tool succeeding.
+
+Legacy forms still accepted: split:<t> / beside:<t> (same as open:<t>@new), close and close-secondary
+(close the rightmost pane when there is more than one), ratio:<n> and width:<n> (two-pane widths).

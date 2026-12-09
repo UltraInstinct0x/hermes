@@ -1,0 +1,32 @@
+# The exact file set the call hub needs on the box, one repo-relative path per line.
+# scripts/deploy-call-hub.sh rsyncs these (and nothing else) to ~/hermes-bot/call-hub, keeping the repo
+# layout because the hub imports ../../electron/* and ../../vendor/*. box/call-hub/tests/deploy-manifest.test.mjs
+# fails when this list stops matching the real import graph of box/call-hub/server.mjs, so it cannot drift.
+#
+# Code (the import graph):
+box/call-hub/audio-pipeline.mjs
+box/call-hub/bff-events.mjs
+box/call-hub/call-audio.mjs
+box/call-hub/call-brain.mjs
+box/call-hub/call-machine.mjs
+box/call-hub/call-stats.mjs
+box/call-hub/delegation-ledger.mjs
+box/call-hub/gateway-link.mjs
+box/call-hub/gateway-sockets.mjs
+box/call-hub/hub.mjs
+box/call-hub/protocol.mjs
+box/call-hub/server.mjs
+box/call-hub/store.mjs
+box/call-hub/ws-server.mjs
+electron/local-voice/server-alias.mjs
+electron/requests.mjs
+electron/runtime-core.mjs
+electron/voice-agent-core.mjs
+electron/voice-agent.mjs
+electron/voice-fillers.mjs
+vendor/hermes-shared.mjs
+# Data the hub reads at start (the greeting pools; not imported):
+electron/voice-fillers.pools.json
+# Shipped for reference, not imported (the unit is installed from here by the printed commands):
+box/call-hub/hermes-bot-call-hub.service
+box/call-hub/README.md

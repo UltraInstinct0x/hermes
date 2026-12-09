@@ -1,0 +1,16 @@
+name: hermes-bot-harness
+version: "0.3.0"
+description: >-
+  Profile-scoped observations for admitted chat, tool outcomes and committed
+  compaction, plus the S35 execution rules (unanswered clarify, completion
+  evidence, outward irreversible actions), each off, shadow or enforce. Keeps
+  bounded local receipts without storing message or tool content. Does not
+  send notifications or connect to email. Its dashboard route (dashboard/)
+  answers cron run outcomes read-only for Hermes Neo's Tasks feed.
+provides_hooks:
+  - pre_llm_call
+  - pre_tool_call
+  - post_tool_call
+  - transform_tool_result
+  - post_compaction
+  - post_gateway_admission

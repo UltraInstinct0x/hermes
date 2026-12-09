@@ -1,0 +1,9 @@
+name: hermes-bot-voice
+version: "0.1.0"
+description: >-
+  Adds the app_voice tool (toolset desktop_ui) for the Hermes Bot app: switch the voice engine
+  (live | free | auto) and end the voice call in progress, on the person's request. It cannot start
+  a call. Emits the voice.control desktop event; the app announces every change. No core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - app_voice

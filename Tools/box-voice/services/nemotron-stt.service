@@ -1,0 +1,18 @@
+[Unit]
+Description=Nemotron 3.5 streaming STT (sherpa-onnx, TR/EN) for Hermes - loopback only
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/nemotron-stt
+ExecStart=/home/ubuntu/nemotron-asr-test/venv/bin/python /home/ubuntu/nemotron-stt/nemotron_server.py --host 127.0.0.1 --port 8853
+Restart=always
+RestartSec=3
+# voice must not starve behind the rest of the box
+CPUWeight=300
+Nice=-5
+MemoryHigh=2000M
+MemoryMax=2600M
+
+[Install]
+WantedBy=multi-user.target

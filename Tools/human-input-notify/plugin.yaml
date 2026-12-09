@@ -1,0 +1,6 @@
+name: human-input-notify
+version: "0.1.0"
+description: >-
+  Pushes every prompt that blocks on the owner (approvals, clarify questions, sudo) to Telegram and a
+  macOS banner, reminds while unanswered, and says so when one expired. Observer only.
+author: "poke"

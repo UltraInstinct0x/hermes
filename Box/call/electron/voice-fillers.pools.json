@@ -1,0 +1,34 @@
+{
+  "thinking": {
+    "tr": ["bir saniye", "hmm, bir düşüneyim", "dur bir düşüneyim", "bir dakika", "şöyle bir düşünüyorum", "bi saniye"],
+    "en": ["one second", "hmm, let me think", "give me a moment", "let me think about that", "just a second", "hold on, thinking"]
+  },
+  "researching": {
+    "tr": ["dur bir bakayım", "bir bakayım", "araştırıyorum", "bir araştırayım", "hemen bakıyorum", "bi saniye, bakıyorum"],
+    "en": ["let me look", "let me check", "looking into it", "one sec, checking", "let me dig into that", "I'll have a look"]
+  },
+  "remembering": {
+    "tr": ["hatırlamaya çalışıyorum", "dur, hatırlayayım", "bir dakika, hatırlıyorum", "hmm, nerede görmüştüm", "bi saniye, aklıma getireyim", "hatırlıyorum, bir saniye"],
+    "en": ["trying to remember", "hmm, let me remember", "one moment, it's coming back", "where did I see that", "let me recall", "give me a second to remember"]
+  },
+  "planning": {
+    "tr": ["bir plan yapayım", "dur, bir plan çıkarayım", "nasıl yapsam, bir düşüneyim", "planlıyorum", "bir bakalım, nasıl yaparız", "bir dakika, planlıyorum"],
+    "en": ["let me plan this", "let me work out a plan", "how should I do this, one sec", "planning it out", "let me figure out the steps", "one moment, planning"]
+  },
+  "working": {
+    "tr": ["üzerinde çalışıyorum", "ilgileniyorum", "hemen hallediyorum", "bir dakika, üzerindeyim", "toparlıyorum", "bi saniye, hazırlıyorum"],
+    "en": ["working on it", "on it", "I'm taking care of it", "one minute, I'm on it", "putting it together", "one sec, getting that ready"]
+  },
+  "app": {
+    "tr": ["hemen açıyorum", "bir saniye, açıyorum", "ekrana getiriyorum", "bakalım, açıyorum", "hemen ayarlıyorum", "bi saniye"],
+    "en": ["opening it now", "one sec, opening", "bringing it up", "let me open that", "setting it up now", "just a second"]
+  },
+  "greeting-resume": {
+    "tr": ["tekrar buradayım, devam edelim", "kaldığımız yerden devam edelim", "hoş geldin, devam edelim mi", "yine buradayım, dinliyorum", "devam edelim, dinliyorum", "geri döndüm, nerede kalmıştık"],
+    "en": ["welcome back, where were we", "back again, I'm listening", "let's pick up where we left off", "okay, continuing, go ahead", "I'm here, shall we carry on", "hey again, go ahead"]
+  },
+  "greeting": {
+    "tr": ["merhaba", "selam, dinliyorum", "buradayım, söyle", "efendim", "selam, hazırım", "merhaba, ne yapıyoruz"],
+    "en": ["hi there", "hey, I'm listening", "hello, go ahead", "I'm here", "hey, what's up", "hi, ready when you are"]
+  }
+}

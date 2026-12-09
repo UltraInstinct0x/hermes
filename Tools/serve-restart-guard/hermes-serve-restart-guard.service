@@ -1,0 +1,10 @@
+# Restarts the hermes-serve units still running pre-update hermes-agent code. Started by the .path unit.
+# Its own unit, so it survives the serve restarts it makes (the updater did not). Install: see README.md.
+[Unit]
+Description=Restart hermes-serve units left on pre-update hermes-agent code
+
+[Service]
+Type=oneshot
+ExecStart=%h/hermes-bot/serve-restart-guard/hermes-serve-restart-guard.sh
+# two waits of up to 30 minutes each (the updater, then running delegations) plus the settle time
+TimeoutStartSec=65min

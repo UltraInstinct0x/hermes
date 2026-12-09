@@ -1,0 +1,12 @@
+name: telegram-bridge
+version: "0.2.2"
+description: >-
+  Make Telegram a SURFACE of the single canonical "Bot Chat", never a second
+  conversation. pre_gateway_dispatch routes an owner DM into the Bot Chat
+  (live-owner mailbox, else the deferred/CLI lane) and drops the Telegram session;
+  on_stream_end mirrors the Bot Chat reply back to Telegram, silencing it while a
+  presence surface is fresh. Fail-closed owner proof; no hermes-agent core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_hooks:
+  - pre_gateway_dispatch
+  - on_stream_end

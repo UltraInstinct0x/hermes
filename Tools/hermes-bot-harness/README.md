@@ -1,0 +1,118 @@
+# hermes-bot-harness
+
+Moved from hermes-bot-app@c2862193 on 2026-12-09.
+
+S35's harness for the `hermesbot` profile (wakes, receipts, the Twenty feed, the execution rules), plus one
+read-only dashboard route for Hermes Neo's Tasks feed. The hooks, rules and pilot deploy are described in
+`docs/harness-shadow-pilot.md` and `Box/scripts/deploy-harness-pilot.sh`; this README covers the route.
+
+## Cron run outcomes for Tasks
+
+Hermes records what each cron run did with its result in the profile's execution ledger
+(`<profile home>/cron/executions.db`, column `delivery_outcome`, `cron/executions.py` at `eb729a56`). Its own
+runs route answers only `status` and `error`, so Neo can't say "Sent you" or "Couldn't send". `dashboard/` adds
+one route that reads the ledger, `cron/jobs.json` and the run sessions' admissions in `state.db`, all
+read-only, and answers a few fields per run.
+
+### Route
+
+Mounted by `hermes serve` under `/api/plugins/hermes-bot-harness/`, behind the dashboard's auth (the same
+middleware as every other plugin route). Through the BFF it is an ordinary `/api/*` request.
+
+`GET runs?bot=<profile>&since=<epoch seconds>&limit=<n>`
+
+| Query | Meaning |
+|---|---|
+| `bot` | The profile, as Hermes names it (`default` is the root home). Default `default`. Not `profile`: the gateway takes `?profile=` on plugin routes and sends the request to that profile's own plugin host (`hermes_cli/web_server_plugin_profiles.py`), where this plugin isn't enabled. |
+| `since` | Runs claimed at or after this instant. Default two days ago; at most seven days back. |
+| `limit` | Newest runs first, 1 to 200. Default 50. |
+
+Answer: `{ok, bot, since, limit, runs, jobs}`, with `Cache-Control: no-store`.
+
+| `runs[]` field | Source | Meaning |
+|---|---|---|
+| `execution_id` | `executions.id` | The ledger row |
+| `job_id` | `executions.job_id` | The routine |
+| `session_id` | `state.db` `session_admissions` (`principal_id='cron-owner'`, `request_id='cron:<job>:<execution>'`) | The run's first session, as Hermes' runs route lists it; `null` for a run with no session or from before the unified runtime (`cron_<job>_<time>` sessions) |
+| `status` | `executions.status` | `claimed`, `running`, `completed`, `failed`, `unknown`, `cancelled`, `missed` |
+| `delivery_outcome` | `executions.delivery_outcome` | See below; `null` while running, or on a ledger that predates the column |
+| `started_at` | `started_at`, else `claimed_at` | Epoch seconds |
+| `finished_at` | `finished_at` | Epoch seconds, or `null` |
+
+| `delivery_outcome` | What happened (`cron/scheduler_bookkeeping.py` `_classify_delivery_outcome`) |
+|---|---|
+| `queued` | Handed to the delivery queue; the drain hasn't settled it yet |
+| `delivered` | Reached a target (Telegram, Discord, Bot Chat, app push…) |
+| `failed` | The send failed (the queue's `unknown` is booked `failed`) |
+| `suppressed` | Nothing sent: the Bot answered `[SILENT]`, every target muted it, **or the job delivers `local`** |
+| `suppressed_acked` | A failure notice held back for an acknowledged incident |
+| `not_configured` | `deliver: origin` with nowhere to deliver to |
+
+| `jobs[]` field | Meaning |
+|---|---|
+| `job_id` | The routine |
+| `set_by_bot` | The job carries an `origin`: the cron tool stamps it from the chat a Bot made it in (`cron/job_args.py` `_origin_from_env`). The dashboard and the CLI never do. A Bot's job made from a surface that can't take a later message (the API server, so the app's own chats) has no origin either, and reads `false`. |
+| `local_only` | The job's deliver lane is `local`: its runs are booked `suppressed` whatever the Bot said, so `suppressed` there doesn't mean it stayed quiet. |
+
+`jobs` lists every job in `jobs.json` (at most 200, the runs' jobs first), so a follow-up that hasn't run yet is
+there too.
+
+Nothing else leaves the box: no prompts, output, errors, delivery targets or origin chat ids.
+
+| Status | When |
+|---|---|
+| 400 | `bot` isn't a valid profile name |
+| 404 | No such profile; or the plugin isn't in the root's `plugins.enabled` (Hermes' own "Plugin not found") |
+| 422 | `since` or `limit` isn't a number |
+| 503 | The ledger, `state.db` or `jobs.json` couldn't be read (locked past 2 s, damaged); the detail names the error type only |
+
+A profile that never ran a routine answers empty lists.
+
+### Reading without writing
+
+SQLite opens with `mode=ro` and `PRAGMA query_only`, with a 2 s busy timeout; `jobs.json` is read as a file
+(8 MiB cap). No Hermes helper is called: `cron.executions._connect` and `cron.jobs.load_jobs` create
+directories and migrate schemas. A missing ledger, table or column reads as no runs or `null`, not an error.
+
+### Why here
+
+Dashboard routes mount only from the root's `~/.hermes/plugins/<name>/dashboard/`, and only for a plugin in the
+root's `plugins.enabled`. The harness's gateway hooks stay off there: `register()` returns at once unless the
+profile is `hermesbot` with its home at `profiles/hermesbot` (`test_enabling_the_plugin_in_the_root_arms_no_hooks`).
+So the root copy only serves this route, and `hermesbot` keeps loading its own copy from its profile's
+`plugins/`. Two copies are installed from this folder: keep them on the same commit.
+
+## Install the route (Goku runs these)
+
+Nothing here is deployed by the PR. Restarting `hermes-serve-desktop` is Goku's call; do it when no call or turn
+is running.
+
+1. Copy the plugin to the **root** home, not a profile (`<box>` is the box's SSH name):
+   ```sh
+   rsync -a --delete --exclude tests --exclude pytest.ini --exclude eval Tools/hermes-bot-harness/ <box>:~/.hermes/plugins/hermes-bot-harness/
+   ```
+   The `hermesbot` pilot copy under `~/.hermes/profiles/hermesbot/plugins/` is untouched: it is deployed with
+   `Box/scripts/deploy-harness-pilot.sh` as before.
+2. Enable it: back up `~/.hermes/config.yaml`, then add `- hermes-bot-harness` under `plugins.enabled`.
+3. Restart `hermes serve` so it mounts the route: `systemctl --user restart hermes-serve-desktop.service`.
+   `hermes-gateway.service` needs no restart; when it next restarts it loads the root copy for the default
+   profile, where `register()` arms nothing.
+4. Check (read-only):
+   ```sh
+   (set -a; . ~/.secrets/hermes-serve.env; curl -s -H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN" \
+     "http://127.0.0.1:<serve port>/api/plugins/hermes-bot-harness/runs?bot=hermesbot&limit=5")
+   ```
+   It should answer `ok: true` with the latest runs. Then open Tasks in Neo.
+
+Rollback: remove it from `plugins.enabled`, restart `hermes-serve-desktop`. Neo then gets a 404 and its Tasks
+feed reads exactly as before (the reply's first line, the client-side `[SILENT]` check).
+
+## Tests
+
+```sh
+cd Tools/hermes-bot-harness && python -m pytest -q
+```
+
+The route's tests (`tests/test_runs_route.py`) build a ledger, `state.db` and `jobs.json` in a temporary root in
+the shapes Hermes `eb729a56` writes; they never read `~/.hermes`. They run with pytest alone (a FastAPI stand-in
+goes in when FastAPI is missing); with FastAPI and httpx installed, one more test calls the route over HTTP.

@@ -1,0 +1,6 @@
+name: hermes-bot-ledger
+version: "0.1.0"
+description: Read-only, profile-local ledger of observed approvals and clarifications.
+provides_hooks:
+  - on_session_prompt
+  - on_session_prompt_settled

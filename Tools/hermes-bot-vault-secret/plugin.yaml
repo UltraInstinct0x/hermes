@@ -1,0 +1,9 @@
+name: hermes-bot-vault-secret
+version: "0.1.0"
+description: >-
+  Adds vault_save_secret: asks the user for an API key/token in the surface's masked
+  vault.save_login box and stores it as a Bitwarden item (secure note).
+  The value never enters the conversation, logs or argv. Needs an unlocked Bitwarden vault.
+author: "hermesbot"
+provides_tools:
+  - vault_save_secret

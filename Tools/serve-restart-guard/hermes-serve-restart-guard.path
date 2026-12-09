@@ -1,0 +1,11 @@
+# Starts hermes-serve-restart-guard.service whenever hermes-agent's HEAD moves (an update, a checkout, a reset).
+# Install: see README.md.
+[Unit]
+Description=Watch hermes-agent HEAD for updates that may leave a hermes-serve unit on old code
+
+[Path]
+PathChanged=%h/.hermes/hermes-agent/.git/logs/HEAD
+Unit=hermes-serve-restart-guard.service
+
+[Install]
+WantedBy=default.target

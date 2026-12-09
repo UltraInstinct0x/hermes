@@ -1,0 +1,13 @@
+name: hermes-bot-clipboard
+version: "0.2.0"
+description: >-
+  Adds the clipboard_bridge tool (toolset desktop_ui) for the Hermes Bot profile. Moves a
+  clipboard value between the owner's Mac (via ssh + the cua-driver MCP server) and the box,
+  in either direction, with length-only status and a bounded opt-in preview. On the box it
+  prefers xclip when a DISPLAY is available (resolved from the Bot Desktop env) and falls
+  back to the box's own cua-driver (MCP over stdio, when its daemon is running) when xclip
+  reports no display; action=start_display brings the on-demand Bot Desktop up the same way
+  the app does. Failures name the failed step. No hermes-agent core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - clipboard_bridge

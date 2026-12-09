@@ -1,0 +1,4 @@
+name: box-voice
+version: "0.2.0"
+description: "Streaming STT (Zipformer, Nemotron 3.5) and TTS (EMA Lightning) served by resident loopback services on this box."
+author: "UltraInstinct0x"
