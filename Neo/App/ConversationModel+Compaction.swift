@@ -7,7 +7,8 @@ extension ConversationModel {
     /// Hermes's session authority has no `session.compress`: the gateway answers -32601, which
     /// read as "needs a newer Hermes Agent" (2026-12-09). There it's a fenced `session.mutate`
     /// (`SessionCompaction`), with the fences from a fresh `session.resume`; a gateway whose resume
-    /// carries no revision still gets `session.compress`. A refusal comes back in plain words.
+    /// carries no revision still gets `session.compress`. A refusal comes back in plain words
+    /// (`SessionCompaction.Refused`).
     func compactionResult(runtime: String, roster: BotRoster) async throws -> JSONValue {
         let profile = gatewayProfile
         do {
@@ -34,7 +35,7 @@ extension ConversationModel {
             throw CancellationError()
         } catch {
             guard let line = SessionCompaction.line(for: error) else { throw error }
-            throw HermesError.server(status: 0, code: nil, message: line)
+            throw SessionCompaction.Refused(line)
         }
     }
 }

@@ -45,6 +45,12 @@ struct SessionCompactionTests {
         #expect(SessionCompaction.line(for: URLError(.timedOut)) == nil)
     }
 
+    @Test func aRefusalGoesBackToTheComposerNotRoundTheSendLoop() {
+        let refused = SessionCompaction.Refused("This chat is busy. Compact it when the Bot is done.")
+        #expect(SendFailure.overSocket(refused) == .refused)
+        #expect(refused.errorDescription == "This chat is busy. Compact it when the Bot is done.")
+    }
+
     @Test func headlineOrNothingToCompact() {
         #expect(SessionCompaction.headline(.object(["summary": .object(["headline": .string("Compressed 40 messages")])])) == "Compressed 40 messages")
         #expect(SessionCompaction.headline(.object(["status": .string("noop")])) == "Nothing to compact yet.")

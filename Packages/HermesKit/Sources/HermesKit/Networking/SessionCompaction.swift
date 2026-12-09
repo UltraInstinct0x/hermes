@@ -75,6 +75,17 @@ public struct SessionCompaction: Sendable, Equatable {
         return nil
     }
 
+    /// Hermes refused the compaction, in plain words. Its own type so a Bot Chat's send loop
+    /// (`SendFailure.overSocket`) takes it as a refusal and gives the command back with the line;
+    /// as an error it couldn't place, the loop sent it again unseen.
+    public struct Refused: LocalizedError, Equatable, Sendable {
+        public let line: String
+
+        public init(_ line: String) { self.line = line }
+
+        public var errorDescription: String? { line }
+    }
+
     /// A refusal in plain words, or nil for an error that isn't one of Hermes's compaction refusals.
     public static func line(for error: any Error) -> String? {
         guard let refusal = error as? GatewayRPCError else { return nil }
