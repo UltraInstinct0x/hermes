@@ -1,0 +1,11 @@
+name: hermes-bot-fleet
+version: "0.2.1"
+description: >-
+  First-class bot management for the Hermes Bot app: bot_create (clone hermesbot with its own identity,
+  any catalog provider/model, clash check, limits, vault folder, BOARD card, verified result in one call),
+  bot_list and bot_configure. Never clones messaging channels. Logic in provisioning.py (plugin-side, not the fork).
+author: "poke (box plugin)"
+provides_tools:
+  - bot_create
+  - bot_list
+  - bot_configure

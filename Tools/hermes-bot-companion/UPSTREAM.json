@@ -1,0 +1,58 @@
+{
+  "repo": "capthvnsen/alans-way-agents",
+  "last_synced_sha": "524f5bffe0d9f6519d8f2aec43ce9f9f71d16c0f",
+  "last_synced_at": "2026-10-10",
+  "note": "Ideas are ported by hand, never copied by a tool. scripts/sync-alans-way.mjs only reports. After reviewing a report, move last_synced_sha forward with: node scripts/sync-alans-way.mjs --mark-synced HEAD",
+  "ported": [
+    {
+      "path": "alans-way/proactivity.py",
+      "ours": ["core.py", "tool.py", "cli.py", "runtime.py"],
+      "ideas": [
+        "base wait doubling per unanswered check-in, capped at a week",
+        "active window in the user's timezone, next_active() rollover",
+        "paused_until: '', 'off' or an aware ISO time",
+        "loosens(): the model tool may only make check-ins quieter, with an operator command hint",
+        "wake prompt wording and the exact [SILENT] contract",
+        "a refused attempt still advances the back-off",
+        "corrupt settings never revive check-ins"
+      ]
+    },
+    {
+      "path": "docs/proactivity.md",
+      "ours": ["DESIGN.md", "README.md"],
+      "ideas": ["user-facing schedule table", "tune-by-talking examples", "only-quieter rule"]
+    },
+    {
+      "path": "alans-way/__init__.py",
+      "ours": ["__init__.py"],
+      "ideas": ["hook and tool registration shape", "legacy import from the 0.6 store (not ported: no Telegram)"]
+    },
+    {
+      "path": "tests/test_proactivity.py",
+      "ours": ["tests/test_core.py", "tests/test_tool_cli_register.py"],
+      "ideas": ["schedule, window and back-off cases", "tool refusal cases"]
+    },
+    {
+      "path": "alans-way/README.md",
+      "ours": ["README.md"],
+      "ideas": ["install steps for the plugin and its hook"]
+    }
+  ],
+  "ported_prefixes": [
+    {
+      "prefix": "proactive-primary/",
+      "ours": ["core.py", "appraisal.py", "sources.py", "arming.py"],
+      "ideas": [
+        "daily wake budget, debounce, event ledger with TTL and dedupe tombstones, at-most-once claims",
+        "read-only structured worth-waking appraisal with untrusted-data fencing",
+        "fixed own-profile context sources read without symlinks or oversize files",
+        "gateway:startup arming marker (pid), only the stamped process may dispatch"
+      ]
+    },
+    {
+      "prefix": "hooks/proactive-primary/",
+      "ours": ["hooks/hermes-bot-companion/handler.py", "arming.py"],
+      "ideas": ["gateway:startup file hook that stamps gateway-owner.json"]
+    }
+  ]
+}

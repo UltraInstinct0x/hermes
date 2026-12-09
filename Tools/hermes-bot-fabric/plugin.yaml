@@ -1,0 +1,10 @@
+name: hermes-bot-fabric
+version: "0.1.0"
+description: >-
+  Leaves a durable trace when a session ends or is compacted: one cheap auxiliary-model call distils
+  the recent conversation into a vault session note ((020) Sessions/<agent>/<date>-<slug>.md, the
+  vault's own format) and a few durable facts for mem0. Skips trivial and cron sessions, caps the
+  daily cost, redacts secrets before the call, never writes the same messages twice, spools and
+  retries when the vault or mem0 is unreachable, and never raises into an agent turn. Observer hooks
+  only; no core change, no tools.
+author: "hermes-bot-web-spike (box plugin)"

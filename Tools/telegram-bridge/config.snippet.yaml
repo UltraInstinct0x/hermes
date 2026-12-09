@@ -1,0 +1,33 @@
+# T8 — hermesbot profile config snippet (DOCUMENTED ONLY; do NOT apply here)
+#
+# Target: ~/.hermes/profiles/hermesbot/config.yaml on the Oracle box.
+# This file exists so the owner/lane can apply the two changes together; it is not
+# loaded by anything in this repo.
+#
+# Two rules (spec A9/A17, C):
+#   1. Enable the bridge plugin (user "standalone" plugins are opt-in via plugins.enabled).
+#   2. Every cron job that should reach the bot must deliver into the Bot Chat ONLY:
+#        deliver: bot-chat:hermesbot
+#      NEVER also list telegram:<chat_id> on the same job — that posts the RAW cron text
+#      to Telegram in parallel and double-delivers (only the Bot Chat's reply is mirrored).
+
+plugins:
+  enabled:
+    - telegram-bridge
+
+# Owner routing: the plugin needs the owner's Telegram chat id. Prefer the env var
+# HERMES_BOT_OWNER_TELEGRAM_ID; otherwise the profile's telegram home_channel below is
+# used. Do not hardcode it anywhere else.
+display:
+  platforms:
+    telegram:
+      home_channel: "<owner telegram chat id>"   # or set TELEGRAM_HOME_CHANNEL / HERMES_BOT_OWNER_TELEGRAM_ID
+
+cron:
+  jobs:
+    # Example: a proactive briefing that must land in the Bot Chat and be mirrored to Telegram.
+    - id: morning-briefing
+      schedule: "0 8 * * *"
+      prompt: "Summarize anything that needs the owner's attention."
+      deliver: bot-chat:hermesbot        # Bot Chat turn; the bridge mirrors its reply to Telegram
+      # deliver: [bot-chat:hermesbot, telegram:<chat>]   # <-- WRONG: double-delivers raw output

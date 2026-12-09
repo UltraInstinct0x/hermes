@@ -1,0 +1,9 @@
+{
+  "name": "box-voice",
+  "label": "Box voice",
+  "description": "Serves the transcript alias table to clients (GET /api/plugins/box-voice/aliases). No dashboard page.",
+  "version": "0.2.0",
+  "tab": { "path": "/box-voice", "hidden": true },
+  "slots": [],
+  "api": "plugin_api.py"
+}

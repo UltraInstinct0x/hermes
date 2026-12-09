@@ -1,0 +1,24 @@
+--- a/hermes_cli/web_routers/audio.py	2026-10-10 07:20:41
++++ b/hermes_cli/web_routers/audio.py	2026-10-10 07:20:54
+@@ -47,6 +47,8 @@
+ }
+ 
+ _MAX_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1024 * 1024
++# Extra keys of a provider's final result forwarded to transcribe-stream clients as-is.
++_STT_FINAL_EXTRA_KEYS = ("raw_transcript", "aliased", "alias_rules", "alias_table")
+ 
+ _SPEAK_MIME_BY_EXT = {
+     ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+@@ -582,8 +584,11 @@
+     forwarder.cancel()
+     with contextlib.suppress(Exception):
+         if result.get("success"):
++            # Optional correction metadata a provider may attach (box-voice alias table): clients that
++            # know these keys show/use the raw words; others ignore them.
++            extras = {k: result[k] for k in _STT_FINAL_EXTRA_KEYS if k in result}
+             await ws.send_json({"type": "final", "transcript": result.get("transcript", ""),
+-                                "provider": result.get("provider", "")})
++                                "provider": result.get("provider", ""), **extras})
+         else:
+             await ws.send_json({"type": "error", "message": result.get("error") or "transcription failed"})
+         await ws.close()

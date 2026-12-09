@@ -1,0 +1,13 @@
+name: hermes-bot-call-display
+version: "0.1.0"
+description: >-
+  Adds the show_on_screen and clear_screen tools (toolset call_display) so a Hermes Bot profile, or the voice
+  profile that speaks for it, can put one piece of rich content (markdown, a link or an image) on the owner's
+  call screen while a call is live. Both post one small request to the call hub's loopback route
+  /call/internal/display with the hub secret and return the decision at once (shown, cleared or refused: why).
+  They fail quiet: a dead hub or no live call is a refused result, never an exception. Titles, text and links
+  are never logged here. No hermes-agent core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - show_on_screen
+  - clear_screen

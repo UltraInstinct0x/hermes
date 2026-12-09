@@ -1,0 +1,14 @@
+name: hermes-bot-companion
+version: "0.1.0"
+description: >-
+  Idle check-ins from a Hermes Bot into its one canonical Bot Chat, replacing the Telegram-bound
+  proactive-primary plugin. Waits 2h of quiet (doubling per unanswered check-in, capped at a
+  week) inside the user's active hours, asks the model whether anything is worth saying, then
+  wakes the agent through the same Bot Chat turn lane cron delivery uses. A [SILENT] reply is
+  recorded as silence. The model-facing companion_checkin tool can only make check-ins quieter;
+  binding, enabling and widening are operator-only (hermes companion ...). No UI surface, no
+  Telegram, no core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - companion_checkin
+  - companion_issue

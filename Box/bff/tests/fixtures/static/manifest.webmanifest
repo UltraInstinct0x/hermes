@@ -1,0 +1,6 @@
+{
+  "name": "Hermes Bot",
+  "short_name": "Hermes",
+  "display": "standalone",
+  "start_url": "/"
+}
