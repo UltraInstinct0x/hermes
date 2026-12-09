@@ -787,6 +787,12 @@ and shows one line, "Couldn't check: the Board. Rows from there may be missing."
 A gateway without the Board (`/api/plugins/kanban/boards` 404) has no card rows and no line: the
 Board's own state is §4.8.
 
+"Sent you", "Couldn't send" and "Follow-up it set itself" need the box's `hermes-bot-harness`
+plugin in the root `plugins.enabled` (hermes-bot-app `box/hermes-bot-harness/README.md`). Without
+it (`/api/plugins/hermes-bot-harness/runs` 404), or while it can't be read, Tasks shows no note and
+reads as before: the reply's first line, "Stayed quiet" from the reply, "One-time routine". A box
+setup, not something the app can fix, so it isn't in Settings → Setup.
+
 ## 5. Mocks and launch flags
 
 `Tools/mock-hermes/setup.py` serves each "not set up" state: start the backend with `--setup

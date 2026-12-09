@@ -150,7 +150,8 @@ struct TaskFeedScreen: View {
     }
 }
 
-/// When the shown Bots wake next (`docs/neo-tasks.md` §1), and the next one-time routine.
+/// When the shown Bots wake next (`docs/neo-tasks.md` §1), and the next follow-up: one a Bot set for
+/// itself, else one set to run once.
 private struct NextWakeCard: View {
     let wake: NextWake
     let roster: BotRoster?
@@ -160,10 +161,10 @@ private struct NextWakeCard: View {
             Text("Wakes next")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
-            Text(wake.next.routine.isOneTime ? String(localized: "\(line(wake.next)) · One-time") : line(wake.next))
+            Text(kind(wake.next).map { "\(line(wake.next)) · \($0)" } ?? line(wake.next))
                 .font(.subheadline.weight(.medium))
-            if let oneTime = wake.oneTime {
-                Text("One-time: \(line(oneTime))")
+            if let followUp = wake.followUp {
+                Text("\(kind(followUp) ?? String(localized: "One-time")): \(line(followUp))")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -173,6 +174,12 @@ private struct NextWakeCard: View {
         .surface(radius: Theme.Radius.card)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("tasks.nextWake")
+    }
+
+    /// "Follow-up it set itself" wins over "One-time": a Bot's own follow-ups are usually one-time too.
+    private func kind(_ wake: NextWake.Wake) -> String? {
+        if wake.setByBot { return String(localized: "Follow-up it set itself") }
+        return wake.routine.isOneTime ? String(localized: "One-time") : nil
     }
 
     private func line(_ wake: NextWake.Wake) -> String {
@@ -185,7 +192,9 @@ private struct NextWakeCard: View {
 enum TaskFeedFormat {
     static func wake(_ reason: WakeReason) -> String {
         switch reason {
-        case .routine(let oneTime): oneTime ? String(localized: "One-time routine") : String(localized: "Routine")
+        case .routine(let oneTime, let selfSet):
+            selfSet ? String(localized: "Follow-up it set itself")
+                : oneTime ? String(localized: "One-time routine") : String(localized: "Routine")
         case .card: String(localized: "Board card")
         case .platform(let source): SessionSource(source)?.label ?? source.capitalized
         case .chat: String(localized: "Chat")

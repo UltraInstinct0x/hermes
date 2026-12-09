@@ -22,6 +22,9 @@ final class TaskFeedModel {
     private(set) var cards: [TaskFeedBuilder.Card] = []
     /// What each run said last, by session id: "" for a run read with nothing to say.
     private(set) var replies: [String: String] = [:]
+    /// What each Bot's runs did with their results and who set its routines, by profile name, from the box's
+    /// harness route (§3). Empty on a box without it: the rows read as before.
+    private(set) var deliveries: [String: CronDeliveries] = [:]
     private(set) var gaps: Set<Gap> = []
     private(set) var isChecking = false
     /// The chips' choice: one Bot, or nil for every Bot.
@@ -44,6 +47,8 @@ final class TaskFeedModel {
     static let runsPerRoutine = 5
     static let maxBoards = 6
     static let maxReplyReads = 8
+    /// Ledger runs per Bot: more than the feed's runs reads (8 routines, 5 runs each) ever pair with.
+    static let deliveriesPerBot = 100
     static let refreshInterval: Duration = .seconds(30)
 
     init(workspace: BotWorkspace) {
@@ -124,11 +129,14 @@ final class TaskFeedModel {
             bots: shown, routines: routines, runs: runs, sessions: sessions, cards: cards,
             ledger: app.needsYou.snapshot?.open ?? [],
             boardRequests: app.needsYouBoard.requests.filter { $0.id.gateway == workspace.id },
-            live: liveChats(for: shown, in: workspace), replies: replies, now: now, calendar: calendar)
+            live: liveChats(for: shown, in: workspace), replies: replies, deliveries: deliveries, now: now, calendar: calendar)
     }
 
     var nextWake: NextWake? {
-        NextWake.pick(routines: shownBots.flatMap { bot in (routines[bot] ?? []).map { (bot: bot, routine: $0) } }, now: .now)
+        let bots = shownBots
+        let selfSet = Set(bots.flatMap { bot in (deliveries[bot]?.jobs ?? [:]).filter(\.value.setByBot).keys })
+        return NextWake.pick(routines: bots.flatMap { bot in (routines[bot] ?? []).map { (bot: bot, routine: $0) } },
+                             setByBot: selfSet, now: .now)
     }
 
     /// Each shown Bot's chats with something going on now: its Bot Chat, and any session of its own
@@ -187,8 +195,11 @@ final class TaskFeedModel {
         var gaps: Set<Gap> = []
         var routines: [String: [BotRoutine]] = [:]
         var sessions: [String: [HermesSession]] = [:]
+        var deliveries: [String: CronDeliveries] = [:]
         for bot in bots.map(\.name) {
             async let listed = Self.recentSessions(client, profile: bot)
+            // One call per Bot; a box without the route answers 404 and the rows read as before (§3).
+            async let delivered = client.cronDeliveries(bot: bot, since: since, limit: Self.deliveriesPerBot)
             do {
                 routines[bot] = try await roster.routines(for: bot)
             } catch is CancellationError {
@@ -203,6 +214,11 @@ final class TaskFeedModel {
             } else {
                 sessions[bot] = self.sessions[bot]
                 gaps.insert(.sessions)
+            }
+            switch await delivered {
+            case .read(let read): deliveries[bot] = read
+            case .notInstalled: break
+            case .failed: deliveries[bot] = self.deliveries[bot]
             }
             guard !Task.isCancelled else { return }
         }
@@ -222,6 +238,7 @@ final class TaskFeedModel {
         if cards == nil { gaps.insert(.board) }
         self.routines = routines
         self.sessions = sessions
+        self.deliveries = deliveries
         self.runs = runs
         self.cards = cards ?? self.cards
         self.gaps = gaps
@@ -278,9 +295,11 @@ final class TaskFeedModel {
     private func readReplies(roster: BotRoster) async {
         let wanted = TaskFeedBuilder.entries(
             bots: bots.map(\.name), routines: routines, runs: runs, sessions: sessions, cards: [], ledger: [],
-            boardRequests: [], live: [], replies: replies, now: .now, calendar: .current)
+            boardRequests: [], live: [], replies: replies, deliveries: deliveries, now: .now, calendar: .current)
             .filter { entry in
-                guard case .routine = entry.wake, entry.outcome == .none, let id = entry.sessionID else { return false }
+                // A run that reached the person still needs its first line ("Sent you: …").
+                guard case .routine = entry.wake, entry.outcome == .none || entry.outcome == .sent(nil),
+                      let id = entry.sessionID else { return false }
                 return replies[id] == nil && !unreadableReplies.contains(id)
             }
             .prefix(Self.maxReplyReads)
