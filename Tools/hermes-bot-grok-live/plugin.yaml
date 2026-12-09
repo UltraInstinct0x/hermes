@@ -1,0 +1,8 @@
+name: hermes-bot-grok-live
+version: "0.1.0"
+description: >-
+  Grok Live for Hermes Neo: relays the app's realtime voice socket to xAI (wss://api.x.ai/v1/realtime) with this
+  box's SuperGrok sign-in (hermes auth add xai-oauth), else XAI_API_KEY. Frames pass both ways unchanged; the
+  credential never leaves the box and is never logged. Dashboard routes only (status and socket), no tools, no
+  hooks, no core change. Ported from Hermes Conduit (MIT).
+author: "hermes-bot-web-spike (box plugin)"

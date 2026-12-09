@@ -1,0 +1,9 @@
+name: hermes-bot-phone
+version: "0.1.0"
+description: >-
+  Neo's iPhone as a connected app for the Bots. Neo shares the calendar, reminders, the alarms Bots
+  set and the Shortcuts the person lists, when they turn each on; the neo_calendar and neo_phone tools
+  read that copy and queue changes (events, reminders, alarms, timers, Shortcut runs) the phone applies
+  with the person's approval. A wake goes through hermes-bot-push's BFF intake. Data lives in the Hermes
+  root (hermes-bot-phone/phone.sqlite3). Delegated subagents are refused. No hermes-agent core change.
+author: "UltraInstinct0x"

@@ -1,0 +1,14 @@
+name: hermes-bot-call-owner
+version: "0.1.0"
+description: >-
+  Adds the call_owner, end_call and go_standby tools (toolset call_owner) so a Hermes Bot profile can ring the owner's
+  iPhone and hang up (S27 R9), and the voice profile can go to standby (listen for a wake word, call stays open). Both post one small request to the Hermes Bot BFF over loopback with the shared
+  intake secret and return its decision at once (ringing, ended, standby or refused: why); they never wait for an answer,
+  need no chat session (cron and routine turns work too) and fail quiet: a dead or switched-off BFF is a refused
+  result, never an exception. The reason text is never logged here. set_alarm is a later slice. No hermes-agent
+  core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - call_owner
+  - end_call
+  - go_standby

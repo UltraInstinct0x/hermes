@@ -1,0 +1,10 @@
+name: hermes-bot-voice-delegate
+version: "0.1.0"
+description: >-
+  Adds the voice_delegate tool (toolset desktop_ui) for the Hermes Bot app's lite voice agent: it
+  hands real work to the main bot by emitting the voice.delegate desktop event with the corrected
+  request. The app submits it to the main bot's Bot Chat as an ordinary user message. It is NOT a
+  message_agent call and does not touch the other agent. No core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - voice_delegate

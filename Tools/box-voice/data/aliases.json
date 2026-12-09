@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "version": "2026-10-10.4",
+  "description": "Transcript alias table: a deterministic correction applied to FINAL speech-recognition text. The recognizer spells words as they sound in Turkish (it wrote 'cat' with a c-cedilla for 'chat'); hotwords cannot fix that, a small reviewed table can. Single source of truth: the box applies it in the box-voice STT provider and serves it to clients (GET /api/plugins/box-voice/aliases); the Mac app, phone PWA and later Swift apply the SAME rules to engines that do not go through the box. Matching ignores case and Turkish diacritics, so write rules in plain ASCII, lower case. Check a change with `python3 aliases.py validate data/aliases.json` (runs every example and negative, and checks the table is idempotent) before deploying; propose new rules with tools/propose_aliases.py.",
+  "rules": [
+    {
+      "id": "chat-page",
+      "kind": "contextual",
+      "from": ["cat", "cet", "cad", "fed"],
+      "to": "chat",
+      "before": ["sayfa", "sayfasi", "sayfasini", "sayfayi", "sayfaya", "ac", "acar", "acin", "kapat", "kapatir", "goster", "gosterir", "pencere", "penceresi", "penceresini", "pencereyi", "penceresine"],
+      "note": "A word in `from` is replaced only when the word right after it is in `before`, so an ordinary 'cat' or 'fed' in a sentence is never touched. The model writes 'cat' with a c-cedilla for 'chat'; matching folds diacritics.",
+      "examples": [
+        { "in": "Çat penceresini göster", "out": "chat penceresini göster" },
+        { "in": "cat sayfasini ac", "out": "chat sayfasini ac" },
+        { "in": "Cet ac", "out": "chat ac" },
+        { "in": "fed kapat.", "out": "chat kapat." }
+      ],
+      "negatives": ["my cat is sleeping", "fed faiz oranini", "cad cizimini gonder", "kedi cat food yedi"]
+    },
+    {
+      "id": "supersaiyan-dev",
+      "kind": "phrase",
+      "from": ["super sayyan nokta dev", "super sayam nokta dev", "super sayan nokta dev", "super sayiyan nokta dev", "superayam nokta dev", "super sayen nokta dev", "super saien nokta dev", "super sayin nokta dev"],
+      "to": "supersaiyan.dev",
+      "note": "The owner's domain, spoken as 'nokta dev'.",
+      "examples": [
+        { "in": "super sayyan nokta dev sitesini ac", "out": "supersaiyan.dev sitesini ac" },
+        { "in": "Süper sayam nokta dev", "out": "supersaiyan.dev" },
+        { "in": "süper sayen nokta dev", "out": "supersaiyan.dev" }
+      ],
+      "negatives": ["super sayan bir film izledim", "nokta dev yazilim"]
+    },
+    {
+      "id": "bota-sor",
+      "kind": "phrase",
+      "from": ["botasor", "bot'a sor", "bot a sor"],
+      "to": "bota sor",
+      "note": "The 'bota sor' command spelled as one word or with a stray apostrophe.",
+      "examples": [
+        { "in": "botasor bunu", "out": "bota sor bunu" },
+        { "in": "bot'a sor", "out": "bota sor" }
+      ],
+      "negatives": ["bota sor", "bot sorunu cozdum"]
+    },
+    {
+      "id": "hermes-agent",
+      "kind": "phrase",
+      "from": ["hermes agend", "hermes agemd", "hermes ajent", "hermes acent", "hermes aycand", "hermez agent", "hermez agend", "ermez agent", "ermez agend", "her mes agent", "her mes agend"],
+      "to": "Hermes Agent",
+      "note": "The product name 'Hermes Agent'. Observed in the owner's own calls (shadow log 2026-10-10): the recognizer wrote 'hermes agend', 'ermez agent', 'her mesele'. Only phrases with both words are matched, so 'hermes' alone is never touched. Must come before agent-word (rules apply in order).",
+      "examples": [
+        { "in": "hermes agend nasil kurulur", "out": "Hermes Agent nasil kurulur" },
+        { "in": "agemd ermez agent", "out": "agent Hermes Agent" },
+        { "in": "Hermez agent ile baglan", "out": "Hermes Agent ile baglan" }
+      ],
+      "negatives": ["hermes bota sor", "hermes agent", "ermez bir is"]
+    },
+    {
+      "id": "prime-agent",
+      "kind": "phrase",
+      "from": ["brime agent", "brime ajan", "prime aydint acent", "prime aydinat acent", "prayim agent", "brime agend", "prime agend", "prima agend", "preme agend", "prima agent"],
+      "to": "Prime Agent",
+      "note": "The tool 'Prime Agent', which the recognizer spells the way it sounds in Turkish.",
+      "examples": [
+        { "in": "brime agent nasil kurulur", "out": "Prime Agent nasil kurulur" },
+        { "in": "prime aydınt acent kurulumu", "out": "Prime Agent kurulumu" }
+      ],
+      "negatives": ["prime video izleyelim", "agent kurulumu nasil"]
+    },
+    {
+      "id": "agent-word",
+      "kind": "phrase",
+      "from": ["agend", "agemd", "aycand", "heyecand", "ajent"],
+      "to": "agent",
+      "note": "The word 'agent' written the way it sounds in Turkish. Every `from` entry is a non-word in Turkish and English, so no context is needed.",
+      "examples": [
+        { "in": "agend degil baska bir sey", "out": "agent degil baska bir sey" },
+        { "in": "heyecand diye aratacagiz", "out": "agent diye aratacagiz" }
+      ],
+      "negatives": ["agent kurulumu nasil", "heyecan verici", "ajanda hazirla"]
+    }
+  ]
+}

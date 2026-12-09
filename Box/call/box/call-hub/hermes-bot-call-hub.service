@@ -1,0 +1,45 @@
+# Hermes Bot call hub (S19): a user unit, like hermes-bot-bff.service. Install on the box with
+#   cp hermes-bot-call-hub.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# (README.md, "Install" has the whole sequence). Nothing secret lives in this file.
+#
+# Why the odd-looking values (all measured on the box on 2026-10-12, see README.md):
+#   - the BFF already owns 127.0.0.1:8791, so the hub takes 8792;
+#   - the gateway (`hermes serve`) is on 127.0.0.1:9119, not the code's 19119 default;
+#   - the BFF runs with HERMES_HOME=~/.hermes/profiles/hermesbot, so the shared secret and the call state
+#     get an explicit directory both sides can name (the BFF is pointed at it with BFF_CALL_HUB_SECRET_FILE).
+[Unit]
+Description=Hermes Bot call hub (server-held voice calls, loopback only)
+After=network-online.target hermes-serve.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The deploy script rsyncs a repo-shaped tree here: box/call-hub/, electron/ and vendor/ next to each other.
+WorkingDirectory=/home/ubuntu/hermes-bot/call-hub
+ExecStart=/home/ubuntu/.hermes/tools/node-26.7.0-linux-arm64/bin/node /home/ubuntu/hermes-bot/call-hub/box/call-hub/server.mjs
+Environment=HERMES_HOME=/home/ubuntu/.hermes
+Environment=HERMES_BOT_HUB_PORT=8792
+Environment=HERMES_BOT_HUB_GATEWAY_URL=http://127.0.0.1:9130
+Environment=HERMES_BOT_HUB_GATEWAY_ID=oracle
+Environment=HERMES_BOT_HUB_STATE_DIR=/home/ubuntu/.hermes/runtime/bot-hub
+# The gateway token: the same 0600 file the BFF and `hermes serve` read (it holds
+# HERMES_DASHBOARD_SESSION_TOKEN; the hub accepts that name). Never copy its value anywhere.
+EnvironmentFile=/home/ubuntu/.secrets/hermes-serve.env
+# The BFF shared secret needs NO EnvironmentFile: the hub creates a 0600 `hub-secret` file in the state
+# directory on first start and the BFF reads that file. To pin it from the environment instead, add a
+# 0600 file with HERMES_BOT_HUB_SECRET=<64 hex characters> and list it here (README.md, "The shared secret"):
+# EnvironmentFile=-/home/ubuntu/.secrets/hermes-bot-hub.env
+Restart=on-failure
+RestartSec=3
+# A hub that crashes in a loop must not hammer the gateway: five starts a minute, then it waits.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+NoNewPrivileges=true
+PrivateTmp=true
+# Calls are small (no audio is stored); a runaway process is cut at 512 MiB.
+MemoryMax=512M
+# SIGTERM ends calls cleanly (the hub closes each with a closing event); give it a few seconds.
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

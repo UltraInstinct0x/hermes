@@ -1,0 +1,13 @@
+name: hermes-bot-push
+version: "0.2.0"
+description: >-
+  Observer only. Hooks official gateway session prompts and legacy human-input events
+  (on_human_input_request and on_human_input_resolved) and posts a small event to the Hermes Bot BFF over loopback with a shared
+  secret, so the BFF can push the owner's iPhone (Live Activity, alert) when a bot waits on an approval or a
+  question. It reads the profile's request ledger read-only to name the real request, its deadline and its
+  choices. Since 0.2.0 (S25) it also observes pre_llm_call, pre_tool_call, post_tool_call, on_session_end,
+  subagent_start and subagent_stop to report what runs right now (tool names and task counts, no message text)
+  for the running-session summary of the always-on bubble; HERMES_BOT_PUSH_RUNNING=0 turns that off. It never
+  answers, approves or blocks anything, fails quiet with a journal line, and sends no prompt text for sudo or
+  secret requests. No hermes-agent core change.
+author: "hermes-bot-web-spike (box plugin)"

@@ -1,0 +1,19 @@
+[Unit]
+Description=Supertonic 3 multilingual TTS (sentence-streamed) for Hermes - loopback only
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/supertonic-tts
+Environment=HF_HUB_OFFLINE=1
+ExecStart=/home/ubuntu/supertonic-tts/.venv/bin/python /home/ubuntu/supertonic-tts/supertonic_server.py --host 127.0.0.1 --port 8854 --steps 5
+Restart=always
+RestartSec=3
+# voice must not starve behind the rest of the box
+CPUWeight=300
+Nice=-5
+MemoryHigh=1500M
+MemoryMax=2200M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import re
+import threading
+import time
+from pathlib import Path
+
+LOGGER = logging.getLogger("hermes_bot_harness")
+PILOT_PROFILE = "hermesbot"
+SOURCE = re.compile(r"^[a-zA-Z0-9_-]{1,40}$")
+
+
+def side_effect(tool: str) -> str:
+    if tool in {"terminal", "process", "execute_code"}:
+        return "exec"
+    if tool in {"delegate_task", "delegate_join"}:
+        return "delegate"
+    if tool in {"read_file", "search_files", "session_search", "kanban_list", "kanban_show",
+                "mem0_search", "mem0_profile", "vault_read", "vault_search"}:
+        return "read"
+    if tool in {"write_file", "patch", "memory", "todo", "todo_write", "skill_manage",
+                "vault_write", "mem0_add"} or tool.startswith("kanban_"):
+        return "write"
+    if tool in {"web_search", "web_extract", "send_message", "call_owner"} or tool.startswith("browser_"):
+        return "network"
+    return "unknown"
+
+
+class BufferedReceipts:
+    def __init__(self, path: Path):
+        from .receipts import Receipts
+
+        self.store = Receipts(path)
+        self.queue = queue.Queue(maxsize=256)
+        self.closed = threading.Event()
+        self.thread = threading.Thread(target=self._run, name="hermes-bot-harness", daemon=True)
+
+    def _run(self):
+        while not self.closed.is_set() or not self.queue.empty():
+            try:
+                receipt = self.queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                self.store.add(receipt)
+            except Exception as exc:
+                LOGGER.warning("shadow receipt could not be persisted: %s", type(exc).__name__)
+            finally:
+                self.queue.task_done()
+
+    def submit(self, receipt: Receipt):
+        if self.closed.is_set():
+            return
+        try:
+            self.queue.put_nowait(receipt)
+        except queue.Full:
+            return
+
+    def close(self):
+        self.closed.set()
+
+
+class Observer:
+    def __init__(self, ctx, home: Path, writer: BufferedReceipts, wake_chats: frozenset[tuple],
+                 board: str, board_db: Path | None):
+        from .rules import Rules
+
+        self.ctx = ctx
+        self.rules = Rules.from_settings(ctx.get_config, self._rule_receipt, PILOT_PROFILE)
+        self.home = home
+        self.writer = writer
+        self.wake_chats = wake_chats
+        self.board = board
+        self.board_db = board_db
+
+    def guard(self, callback):
+        def observe(**payload):
+            try:
+                from hermes_constants import get_hermes_home
+
+                if self.ctx.profile_name == PILOT_PROFILE and get_hermes_home().absolute() == self.home:
+                    return callback(**payload)
+            except Exception as exc:
+                LOGGER.warning("shadow hook failed: %s", type(exc).__name__)
+        return observe
+
+    def _receipt(self, source: str, account: str, cursor: str, provenance: str, importance=0):
+        from .receipts import TTL, Receipt, opaque
+
+        now = time.time()
+        self.writer.submit(Receipt(source, account, cursor, opaque(source, account, cursor),
+                                   provenance, importance, now, now + TTL))
+
+    def admitted(self, *, platform="", source=None, message_id=None, **kwargs):
+        from .receipts import opaque
+        from .wake import Signal, importance
+
+        if not isinstance(source, dict) or not isinstance(platform, str) or SOURCE.fullmatch(platform) is None:
+            return
+        chat = source.get("chat_id")
+        if not isinstance(chat, str) or not chat or not message_id or source.get("platform") != platform:
+            return
+        if source.get("profile") not in (None, "", PILOT_PROFILE):
+            return
+        route = opaque(platform, str(source.get("scope_id") or ""), chat,
+                       str(source.get("thread_id") or ""))
+        provenance = "gateway-admitted:" + platform
+        sender = source.get("user_id")
+        relevant = source.get("chat_type") == "dm" and not source.get("shared_session") \
+            and not source.get("scope_id") and not source.get("thread_id") \
+            and isinstance(sender, str) and (platform, chat, sender) in self.wake_chats
+        score, _ = importance(Signal("chat", "owner_route", authorized=relevant, verified=True))
+        if score:
+            provenance += ":" + opaque(platform, chat, sender)
+        self._receipt("chat", route, opaque(str(message_id)), provenance, importance=score)
+
+    def before_llm(self, *, session_id="", **kwargs):
+        from .native import turn_view
+
+        if isinstance(session_id, str) and session_id:
+            return turn_view(self.home, self._permitted_board(), PILOT_PROFILE, session_id)
+
+    def _permitted_board(self):
+        if self.board_db is None:
+            return None
+        # Worker process pins only suppress board data; they never select a profile or DB.
+        pinned_board = os.environ.get("HERMES_KANBAN_BOARD")
+        pinned_db = os.environ.get("HERMES_KANBAN_DB")
+        if (os.environ.get("HERMES_DELEGATED_CHILD_CONTEXT")
+                or (pinned_board and pinned_board != self.board)
+                or (pinned_db and Path(pinned_db).resolve() != self.board_db.resolve())
+                or (os.environ.get("HERMES_KANBAN_TASK") and not pinned_db)):
+            return None
+        return self.board_db
+
+    def _tool(self, stage, tool_name, session_id, turn_id, tool_call_id, status="", duration_ms=None):
+        from .receipts import opaque
+
+        if not isinstance(tool_name, str) or not tool_call_id:
+            return
+        cls = side_effect(tool_name)
+        suffix = ":" + status if status in {"ok", "success", "error", "blocked", "failure"} else ""
+        if type(duration_ms) is int and duration_ms >= 0:
+            suffix += f":{min(duration_ms, 86400000)}ms"
+        self._receipt("tool-" + stage, opaque(str(session_id or "")),
+                      opaque(str(turn_id or ""), str(tool_call_id)), cls + suffix)
+
+    def _rule_receipt(self, rule, provenance, session_id, turn_id, tool_call_id):
+        from .receipts import opaque
+
+        self._receipt("rule", opaque(str(session_id or "")),
+                      opaque(str(turn_id or ""), str(tool_call_id or ""), rule), provenance)
+
+    def before_tool(self, *, tool_name="", args=None, session_id="", turn_id="", tool_call_id="", **kwargs):
+        self._tool("before", tool_name, session_id, turn_id, tool_call_id)
+        if isinstance(tool_name, str):
+            return self.rules.before_tool(tool_name, args, str(session_id or ""), str(turn_id or ""),
+                                          str(tool_call_id or ""))
+
+    def transform_result(self, *, tool_name="", result=None, session_id="", turn_id="", tool_call_id="",
+                         **kwargs):
+        if isinstance(tool_name, str):
+            return self.rules.transform_result(tool_name, result, str(session_id or ""), str(turn_id or ""),
+                                               str(tool_call_id or ""))
+
+    def after_tool(self, *, tool_name="", session_id="", turn_id="", tool_call_id="", status="",
+                   duration_ms=None, **kwargs):
+        self._tool("after", tool_name, session_id, turn_id, tool_call_id, status, duration_ms)
+
+    def compaction(self, *, session_id="", old_session_id="", kind="", reason="", before_tokens=None,
+                   after_tokens=None, messages_removed=None, **kwargs):
+        from .receipts import opaque
+
+        if not session_id:
+            return
+        fingerprint = opaque(str(old_session_id or ""), str(kind or ""), str(reason or ""),
+                             str(before_tokens), str(after_tokens), str(messages_removed))
+        counts = ":".join(str(min(n, 10**9)) if type(n) is int and n >= 0 else "-"
+                          for n in (before_tokens, after_tokens, messages_removed))
+        self._receipt("compaction", opaque(str(session_id)), fingerprint, "post-commit:" + counts)
+
+
+def register(ctx):
+    from hermes_constants import get_default_hermes_root, get_hermes_home
+    from .email_source import EmailSource
+
+    profile = ctx.profile_name
+    if profile != PILOT_PROFILE:
+        return
+    home = get_hermes_home().absolute()
+    if home.parent.name != "profiles" or home.name != PILOT_PROFILE:
+        return
+    allowlist = ctx.get_config("profiles", [PILOT_PROFILE])
+    if not isinstance(allowlist, list) or PILOT_PROFILE not in allowlist:
+        return
+    configured_chats = ctx.get_config("wake_chats", [])
+    wake_chats = frozenset(
+        tuple(value) for value in configured_chats
+        if isinstance(value, list) and len(value) == 3 and all(isinstance(item, str) and item for item in value)
+    ) if isinstance(configured_chats, list) else frozenset()
+    root = get_default_hermes_root(home=home)
+    board = ctx.get_config("kanban_board", "default")
+    board_db = None
+    if isinstance(board, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", board):
+        board_db = root / "kanban.db" if board == "default" else root / "kanban" / "boards" / board / "kanban.db"
+    receipt_path = root / "plugin-data" / "hermes-bot-harness" / profile / "receipts.sqlite3"
+    writer = BufferedReceipts(receipt_path)
+    observer = Observer(ctx, home, writer, wake_chats, board if board_db else "", board_db)
+    for name, callback in (
+        ("post_gateway_admission", observer.admitted),
+        ("pre_llm_call", observer.before_llm),
+        ("pre_tool_call", observer.before_tool),
+        ("post_tool_call", observer.after_tool),
+        ("transform_tool_result", observer.transform_result),
+        ("post_compaction", observer.compaction),
+    ):
+        ctx.register_hook(name, observer.guard(callback))
+    ctx.on_unload(writer.close)
+    writer.thread.start()
+    LOGGER.info("shadow observation armed for %s; email=%s; rules=%s", profile,
+                EmailSource.from_config(ctx.get_config("email", {})).status(),
+                ",".join(f"{rule}:{mode}" for rule, mode in observer.rules.modes.items()))
+    return writer

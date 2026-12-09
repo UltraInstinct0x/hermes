@@ -1,0 +1,9 @@
+name: hermes-bot-layout
+version: "0.1.0"
+description: >-
+  Adds the app_layout tool (toolset desktop_ui) for the Hermes Bot app. Its description carries
+  the full pane/tab layout grammar from grammar.txt, so the model sees it every turn without
+  loading a skill. Emits layout.apply exactly like the built-in apply_layout. No core change.
+author: "hermes-bot-web-spike (box plugin)"
+provides_tools:
+  - app_layout

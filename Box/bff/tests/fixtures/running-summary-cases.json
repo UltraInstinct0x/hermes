@@ -1,0 +1,65 @@
+{
+  "about": "S25: one table for the running-session summary of the Hermes bubble. Box/bff/running-summary.mjs (tests/running-summary.test.mjs) and HermesKit RunningSummary (RunningSummaryTests.swift) must both give `expect` for `rows`. startedAt is epoch seconds.",
+  "cases": [
+    {
+      "name": "nothing runs: no rows, nothing more",
+      "rows": [],
+      "expect": { "running": [], "runningMore": 0 }
+    },
+    {
+      "name": "a turn with a running tool says Using and the tool words",
+      "rows": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "tool": "read_file" }],
+      "expect": { "running": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "line": "Using read file" }], "runningMore": 0 }
+    },
+    {
+      "name": "a turn between tools says Working, nothing invented",
+      "rows": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000 }],
+      "expect": { "running": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "line": "Working" }], "runningMore": 0 }
+    },
+    {
+      "name": "one delegated task shows its topic, first clause, verb lower-cased",
+      "rows": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000100, "working": 1, "goal": "Research the iOS Live Activity limits: budget, size and lifetime. Then report." }],
+      "expect": { "running": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000100, "line": "Working in a chat: research the iOS Live Activity limits" }], "runningMore": 0 }
+    },
+    {
+      "name": "several tasks of one call are ONE row with counts",
+      "rows": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000100, "working": 2, "done": 1, "failed": 1 }],
+      "expect": { "running": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000100, "line": "Opened 4 chats" }], "runningMore": 0 }
+    },
+    {
+      "name": "a task group with nothing working is not shown",
+      "rows": [{ "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000100, "working": 0, "done": 3 }],
+      "expect": { "running": [], "runningMore": 0 }
+    },
+    {
+      "name": "at most two rows, longest running first, a turn before tasks on a tie, the rest counted",
+      "rows": [
+        { "botKey": "oracle::alan", "botName": "alan", "kind": "turn", "startedAt": 1791000300, "tool": "web_search" },
+        { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000000, "working": 3 },
+        { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "tool": "terminal" },
+        { "botKey": "mac::coder", "botName": "coder", "kind": "turn", "startedAt": 1791000200 }
+      ],
+      "expect": {
+        "running": [
+          { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "line": "Using terminal" },
+          { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000000, "line": "Opened 3 chats" }
+        ],
+        "runningMore": 2
+      }
+    },
+    {
+      "name": "a long tool name and goal are clipped on a word boundary with one ASCII ellipsis",
+      "rows": [
+        { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "tool": "mcp__github__create_or_update_file_contents_in_the_repository" },
+        { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000050, "working": 1, "goal": "Write a very long and detailed migration guide for every single module in the repository" }
+      ],
+      "expect": {
+        "running": [
+          { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "turn", "startedAt": 1791000000, "line": "Using mcp github create or update file contents in the..." },
+          { "botKey": "oracle::hermesbot", "botName": "hermesbot", "kind": "tasks", "startedAt": 1791000050, "line": "Working in a chat: write a very long and detailed migration..." }
+        ],
+        "runningMore": 0
+      }
+    }
+  ]
+}

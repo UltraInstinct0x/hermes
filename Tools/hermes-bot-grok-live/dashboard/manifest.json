@@ -1,0 +1,9 @@
+{
+  "name": "hermes-bot-grok-live",
+  "label": "Grok Live",
+  "description": "Relays Hermes Neo's Grok Live calls to xAI with this box's sign-in (GET /api/plugins/hermes-bot-grok-live/status, WS /api/plugins/hermes-bot-grok-live/socket). No dashboard page.",
+  "version": "0.1.0",
+  "tab": { "path": "/hermes-bot-grok-live", "hidden": true },
+  "slots": [],
+  "api": "plugin_api.py"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "hermes-bot-harness",
+  "label": "Bot harness",
+  "description": "Cron run outcomes for Hermes Neo's Tasks feed (GET /api/plugins/hermes-bot-harness/runs). Read-only, no dashboard page.",
+  "version": "0.3.0",
+  "tab": { "path": "/hermes-bot-harness", "hidden": true },
+  "slots": [],
+  "api": "plugin_api.py"
+}
