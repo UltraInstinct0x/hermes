@@ -52,6 +52,7 @@ struct RootView: View {
                         // `-HERMES_OPEN tasks|skills|bot:<name>` opens a page (screenshots).
                         switch UserDefaults.standard.string(forKey: "HERMES_OPEN") {
                         case "tasks": workspace.selection = .tasks
+                        case "feed": workspace.selection = .feed
                         case "skills": workspace.selection = .skills
                         case "learned":
                             // With `-HERMES_LEARNED map|tidying|skill:<id>|select:<id>`.
@@ -1166,6 +1167,12 @@ struct DetailView: View {
             case .needsYou:
                 #if HERMES_NEO
                 NeedsYouHub()
+                #else
+                EmptyView()
+                #endif
+            case .feed:
+                #if HERMES_NEO
+                TaskFeedScreen(workspace: workspace)
                 #else
                 EmptyView()
                 #endif

@@ -331,6 +331,9 @@ struct SidebarView: View {
             #if os(macOS)
             .background(KeptListAnchor())
             #endif
+        // Each Bot's run log (`docs/neo-tasks.md`), where Skills was.
+        DestinationRow(workspace: workspace, title: "Tasks", symbol: "checklist", item: .feed)
+            .accessibilityIdentifier("tasks.feed")
         #else
         DestinationRow(workspace: workspace, title: "Tasks", symbol: "calendar.badge.clock", item: .tasks, shortcut: "⇧⌘1")
             #if os(macOS)
@@ -347,8 +350,8 @@ struct SidebarView: View {
     /// section), so states centre in the space below them.
     private var navigationHeight: CGFloat {
         #if HERMES_NEO
-        // Needs You adds a row; Skills, and in Bots mode All Bots, are in the gateway menu instead.
-        let hub = SidebarMetrics.rowHeight - CGFloat(botRoster == nil ? 1 : 2) * SidebarMetrics.rowHeight
+        // Needs You and Tasks add rows; Skills, and in Bots mode All Bots, are in the gateway menu instead.
+        let hub = 2 * SidebarMetrics.rowHeight - CGFloat(botRoster == nil ? 1 : 2) * SidebarMetrics.rowHeight
         #else
         let hub: CGFloat = 0
         #endif

@@ -778,6 +778,15 @@ Access is checked before Hermes's key, so a sign-in page never reads as a wrong 
 refusal is told apart from a dropped connection as
 [connecting-and-voice.md](connecting-and-voice.md) §11.2 says.
 
+### 4.25 Tasks (Hermes Neo)
+
+Tasks reads what Bot Mode already has ([neo-tasks.md](neo-tasks.md) §7), so its setup is Bot
+Mode's. Without Bot Mode: the hub's unlinked note (`GatewaySetup.needsBotMode`) with Edit Gateway,
+and no rows. A read that fails (routines, a Bot's recent chats, the Board) keeps the rows it had
+and shows one line, "Couldn't check: the Board. Rows from there may be missing.", with Check again.
+A gateway without the Board (`/api/plugins/kanban/boards` 404) has no card rows and no line: the
+Board's own state is §4.8.
+
 ## 5. Mocks and launch flags
 
 `Tools/mock-hermes/setup.py` serves each "not set up" state: start the backend with `--setup

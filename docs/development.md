@@ -1124,6 +1124,18 @@ pauses the dispatcher or refuses the socket (the app then polls every 5 s), and 
 `-HERMES_BOARD_COLUMN <column>`, `-HERMES_BOARD_CARD <card id>` and
 `-HERMES_BOARD_SHEET new|assign|reopen|watch|edit`.
 
+And what Hermes Neo's Tasks reads ([neo-tasks.md](neo-tasks.md) §2), with no new routes: a Bot's own
+`GET /api/sessions?profile=<bot>` (its stored rows with `parent_session_id` and `created_source`,
+the Bot Chat left out, helper runs only for Research Buddy, whose `sessions.show_subagents` is on;
+an unknown profile gets Hermes's 404). Research Buddy has a one-time routine ("Check the flight to
+Lisbon", `repeat: "once"`, due in 30 minutes), a webhook session two hours ago with a helper under
+it, a `[SILENT]` digest run 100 minutes ago and the run of a removed routine ("Check the flight to
+Porto", `cron_job_porto_<time>`, a `cron` session no listed job's runs claim) 150 minutes ago; Ops a failed disk report 70 minutes
+ago. On the Board, Ops's running swift-collections card names the Telegram chat that asked for it
+(`tg_ops_bump`, in Ops's profile), and Research Buddy finished "Summarise the KV cache paper" 20
+minutes ago. The new rows are seeded by minutes ago, so they stay under Today whatever the hour
+(after midnight some fall under Yesterday). `-HERMES_OPEN feed` opens Tasks.
+
 And the Inspector (`Tools/mock-hermes/inspector.py`): a "Hermes Site" project
 (`/Users/studio/Code/hermes-site`) with files (`/api/fs/*`), git status and review with four
 changed files, staging, commits, pushes and pull requests (`/api/git/*`), a dev server on
