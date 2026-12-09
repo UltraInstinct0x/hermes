@@ -99,7 +99,7 @@ struct NeoNavStacksView: View {
                 model.stacks.showList()
             } else {
                 model.stacks.popped()
-                workspace.pick(model.root(stacks.current, in: workspace))
+                reselectRoot(of: stacks.current)
             }
         }
         .onChange(of: workspace.chatListRequests) { model.stacks.showList() }
@@ -177,10 +177,17 @@ struct NeoNavStacksView: View {
             guard !shown, stacks.current == slot, stacks.page != nil else { return }
             model.stacks.popped()
             guard slot != .one else { return }
-            Task { @MainActor in
-                guard model.stacks.current == slot, model.stacks.page == nil else { return }
-                workspace.pick(model.root(slot, in: workspace))
-            }
+            reselectRoot(of: slot)
+        }
+    }
+
+    /// Selects the slot's root again once this update is over, unless something else moved the
+    /// nav meanwhile: a link that asks for the list (`chatListRequests`) comes in the same update
+    /// as the screen it closes, and wins.
+    private func reselectRoot(of slot: NeoNavSlot) {
+        Task { @MainActor in
+            guard model.stacks.current == slot, model.stacks.page == nil else { return }
+            workspace.pick(model.root(slot, in: workspace))
         }
     }
 
