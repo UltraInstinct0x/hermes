@@ -53,6 +53,7 @@ struct RootView: View {
                         switch UserDefaults.standard.string(forKey: "HERMES_OPEN") {
                         case "tasks": workspace.selection = .tasks
                         case "feed": workspace.selection = .feed
+                        case "needsYou": workspace.selection = .needsYou
                         case "skills": workspace.selection = .skills
                         case "learned":
                             // With `-HERMES_LEARNED map|tidying|skill:<id>|select:<id>`.
@@ -798,6 +799,9 @@ struct MainView: View {
 
     var body: some View {
         splitView
+            #if HERMES_NEO && os(iOS)
+            .modifier(NeoNavShell(workspace: workspace, isCompact: horizontalSizeClass == .compact))
+            #endif
             // Replies' pictures from the gateway itself show by themselves (`WebLink.isOnGateway`).
             .environment(\.gatewayHosts, workspace.bot.hosts)
             .modifier(BotSheets(workspace: workspace))
@@ -1249,6 +1253,9 @@ struct DetailView: View {
             GatewayFileSheet(file: file)
                 .environment(\.references, ReferenceContext(workspace: workspace))
         }
+        #if HERMES_NEO && os(iOS)
+        .modifier(NeoNavRootBack(workspace: workspace, isCompact: horizontalSizeClass == .compact))
+        #endif
     }
 
     /// The project's Board is on show; going back from it shows the project.

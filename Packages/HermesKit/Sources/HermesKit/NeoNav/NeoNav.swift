@@ -1,0 +1,171 @@
+import Foundation
+
+/// Hermes Neo's iPhone navigation (`docs/neo-interface.md`, Bottom navigation): four icon slots under
+/// the composer. A tap opens what the slot has pinned; a long-press offers the slot's other places
+/// and pins the one picked. The slot that is lit follows the screen on show, so a link or a launch
+/// flag lights the slot that owns its screen without touching a pin.
+public enum NeoNavSlot: Int, CaseIterable, Sendable {
+    case one = 1, two, three, four
+}
+
+/// A place a slot can open.
+public enum NeoNavDestination: String, CaseIterable, Sendable {
+    case chats, bots, tasks, routines, board, projects, skills, needsYou
+
+    /// The slot that offers it.
+    public var slot: NeoNavSlot {
+        switch self {
+        case .chats, .bots: .one
+        case .tasks, .routines: .two
+        case .board, .projects, .skills: .three
+        case .needsYou: .four
+        }
+    }
+
+    /// Bots, Tasks and the Board come over Bot Mode: without it they leave their slot's options.
+    public var needsBotMode: Bool {
+        switch self {
+        case .bots, .tasks, .board: true
+        default: false
+        }
+    }
+}
+
+/// What each slot opens, kept per device (`NeoNavPinStore`). Only the person's own picks are
+/// stored: an unpinned slot follows its default, so a later default reaches it. A pick that isn't
+/// offered now (Board without Bot Mode, or a place a newer build added) falls back to the default
+/// and is kept, so it comes back when it is offered again.
+public struct NeoNavPins: Equatable, Sendable {
+    /// Raw destination values by slot number.
+    public private(set) var picks: [Int: String]
+    /// The one-time "touch and hold" hint has been shown and put away.
+    public private(set) var hasSeenHoldHint: Bool
+
+    public init(picks: [Int: String] = [:], hasSeenHoldHint: Bool = false) {
+        self.picks = picks
+        self.hasSeenHoldHint = hasSeenHoldHint
+    }
+
+    /// The slot's places, in the order the long-press row shows them.
+    public static func options(for slot: NeoNavSlot, botMode: Bool) -> [NeoNavDestination] {
+        let all: [NeoNavDestination] = switch slot {
+        case .one: [.chats, .bots]
+        case .two: [.tasks, .routines]
+        case .three: [.board, .projects, .skills]
+        case .four: [.needsYou]
+        }
+        return botMode ? all : all.filter { !$0.needsBotMode }
+    }
+
+    /// What an unpinned slot opens. Slot 2 opens Routines without Bot Mode, its only option then.
+    public static func defaultDestination(for slot: NeoNavSlot, botMode: Bool) -> NeoNavDestination {
+        switch slot {
+        case .one: .chats
+        case .two: botMode ? .tasks : .routines
+        case .three: .projects
+        case .four: .needsYou
+        }
+    }
+
+    /// A long-press offers a choice only where there is one: never on Needs You, nor on slots 1
+    /// and 2 without Bot Mode.
+    public static func offersChoice(_ slot: NeoNavSlot, botMode: Bool) -> Bool {
+        options(for: slot, botMode: botMode).count > 1
+    }
+
+    /// What a tap on the slot opens now.
+    public func destination(for slot: NeoNavSlot, botMode: Bool) -> NeoNavDestination {
+        let offered = Self.options(for: slot, botMode: botMode)
+        if let raw = picks[slot.rawValue], let pick = NeoNavDestination(rawValue: raw), offered.contains(pick) {
+            return pick
+        }
+        return Self.defaultDestination(for: slot, botMode: botMode)
+    }
+
+    /// Pins a place to its own slot. Needs You is fixed and takes no pin.
+    public mutating func pin(_ destination: NeoNavDestination) {
+        guard destination.slot != .four else { return }
+        picks[destination.slot.rawValue] = destination.rawValue
+    }
+
+    /// Whether to show the one-time hint: only while some slot offers a choice.
+    public func showsHoldHint(botMode: Bool) -> Bool {
+        !hasSeenHoldHint && NeoNavSlot.allCases.contains { Self.offersChoice($0, botMode: botMode) }
+    }
+
+    public mutating func holdHintSeen() {
+        hasSeenHoldHint = true
+    }
+}
+
+/// Where the window is, in the nav's terms (compact widths, where the chat list is the first
+/// screen and everything else is pushed over it).
+public enum NeoNavPlace {
+    /// The slot that owns the screen on show: the list and every chat are slot 1's, a chat opened
+    /// from a project's home is slot 3's like the project.
+    /// - Parameters:
+    ///   - showsDetail: the selected screen is pushed over the list (`CompactNavigation.showsDetail`).
+    ///   - parentProject: the project home a chat was opened from (`CompactNavigation.parentProject`).
+    public static func slot(selection: SidebarItem?, showsDetail: Bool, parentProject: String? = nil) -> NeoNavSlot {
+        guard showsDetail else { return .one }
+        switch selection {
+        case nil, .session: return parentProject == nil ? .one : .three
+        case .bot, .group: return .one
+        case .feed, .tasks: return .two
+        case .allProjects, .project, .board, .skills: return .three
+        case .needsYou: return .four
+        }
+    }
+
+    /// The place whose own screen is on show, or nil for a screen under one (a chat, a project's
+    /// home, the All Bots grid). A tap on a slot showing its pinned place does nothing more.
+    public static func destination(selection: SidebarItem?, mode: SidebarMode, showsDetail: Bool) -> NeoNavDestination? {
+        guard showsDetail else { return mode == .bots ? .bots : .chats }
+        switch selection {
+        case .feed: return .tasks
+        case .tasks: return .routines
+        case .board: return .board
+        case .allProjects: return .projects
+        case .skills: return .skills
+        case .needsYou: return .needsYou
+        case nil, .session, .bot, .group, .project: return nil
+        }
+    }
+}
+
+/// The board a Board pin opens.
+public enum NeoNavBoard {
+    /// The last board used on this gateway while its project is still listed. Opening a board
+    /// creates it when it's missing, so nothing else is guessed: with no board used yet (or its
+    /// project gone) the pin opens Projects, where each project has its Board row.
+    public static func project(lastUsed: String?, listed: (String) -> Bool) -> String? {
+        guard let lastUsed, listed(lastUsed) else { return nil }
+        return lastUsed
+    }
+}
+
+/// Saves the pins in the device's defaults, never per gateway.
+public enum NeoNavPinStore {
+    public static let key = "neo.nav.pins"
+
+    private struct Stored: Codable {
+        var picks: [String: String]
+        var hintSeen: Bool
+    }
+
+    public static func load(from defaults: UserDefaults) -> NeoNavPins {
+        guard let data = defaults.data(forKey: key),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return NeoNavPins() }
+        let picks = Dictionary(uniqueKeysWithValues: stored.picks.compactMap { key, value in
+            Int(key).map { ($0, value) }
+        })
+        return NeoNavPins(picks: picks, hasSeenHoldHint: stored.hintSeen)
+    }
+
+    public static func save(_ pins: NeoNavPins, to defaults: UserDefaults) {
+        let stored = Stored(picks: Dictionary(uniqueKeysWithValues: pins.picks.map { (String($0.key), $0.value) }),
+                            hintSeen: pins.hasSeenHoldHint)
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        defaults.set(data, forKey: key)
+    }
+}

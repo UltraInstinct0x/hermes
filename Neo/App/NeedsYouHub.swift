@@ -89,11 +89,18 @@ struct NeedsYouHub: View {
         }
     }
 
-    private func items(open: [LedgerRow]) -> [Item] {
-        let chats = workspaces.flatMap { workspace in
+    /// What "Waiting for you" counts, on every gateway: open requests, Board cards waiting for an
+    /// answer, and chats and group chats waiting on the person. The nav's Needs You badge shows it.
+    static func waitingCount(app: AppModel) -> Int {
+        (app.needsYou.snapshot?.open.count ?? 0) + app.needsYouBoard.requests.count + waitingChats(app: app).count
+    }
+
+    /// Chats and group chats waiting on the person that no request card already stands for.
+    private static func waitingChats(app: AppModel) -> [Item] {
+        app.bots.compactMap { app.workspaces[$0.id] }.flatMap { workspace in
             let sessions = workspace.allSessions.compactMap { session -> Item? in
                 guard workspace.matches(.needsYou, key: session.stableID),
-                      !feed.represents(session, in: workspace, app: app) else { return nil }
+                      !app.needsYou.represents(session, in: workspace, app: app) else { return nil }
                 return .chat(workspace, session)
             }
             let groups = (workspace.roster?.groupRooms.rooms ?? []).compactMap { room -> Item? in
@@ -101,6 +108,10 @@ struct NeedsYouHub: View {
             }
             return sessions + groups
         }
+    }
+
+    private func items(open: [LedgerRow]) -> [Item] {
+        let chats = Self.waitingChats(app: app)
         let pending = open.map {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }

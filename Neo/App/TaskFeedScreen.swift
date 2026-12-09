@@ -11,7 +11,9 @@ struct TaskFeedScreen: View {
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var opened: String?
+    @State private var showsRoutines = false
 
     private var model: TaskFeedModel { app.taskFeed(for: workspace) }
 
@@ -26,6 +28,9 @@ struct TaskFeedScreen: View {
                     unlinked
                 } else {
                     if model.bots.count > 1 { chips(model) }
+                    // On iPhone Routines shares the nav's slot 2 with Tasks: its row heads Tasks, as
+                    // the sidebar's row does on iPad and Mac (`docs/neo-interface.md`).
+                    if horizontalSizeClass == .compact { routinesRow }
                     if !model.hasLoaded {
                         SkeletonRows(count: 4)
                     } else {
@@ -68,6 +73,34 @@ struct TaskFeedScreen: View {
         .navigationDestination(item: $opened) { id in
             TaskFeedDetailView(model: model, workspace: workspace, entryID: id)
         }
+        .navigationDestination(isPresented: $showsRoutines) {
+            RoutineBoardScreen(workspace: workspace)
+        }
+    }
+
+    private var routinesRow: some View {
+        Button {
+            showsRoutines = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.body)
+                    .foregroundStyle(Theme.secondaryText)
+                    .frame(width: 24)
+                Text("Routines")
+                    .font(.body)
+                    .foregroundStyle(Theme.primaryText)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.tertiaryText)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(String(localized: "Every Bot's routines and the gateway's own."))
+        .accessibilityIdentifier("tasks.routines")
     }
 
     private func chips(_ model: TaskFeedModel) -> some View {
