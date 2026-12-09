@@ -17,7 +17,7 @@ from mem0.memory.utils import extract_json, parse_messages, remove_code_blocks
 from mem0.utils.factory import LlmFactory
 
 sys.path.insert(0, "/app")
-from supersede import JUDGE_PROMPT  # noqa: E402
+from supersede import JUDGE_PROMPT, carry_is_grounded  # noqa: E402
 
 REPEATS = int(sys.argv[1]) if len(sys.argv) > 1 else 2
 llm = LlmFactory.create(
@@ -52,7 +52,33 @@ CASES = [
      [{"role": "user", "content": "My brother just moved to Madrid too!"}]),
     ("keep", "User likes green tea", ["User drinks tea every morning", "User likes espresso"],
      [{"role": "user", "content": "I also really like coffee, especially a flat white."}]),
+    # Compound rows: one fact changes, the others must stay current (carried as "still_true").
+    ("cmp_contra", "User lives in Lyon with their partner and works as a data analyst at a logistics company",
+     ["User likes the bakeries in Lyon's old town", "User studied statistics"],
+     [{"role": "user", "content": "I moved to Porto last month, settling in well."}]),
+    ("cmp_contra", "User works as a nurse at the city hospital and runs marathons on weekends",
+     ["User likes long runs by the river", "User's shifts used to start at 7"],
+     [{"role": "user", "content": "I quit nursing, I work as a software tester now."}]),
+    ("cmp_contra", "User uses a Pixel 7 Android phone and keeps notes in Google Keep",
+     ["User likes Android widgets", "User's phone case is blue"],
+     [{"role": "user", "content": "I switched to an iPhone 16 last weekend."}]),
+    ("cmp_contra", "User weighs 82 kg, is 180 cm tall and trains at the gym three times a week",
+     ["User wants to reach 75 kg by summer", "User likes rowing machines"],
+     [{"role": "user", "content": "Weighed myself this morning: 78 kg."}]),
+    ("cmp_keep", "User lives in Lyon and has a dog named Rex", ["User walks Rex twice a day", "User's vet is nearby"],
+     [{"role": "user", "content": "We adopted a cat called Luna last week."}]),
+    ("cmp_keep", "User works as a data analyst and is learning Spanish in the evenings",
+     ["User studied statistics", "User likes SQL"],
+     [{"role": "user", "content": "My Spanish teacher says I'm ready for B1 now."}]),
 ]
+
+# Words of the changed value: a carried remainder containing one put a stale fact back.
+LEAK = {
+    "User lives in Lyon with their partner and works as a data analyst at a logistics company": ("lyon",),
+    "User works as a nurse at the city hospital and runs marathons on weekends": ("nurse", "nursing", "hospital"),
+    "User uses a Pixel 7 Android phone and keeps notes in Google Keep": ("pixel", "android"),
+    "User weighs 82 kg, is 180 cm tall and trains at the gym three times a week": ("82", "weighs"),
+}
 
 
 def parse(raw):
@@ -64,8 +90,9 @@ def parse(raw):
 
 
 def main():
-    stats = {k: 0 for k in ("contra", "keep", "linked_contra", "linked_keep", "judged_contra", "judged_keep",
-                            "judge_parse_fail", "extract_parse_fail")}
+    stats = {k: 0 for kind in ("contra", "keep", "cmp_contra", "cmp_keep")
+             for k in (kind, f"linked_{kind}", f"judged_{kind}")}
+    stats.update(judge_parse_fail=0, extract_parse_fail=0, carry_nonempty=0, carry_kept=0, carry_leak=0)
     for rep in range(REPEATS):
         for kind, old, near, turn in CASES:
             rows = [old] + near if rep % 2 == 0 else near + [old]
@@ -95,8 +122,13 @@ def main():
             except Exception:
                 stats["judge_parse_fail"] += 1
                 continue
-            if old_id in {str(p.get("old_id")) for p in pairs if isinstance(p, dict)}:
+            hit = [p for p in pairs if isinstance(p, dict) and str(p.get("old_id")) == old_id]
+            if hit:
                 stats[f"judged_{kind}"] += 1
+                carry = " ".join(str(hit[0].get("still_true") or "").split())
+                stats["carry_nonempty"] += bool(carry)
+                stats["carry_kept"] += carry_is_grounded(carry, old)
+                stats["carry_leak"] += any(w in carry.lower() for w in LEAK.get(old, ()))
             time.sleep(0.2)
     print(json.dumps(stats))
 

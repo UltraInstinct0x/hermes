@@ -6,7 +6,7 @@ are kept by the image's mem0 patch; this module does the ranking part for a self
 which has none of the Platform's temporal ranking.
 
 Measured before building it (docs: Box/mem0-server/README.md, "Supersede"): the extraction LLM
-links a contradiction to the old row about 9 times in 10, but it also links about 1 in 4
+links a contradiction to the old row about 9 times in 10, but it also links a quarter to a third of the
 complementary facts ("speaks English and German" + "started Italian"), because upstream links
 anything on the same topic. So a link alone never hides a row. After each add, one small LLM
 call compares the new rows with their linked rows and nearest user-wide neighbours, and only rows
@@ -16,6 +16,15 @@ it says the new fact replaces are marked. Marks are non-destructive and reversib
   and ``superseded_by_agent`` in its payload (``updated_at`` is left alone);
 - the new row lists them in ``supersedes``;
 - history gets a ``SUPERSEDE`` event (``UNSUPERSEDE`` when a mark is cleared).
+
+Stored rows often hold several facts ("lives in Lyon with their partner and works as a nurse"),
+and a new fact usually changes one of them. Marking the whole row would drop the rest from recall
+(the compound probe: 12 of 12 such rows), so the judge also returns the row's other facts in its own
+words ("still_true"), and they are kept as a current row: same user, same writing agent, the old
+row's dates, ``carried_from`` and ``carried_by`` in its payload. A remainder is only kept when its
+words come from the old row (no invented facts). Clearing the mark, or deleting the newer row,
+removes the carried row again unless someone has edited it since. ``MEM0_SUPERSEDE_CARRY=false``
+switches this off; the mark itself never depends on it.
 
 Search leaves superseded rows out unless ``include_superseded`` is set; then they come last,
 flagged. The step fails open: if the judge errors, the add has still landed and is reported as
@@ -27,12 +36,17 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SUPERSEDE_FIELDS = ("superseded_by", "superseded_at", "superseded_reason", "superseded_by_agent")
+SUPERSEDE_FIELDS = ("superseded_by", "superseded_at", "superseded_reason", "superseded_by_agent", "superseded_carry")
+CARRY_MAX_CHARS = 500
+# A carried remainder may only restate the old row: this share of its words must appear there.
+CARRY_GROUNDING = 0.85
+_STOPWORDS = frozenset("the and for with their they them his her its has have had was were are is not but".split())
 MAX_CANDIDATES = 12
 REASON_MAX_CHARS = 200
 
@@ -50,7 +64,9 @@ Do NOT supersede when:
 
 When unsure, do not supersede.
 
-Return only JSON: {"supersedes": [{"new_id": "<new memory id>", "old_id": "<existing memory id>", "reason": "<a few words>"}]}. Return {"supersedes": []} when nothing is superseded."""
+An existing memory can hold several facts while the new memory changes only one of them. For each superseded memory also give "still_true": the existing memory's OTHER facts, the ones the new memory does not change, as one short standalone memory in the existing memory's own words. Leave out the changed attribute and its old value completely. Example: existing "User lives in Lyon and works as a nurse", new "User moved to Porto" gives still_true "User works as a nurse". Use "" when the existing memory holds no other fact.
+
+Return only JSON: {"supersedes": [{"new_id": "<new memory id>", "old_id": "<existing memory id>", "reason": "<a few words>", "still_true": "<other facts, or empty>"}]}. Return {"supersedes": []} when nothing is superseded."""
 
 
 def enabled() -> bool:
@@ -62,6 +78,10 @@ def neighbour_count() -> int:
         return max(1, min(int(os.environ.get("MEM0_SUPERSEDE_TOP_K", "5")), 10))
     except ValueError:
         return 5
+
+
+def carry_enabled() -> bool:
+    return os.environ.get("MEM0_SUPERSEDE_CARRY", "true").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _now() -> str:
@@ -148,7 +168,62 @@ def _history(memory: Any, memory_id: str, text: Optional[str], event: str, actor
         logger.warning("history %s for %s failed: %s", event, memory_id, type(e).__name__)
 
 
-def mark(memory: Any, old_id: str, *, new_id: Optional[str], reason: str, actor: Optional[str]) -> bool:
+def _content_words(text: str) -> list:
+    return [w for w in re.findall(r"[^\W_]+", (text or "").lower()) if len(w) >= 3 and w not in _STOPWORDS]
+
+
+def carry_is_grounded(carry: str, old_text: str) -> bool:
+    """True when ``carry`` only restates ``old_text``: shorter, not the same, and nearly all of its
+    words (compared on their first five letters, so "runs"/"running" match) taken from it."""
+    if not carry or len(carry) > CARRY_MAX_CHARS or len(carry) >= len(old_text or ""):
+        return False
+    words = _content_words(carry)
+    if not words or " ".join(words) == " ".join(_content_words(old_text)):
+        return False
+    stems = {w[:5] for w in _content_words(old_text)}
+    return sum(w[:5] in stems for w in words) / len(words) >= CARRY_GROUNDING
+
+
+def _carry(memory: Any, old_id: str, old_payload: dict, text: str, *, new_id: str, actor: Optional[str]) -> Optional[str]:
+    """Store the old row's still-true facts as a current row. Returns its id, or None."""
+    result = memory.add(
+        messages=[{"role": "user", "content": text}],
+        user_id=old_payload.get("user_id"),
+        agent_id=old_payload.get("agent_id"),
+        metadata={"carried_from": old_id, "carried_by": actor or "", "carried_for": new_id},
+        infer=False,
+    )
+    rows = result.get("results") if isinstance(result, dict) else result
+    carried_id = str(rows[0]["id"]) if rows and rows[0].get("id") else None
+    if carried_id is None:
+        return None
+    # Keep the old row's dates: the facts were recorded then, and recall ranks by age.
+    record = memory.vector_store.get(vector_id=carried_id)
+    if record is not None:
+        payload = _payload(record)
+        created = old_payload.get("created_at")
+        if created:
+            payload["created_at"] = created
+            payload["updated_at"] = old_payload.get("updated_at") or created
+        memory.vector_store.update(vector_id=carried_id, vector=None, payload=payload)
+    return carried_id
+
+
+def _drop_carry(memory: Any, carried_id: str, *, from_id: str, actor: Optional[str]) -> None:
+    """Remove a carried row when its old row is current again, unless it has a life of its own now."""
+    record = memory.vector_store.get(vector_id=carried_id)
+    if record is None:
+        return
+    payload = _payload(record)
+    if payload.get("carried_from") != from_id or payload.get("updated_by") or payload.get("superseded_by") \
+            or payload.get("supersedes"):
+        return
+    memory.delete(memory_id=carried_id)
+    _history(memory, carried_id, None, "DELETE_BY", actor, payload.get("created_at"))
+
+
+def mark(memory: Any, old_id: str, *, new_id: Optional[str], reason: str, actor: Optional[str],
+         carried_id: Optional[str] = None) -> bool:
     """Mark one row superseded. False when it does not exist or is already marked."""
     record = memory.vector_store.get(vector_id=old_id)
     if record is None:
@@ -162,6 +237,8 @@ def mark(memory: Any, old_id: str, *, new_id: Optional[str], reason: str, actor:
         "superseded_reason": (reason or "newer fact")[:REASON_MAX_CHARS],
         "superseded_by_agent": actor,
     })
+    if carried_id:
+        payload["superseded_carry"] = carried_id
     memory.vector_store.update(vector_id=old_id, vector=None, payload=payload)
     _history(memory, old_id, payload.get("data"), "SUPERSEDE", actor, payload.get("created_at"))
     return True
@@ -177,10 +254,16 @@ def clear(memory: Any, row_id: str, *, actor: Optional[str], only_if_by: Optiona
         return False
     if only_if_by is not None and payload.get("superseded_by") != only_if_by:
         return False
+    carried_id = payload.get("superseded_carry")
     for key in SUPERSEDE_FIELDS:
         payload.pop(key, None)
     memory.vector_store.update(vector_id=row_id, vector=None, payload=payload)
     _history(memory, row_id, payload.get("data"), "UNSUPERSEDE", actor, payload.get("created_at"))
+    if carried_id:
+        try:
+            _drop_carry(memory, str(carried_id), from_id=row_id, actor=actor)
+        except Exception as e:
+            logger.warning("removing carried row %s failed: %s", carried_id, type(e).__name__)
     return True
 
 
@@ -218,6 +301,7 @@ def after_add(memory: Any, result: Any, *, user_id: Optional[str], actor: Option
         pairs = _ask_judge(memory.llm, new_items, cand_items)
 
         by_new: dict[str, list[str]] = {}
+        carried_for: dict[str, list[str]] = {}
         for pair in pairs:
             if not isinstance(pair, dict):
                 continue
@@ -228,17 +312,45 @@ def after_add(memory: Any, result: Any, *, user_id: Optional[str], actor: Option
             if ni >= len(new_rows) or oi >= len(cand_ids):
                 continue
             new_id, old_id = str(new_rows[ni]["id"]), cand_ids[oi]
-            if mark(memory, old_id, new_id=new_id, reason=str(pair.get("reason") or "newer fact"), actor=actor):
+            if old_id in {o for olds in by_new.values() for o in olds}:
+                continue
+            carried_id = _carry_for(memory, old_id, candidates[old_id], pair, new_id=new_id, actor=actor)
+            if mark(memory, old_id, new_id=new_id, reason=str(pair.get("reason") or "newer fact"), actor=actor,
+                    carried_id=carried_id):
                 by_new.setdefault(new_id, []).append(old_id)
+                if carried_id:
+                    carried_for.setdefault(new_id, []).append(carried_id)
+            elif carried_id:  # someone marked it meanwhile: the remainder is not ours to keep
+                _drop_carry(memory, carried_id, from_id=old_id, actor=actor)
 
         for new_id, old_ids in by_new.items():
             _record_supersedes(memory, new_id, old_ids)
         for row in new_rows:
             if by_new.get(str(row["id"])):
                 row["supersedes"] = by_new[str(row["id"])]
+            if carried_for.get(str(row["id"])):
+                row["carried"] = carried_for[str(row["id"])]
     except Exception as e:
         logger.warning("supersede step skipped: %s", type(e).__name__)
     return result
+
+
+def _carry_for(memory: Any, old_id: str, old_payload: dict, pair: dict, *, new_id: str,
+               actor: Optional[str]) -> Optional[str]:
+    """The carried row's id for this supersede, or None. A failure here never stops the mark: the
+    new fact must still surface. A rejected or failed remainder is noted in the old row's history."""
+    text = " ".join(str(pair.get("still_true") or "").split())
+    if not (text and carry_enabled()):
+        return None
+    if not carry_is_grounded(text, old_payload.get("data", "")):
+        _history(memory, old_id, None, "CARRY_REJECTED", actor, old_payload.get("created_at"))
+        return None
+    try:
+        return _carry(memory, old_id, old_payload, text, new_id=new_id, actor=actor)
+    except Exception as e:
+        logger.warning("carrying the rest of %s failed: %s", old_id, type(e).__name__)
+        _history(memory, old_id, None, "CARRY_FAILED", actor, old_payload.get("created_at"))
+        return None
 
 
 def filter_search(result: Any, *, top_k: int, include_superseded: bool) -> Any:

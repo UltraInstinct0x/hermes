@@ -35,10 +35,20 @@ ranking part (temporal ranking) is Platform-only, so this server adds a step aft
 **Measured first** (2026-12-10, the box's extraction model, mem0's own prompt, LLM calls only,
 neutral fixtures; `scripts/probe_supersede.py` reruns it):
 
-| | Contradiction pairs | Pairs that must stay |
+| With the shipped prompt (3 repeats) | Contradiction pairs | Pairs that must stay |
 | --- | --- | --- |
-| Extraction links the new fact to the old row | 22/24, and 13/15 with near-neighbour rows | 2/8, and 5/21 with near-neighbour rows |
-| Judge marks the old row superseded | 14/15 (plus 18/19 in the first round) | 0/21 (and 0/8) |
+| Extraction links the new fact to the old row | 14/15 | 8/21 |
+| Judge marks the old row superseded | 15/15 | 0/21 |
+| Judge returns a non-empty `still_true` | 0/15 (single-fact rows) | – |
+| Compound old rows (one fact changes): marked | 12/12 | 1/6 |
+| Compound: remainder kept, without the changed value | 12/12 (all 13 remainders pass the grounding check, 0 contain the old value) | – |
+| Parse failures (judge / extraction) | 0 / 0 | |
+
+Earlier rounds with the first prompt wording: links 22/24 and 13/15 for contradictions, 2/8 and
+5/21 for pairs that must stay; judge 18/19 and 14/15 marked, 0/8 and 0/21 wrongly marked. Before
+the `still_true` clause, the judge marked 12/12 compound rows whole, so every still-true part of
+them (a partner, a job, a height) left recall. The one compound false mark ("learning Spanish" +
+"teacher says B1") kept "User works as a data analyst" current through the carry.
 
 The links are reliable for contradictions but not specific: upstream links anything on the same
 topic, so "speaks English and German" + "started learning Italian" gets linked. A link alone
@@ -52,7 +62,15 @@ What a supersede does, all reversible:
 - old row: `superseded_by`, `superseded_at`, `superseded_reason`, `superseded_by_agent` in its
   payload; text and `updated_at` unchanged;
 - new row: `supersedes: [ids]`; the add's result lists them too;
-- `history.db`: `SUPERSEDE` on the old row (`UNSUPERSEDE` when cleared).
+- `history.db`: `SUPERSEDE` on the old row (`UNSUPERSEDE` when cleared);
+- a compound old row's other facts (`still_true`) become a current row: same user and writing
+  agent, the old row's `created_at`/`updated_at`, `carried_from`, `carried_by` and `carried_for`
+  in its payload, listed as `superseded_carry` on the old row and as `carried` in the add's
+  result. It is kept only when nearly all its words come from the old row (no invented facts);
+  otherwise, or if storing it fails, the old row is still marked and its history gets
+  `CARRY_REJECTED` or `CARRY_FAILED`. Clearing the mark (or deleting the newer row) removes the
+  carried row again unless it has been edited or superseded since. `MEM0_SUPERSEDE_CARRY=false`
+  turns this part off.
 
 `POST /search` leaves superseded rows out; `"include_superseded": true` returns them after the
 current rows with `"superseded": true`. `GET /memories` lists everything (the marks are in each

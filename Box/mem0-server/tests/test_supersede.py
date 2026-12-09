@@ -245,3 +245,108 @@ def test_verbatim_adds_also_supersede(world):
     })
     assert response.status_code == 200
     assert memory.vector_store.get(old["id"]).payload["superseded_by"] == response.json()["results"][0]["id"]
+
+
+# -- carrying the still-true rest of a compound row --------------------------------------------------
+
+COMPOUND = "User lives in Lyon and works as a nurse at the city hospital"
+REST = "User works as a nurse at the city hospital"
+
+
+def _compound_world(world, still_true=REST):
+    client, memory, llm = world
+    base_extract = llm.extract
+
+    def extract(new_text, existing):
+        if "nurse" in new_text:
+            return [{"id": "0", "text": COMPOUND, "attributed_to": "user"}]
+        return base_extract(new_text, existing)
+
+    def judge(new, existing):
+        return [{"new_id": n["id"], "old_id": e["id"], "reason": "moved", "still_true": still_true}
+                for n in new if "moved" in n["text"] for e in existing if "lives in" in e["text"]]
+
+    llm.extract, llm.judge = extract, judge
+    return client, memory, llm
+
+
+def test_a_compound_row_keeps_its_other_facts_current(world):
+    client, memory, _ = _compound_world(world)
+    [old] = _say(client, "botA", "I live in Lyon and I'm a nurse at the city hospital")
+    old_payload = memory.vector_store.get(old["id"]).payload
+    [new] = _say(client, "botB", "I moved; I now live with my sister elsewhere")
+
+    [carried_id] = new["carried"]
+    carried = memory.vector_store.get(carried_id).payload
+    assert carried["data"] == REST
+    assert carried["agent_id"] == "botA" and carried["user_id"] == "goku"
+    assert carried["carried_from"] == old["id"] and carried["carried_by"] == "botB"
+    # the facts were recorded when the old row was, so they rank (and are labelled) by that date
+    assert carried["created_at"] == old_payload["created_at"]
+    assert carried["updated_at"] == old_payload["created_at"]
+    assert not carried.get("superseded_by")
+
+    marked = memory.vector_store.get(old["id"]).payload
+    assert marked["superseded_by"] == new["id"] and marked["superseded_carry"] == carried_id
+
+    results = client.post("/search", json={"query": "nurse hospital", "user_id": "goku"}).json()["results"]
+    ids = [r["id"] for r in results]
+    assert carried_id in ids and old["id"] not in ids
+
+
+def test_deleting_the_newer_row_restores_the_old_one_and_removes_the_carry(world):
+    client, memory, _ = _compound_world(world)
+    [old] = _say(client, "botA", "I live in Lyon and I'm a nurse at the city hospital")
+    [new] = _say(client, "botB", "I moved; I now live with my sister elsewhere")
+    [carried_id] = new["carried"]
+    assert client.delete(f"/memories/{new['id']}", headers={"X-Mem0-Actor": "botC"}).status_code == 200
+    assert not memory.vector_store.get(old["id"]).payload.get("superseded_by")
+    assert memory.vector_store.get(carried_id) is None
+
+
+def test_an_edited_carry_survives_a_restore(world):
+    client, memory, _ = _compound_world(world)
+    [old] = _say(client, "botA", "I live in Lyon and I'm a nurse at the city hospital")
+    [new] = _say(client, "botB", "I moved; I now live with my sister elsewhere")
+    [carried_id] = new["carried"]
+    client.put(f"/memories/{carried_id}", json={"text": "User works as a head nurse"}, headers={"X-Mem0-Actor": "botA"})
+    assert client.delete(f"/memories/{old['id']}/supersede", headers={"X-Mem0-Actor": "botC"}).status_code == 200
+    assert memory.vector_store.get(carried_id) is not None
+
+
+def test_an_invented_remainder_is_not_kept_but_the_old_row_is_still_marked(world):
+    client, memory, _ = _compound_world(world, still_true="User works as a pilot for a Danish airline")
+    [old] = _say(client, "botA", "I live in Lyon and I'm a nurse at the city hospital")
+    [new] = _say(client, "botB", "I moved; I now live with my sister elsewhere")
+    assert "carried" not in new
+    assert memory.vector_store.get(old["id"]).payload["superseded_by"] == new["id"]
+    assert "CARRY_REJECTED" in _history_events(memory, old["id"])
+
+
+def test_a_failed_carry_still_marks_the_old_row(world, monkeypatch):
+    client, memory, _ = _compound_world(world)
+    [old] = _say(client, "botA", "I live in Lyon and I'm a nurse at the city hospital")
+    monkeypatch.setattr(supersede, "_carry", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("store down")))
+    [new] = _say(client, "botB", "I moved; I now live with my sister elsewhere")
+    assert "carried" not in new
+    assert memory.vector_store.get(old["id"]).payload["superseded_by"] == new["id"]
+    assert "CARRY_FAILED" in _history_events(memory, old["id"])
+
+
+def test_carry_can_be_switched_off(world, monkeypatch):
+    monkeypatch.setenv("MEM0_SUPERSEDE_CARRY", "false")
+    client, memory, _ = _compound_world(world)
+    [old] = _say(client, "botA", "I live in Lyon and I'm a nurse at the city hospital")
+    [new] = _say(client, "botB", "I moved; I now live with my sister elsewhere")
+    assert "carried" not in new
+    assert memory.vector_store.get(old["id"]).payload["superseded_by"] == new["id"]
+
+
+def test_grounding_check():
+    old = "User weighs 82 kg, is 180 cm tall and trains at the gym three times a week"
+    assert supersede.carry_is_grounded("User is 180 cm tall and trains at the gym three times a week", old)
+    assert supersede.carry_is_grounded("User runs marathons on weekends",
+                                       "User works as a nurse at the city hospital and runs marathons on weekends")
+    assert not supersede.carry_is_grounded("User is 180 cm tall and plays tennis on Sundays", old)
+    assert not supersede.carry_is_grounded(old, old)
+    assert not supersede.carry_is_grounded("", old)

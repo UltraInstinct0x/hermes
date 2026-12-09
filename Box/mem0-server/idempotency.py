@@ -54,7 +54,7 @@ def request_hash(body: dict) -> str:
 def stored_result(result: Any) -> dict:
     """What a replay returns: ids, events and links. Never the memory text."""
     rows = result.get("results") if isinstance(result, dict) else None
-    keep = ("id", "event", "linked_memory_ids", "supersedes")
+    keep = ("id", "event", "linked_memory_ids", "supersedes", "carried")
     return {"results": [{k: r[k] for k in keep if k in r} for r in rows or [] if isinstance(r, dict)]}
 
 
