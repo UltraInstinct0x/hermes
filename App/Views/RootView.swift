@@ -1253,9 +1253,6 @@ struct DetailView: View {
             GatewayFileSheet(file: file)
                 .environment(\.references, ReferenceContext(workspace: workspace))
         }
-        #if HERMES_NEO && os(iOS)
-        .modifier(NeoNavRootBack(workspace: workspace, isCompact: horizontalSizeClass == .compact))
-        #endif
     }
 
     /// The project's Board is on show; going back from it shows the project.

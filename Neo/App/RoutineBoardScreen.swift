@@ -146,11 +146,6 @@ struct RoutineBoardScreen: View {
                 }
             }
         }
-        .neoNavUnwinds {
-            opened = nil
-            adding = nil
-            pastRuns = nil
-        }
         .alert(model.refusal?.change.title ?? "", isPresented: refusalBinding(model), presenting: model.refusal) { refusal in
             refusalButtons(refusal, model: model)
         } message: { refusal in

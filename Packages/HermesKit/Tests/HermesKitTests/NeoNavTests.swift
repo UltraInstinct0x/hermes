@@ -121,8 +121,6 @@ struct NeoNavPinsTests {
 struct NeoNavPlaceTests {
     @Test func theListIsSlotOne() {
         #expect(NeoNavPlace.slot(selection: .feed, showsDetail: false) == .one)
-        #expect(NeoNavPlace.destination(selection: .feed, mode: .chats, showsDetail: false) == .chats)
-        #expect(NeoNavPlace.destination(selection: nil, mode: .bots, showsDetail: false) == .bots)
     }
 
     @Test func everyScreenHasAnOwningSlot() {
@@ -140,19 +138,6 @@ struct NeoNavPlaceTests {
     @Test func aChatFromAProjectIsTheProjectsSlot() {
         #expect(NeoNavPlace.slot(selection: .session("s"), showsDetail: true, parentProject: "p") == .three)
         #expect(NeoNavPlace.slot(selection: nil, showsDetail: true, parentProject: "p") == .three)
-    }
-
-    @Test func rootsAreTheirPlacesAndPagesUnderThemAreNot() {
-        #expect(NeoNavPlace.destination(selection: .feed, mode: .chats, showsDetail: true) == .tasks)
-        #expect(NeoNavPlace.destination(selection: .tasks, mode: .chats, showsDetail: true) == .routines)
-        #expect(NeoNavPlace.destination(selection: .board("p"), mode: .chats, showsDetail: true) == .board)
-        #expect(NeoNavPlace.destination(selection: .allProjects, mode: .chats, showsDetail: true) == .projects)
-        #expect(NeoNavPlace.destination(selection: .skills, mode: .chats, showsDetail: true) == .skills)
-        #expect(NeoNavPlace.destination(selection: .needsYou, mode: .chats, showsDetail: true) == .needsYou)
-        #expect(NeoNavPlace.destination(selection: .session("s"), mode: .chats, showsDetail: true) == nil)
-        #expect(NeoNavPlace.destination(selection: .project("p"), mode: .chats, showsDetail: true) == nil)
-        // The All Bots grid is pushed over the Bots list.
-        #expect(NeoNavPlace.destination(selection: nil, mode: .bots, showsDetail: true) == nil)
     }
 }
 

@@ -2,14 +2,17 @@ import HermesKit
 import SwiftUI
 
 /// The active choice stays visible after the menu closes, above the same surfaced rows in both tabs.
+/// On iPhone the pills at the list's top show it instead (`NeoListPillsRow`).
 struct InboxFilterSummary: View {
     @Bindable var workspace: BotWorkspace
     let bots: Bool
 
+    @Environment(\.sidebarIsCompact) private var isCompact
+
     private var filter: InboxFilter { bots ? workspace.botInboxFilter : workspace.inboxFilter }
 
     var body: some View {
-        if filter != .all {
+        if filter != .all, !isCompact {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: filter.symbol)
                     .font(.title3)

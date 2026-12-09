@@ -207,12 +207,17 @@ struct SidebarView: View {
                 .padding(.bottom, 10)
                 .modifier(SidebarRowInsets())
         }
+        #if HERMES_NEO && os(iOS)
+        // The filters as pills; slot 1's pin is the Chats | Bots switch (`NeoListPillsRow`).
+        if isCompact, !isSearching { NeoListPillsRow(workspace: workspace) }
+        #else
         if isCompact, !isSearching, workspace.roster != nil {
-            // Chats | Bots below the compact toolbar, scrolling with the list.
+            // Chats | Bots under the large title, scrolling with the list.
             SidebarModeSwitcher(mode: $workspace.sidebarMode, unread: workspace.unread)
                 .padding(.bottom, 8)
                 .modifier(SidebarRowInsets())
         }
+        #endif
         if !isSearching {
             navigationRows(roster: botRoster)
             if botRoster == nil, workspace.showsProjects {
@@ -243,12 +248,18 @@ struct SidebarView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
             }
-            ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
-            DefaultToolbarItem(kind: .search, placement: .bottomBar)
             #if HERMES_NEO
-            // Chats' New Chat is the nav's composer under the list (`NeoNewChatPill`).
-            if botRoster != nil { ToolbarItem(placement: .bottomBar) { compose } }
+            // The filters are the list's pills. Chats search and start a chat in the nav's
+            // composer (`NeoSearchOrAskPill`); Bots keep their search and New here.
+            if botRoster != nil {
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) { compose }
+            }
             #else
+            if botRoster == nil {
+                ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
+            }
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) { compose }
             #endif
         } else {
@@ -308,13 +319,11 @@ struct SidebarView: View {
     @ViewBuilder
     private func navigationRows(roster botRoster: BotRoster?) -> some View {
         #if HERMES_NEO
-        DestinationRow(workspace: workspace, title: "Needs You", symbol: "hand.raised", item: .needsYou)
-            .accessibilityIdentifier("needsYou.hub")
-        #endif
+        // Needs You, Routines and Tasks; on iPhone the nav's slots (`NeoSidebarRows`).
+        NeoSidebarRows(workspace: workspace, roster: botRoster, isCompact: isCompact)
+        #else
         if let roster = botRoster {
-            #if !HERMES_NEO
             DestinationRow(workspace: workspace, title: "All Bots", symbol: "square.grid.2x2", item: nil)
-            #endif
             // On iPhone these are the compose menu's.
             if !isCompact {
                 SidebarNavRow(title: "New Bot", symbol: "plus", shortcut: "⇧⌘N") {
@@ -329,17 +338,6 @@ struct SidebarView: View {
                 }
             }
         }
-        // Neo calls the gateway's scheduled jobs Routines, as a Bot does, and keeps All Bots and
-        // Skills in the gateway menu (`docs/neo-interface.md`).
-        #if HERMES_NEO
-        DestinationRow(workspace: workspace, title: "Routines", symbol: "calendar.badge.clock", item: .tasks, shortcut: "⇧⌘1")
-            #if os(macOS)
-            .background(KeptListAnchor())
-            #endif
-        // Each Bot's run log (`docs/neo-tasks.md`), where Skills was.
-        DestinationRow(workspace: workspace, title: "Tasks", symbol: "checklist", item: .feed)
-            .accessibilityIdentifier("tasks.feed")
-        #else
         DestinationRow(workspace: workspace, title: "Tasks", symbol: "calendar.badge.clock", item: .tasks, shortcut: "⇧⌘1")
             #if os(macOS)
             // Tasks is in both lists, near the top, so each list finds its scroll view here. A
@@ -355,19 +353,17 @@ struct SidebarView: View {
     /// section), so states centre in the space below them.
     private var navigationHeight: CGFloat {
         #if HERMES_NEO
-        // Needs You and Tasks add rows; Skills, and in Bots mode All Bots, are in the gateway menu instead.
-        let hub = 2 * SidebarMetrics.rowHeight - CGFloat(botRoster == nil ? 1 : 2) * SidebarMetrics.rowHeight
+        let switcher = NeoSidebarRows.extraHeight(isCompact: isCompact, bots: botRoster != nil, botMode: workspace.roster != nil)
         #else
-        let hub: CGFloat = 0
-        #endif
         let switcher: CGFloat = isCompact && workspace.roster != nil ? 46 : 0
-        guard botRoster == nil else { return hub + switcher + CGFloat(isCompact ? 3 : 4) * SidebarMetrics.rowHeight }
-        guard workspace.showsProjects else { return hub + switcher + 2 * SidebarMetrics.rowHeight }
+        #endif
+        guard botRoster == nil else { return switcher + CGFloat(isCompact ? 3 : 4) * SidebarMetrics.rowHeight }
+        guard workspace.showsProjects else { return switcher + 2 * SidebarMetrics.rowHeight }
         let projects = workspace.projects!
-        guard projects.isAvailable else { return hub + switcher + 2 * SidebarMetrics.rowHeight }
+        guard projects.isAvailable else { return switcher + 2 * SidebarMetrics.rowHeight }
         let expanded = UserDefaults.standard.object(forKey: "sidebar.projectsExpanded") as? Bool ?? false
         let rows = expanded ? projects.sidebarProjects.count + 1 : 0
-        return hub + switcher + CGFloat(2 + rows) * SidebarMetrics.rowHeight + 38
+        return switcher + CGFloat(2 + rows) * SidebarMetrics.rowHeight + 38
     }
 
     // MARK: Sessions
@@ -685,7 +681,7 @@ private struct SessionRow: View {
 }
 
 /// All Bots, Tasks, Skills: reads the selection itself, like `SessionRow`.
-private struct DestinationRow: View {
+struct DestinationRow: View {
     let workspace: BotWorkspace
     let title: LocalizedStringKey
     let symbol: String
@@ -836,8 +832,13 @@ private struct CompactListChrome: ViewModifier {
                 #if !HERMES_NEO
                 .toolbarTitleMenu { GatewayMenuContent(workspace: workspace) }
                 #endif
+                #if HERMES_NEO
+                // Chats search in the nav's composer (`NeoSearchOrAskPill`); Bots keep the field.
+                .modifier(NeoBotsSearch(workspace: workspace, prompt: prompt, focused: searchFocused))
+                #else
                 .searchable(text: $workspace.searchText, prompt: prompt)
                 .searchFocused(searchFocused)
+                #endif
                 .background {
                     BackButtonCount(count: workspace.unread.unreadElsewhere)
                         .frame(width: 0, height: 0)

@@ -98,13 +98,14 @@ public struct NeoNavPins: Equatable, Sendable {
     }
 }
 
-/// Where the window is, in the nav's terms (compact widths, where the chat list is the first
-/// screen and everything else is pushed over it).
+/// Where the window is, in the nav's terms (compact widths, where every screen belongs to one
+/// slot's stack, `NeoNavStacks`).
 public enum NeoNavPlace {
     /// The slot that owns the screen on show: the list and every chat are slot 1's, a chat opened
     /// from a project's home is slot 3's like the project.
     /// - Parameters:
-    ///   - showsDetail: the selected screen is pushed over the list (`CompactNavigation.showsDetail`).
+    ///   - showsDetail: the selected screen is on show (`CompactNavigation.showsDetail`); without it
+    ///     the list is.
     ///   - parentProject: the project home a chat was opened from (`CompactNavigation.parentProject`).
     public static func slot(selection: SidebarItem?, showsDetail: Bool, parentProject: String? = nil) -> NeoNavSlot {
         guard showsDetail else { return .one }
@@ -114,21 +115,6 @@ public enum NeoNavPlace {
         case .feed, .tasks: return .two
         case .allProjects, .project, .board, .skills: return .three
         case .needsYou: return .four
-        }
-    }
-
-    /// The place whose own screen is on show, or nil for a screen under one (a chat, a project's
-    /// home, the All Bots grid). A tap on a slot showing its pinned place does nothing more.
-    public static func destination(selection: SidebarItem?, mode: SidebarMode, showsDetail: Bool) -> NeoNavDestination? {
-        guard showsDetail else { return mode == .bots ? .bots : .chats }
-        switch selection {
-        case .feed: return .tasks
-        case .tasks: return .routines
-        case .board: return .board
-        case .allProjects: return .projects
-        case .skills: return .skills
-        case .needsYou: return .needsYou
-        case nil, .session, .bot, .group, .project: return nil
         }
     }
 }

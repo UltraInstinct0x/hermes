@@ -281,12 +281,7 @@ struct TaskDetailPane: View {
             TaskProblemSection(job: current)
             TaskRunsSection(runs: runs, failed: runsFailed, isConnected: workspace.roster?.isConnected == true,
                             total: current.runsCounted, runningSince: current.runningSince) { run in
-                #if HERMES_NEO
-                // Pushed over Routines on iPhone: the pages go first (`NeoNavUnwind`).
-                NeoNavUnwind.open { TaskRuns.open(run, of: current, in: workspace) }
-                #else
                 TaskRuns.open(run, of: current, in: workspace)
-                #endif
             }
             if isPushed, model.isAdding(current) {
                 Section {

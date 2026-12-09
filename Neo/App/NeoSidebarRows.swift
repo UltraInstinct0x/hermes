@@ -1,0 +1,209 @@
+import HermesKit
+import SwiftUI
+
+/// Neo's navigation rows above the list (`docs/neo-interface.md`, Sidebar and gateway menu). iPad
+/// and Mac: Needs You, then in Bots mode New Bot and New Group Chat, then Routines and Tasks; All
+/// Bots and Skills are in the gateway menu. On iPhone the nav's slots hold all of them, so the
+/// list starts with its filter pills (`NeoListPills`).
+struct NeoSidebarRows: View {
+    let workspace: BotWorkspace
+    let roster: BotRoster?
+    let isCompact: Bool
+
+    var body: some View {
+        if !isCompact {
+            DestinationRow(workspace: workspace, title: "Needs You", symbol: "hand.raised", item: .needsYou)
+                .accessibilityIdentifier("needsYou.hub")
+            if let roster {
+                SidebarNavRow(title: "New Bot", symbol: "plus", shortcut: "⇧⌘N") {
+                    roster.isCreatingBot = true
+                }
+                .disabled(!roster.isConnected)
+                if roster.groupRooms.isAvailable {
+                    SidebarNavRow(title: "New Group Chat", symbol: "person.3") {
+                        roster.isCreatingGroup = true
+                    }
+                    .disabled(!roster.isConnected || roster.visibleBots.count < 2)
+                }
+            }
+            // The gateway's scheduled jobs are Routines, as inside a Bot.
+            DestinationRow(workspace: workspace, title: "Routines", symbol: "calendar.badge.clock", item: .tasks, shortcut: "⇧⌘1")
+                #if os(macOS)
+                // In both lists, near the top, so each list finds its scroll view here.
+                .background(KeptListAnchor())
+                #endif
+            // Each Bot's run log (`docs/neo-tasks.md`), where Skills was.
+            DestinationRow(workspace: workspace, title: "Tasks", symbol: "checklist", item: .feed)
+                .accessibilityIdentifier("tasks.feed")
+        }
+    }
+
+    /// The height these rows and the pills add to (or take from) upstream's rows and switcher above
+    /// the list, so its states centre in the space below them (`SidebarView.navigationHeight`).
+    /// The pills' row on iPhone (`NeoListPillsRow`).
+    static let pillsHeight: CGFloat = 48
+
+    static func extraHeight(isCompact: Bool, bots: Bool, botMode: Bool) -> CGFloat {
+        let row = SidebarMetrics.rowHeight
+        if isCompact {
+            // Upstream: the Chats | Bots switch, then All Bots, Tasks and Skills, or Tasks and
+            // Skills. Here: the pills alone.
+            return pillsHeight - CGFloat(bots ? 3 : 2) * row
+        }
+        // Needs You and Tasks in place of Skills, and in Bots mode of All Bots.
+        return bots ? 0 : row
+    }
+}
+
+#if os(iOS)
+/// The chat list's filters as pills at its top on iPhone (the design's list), in place of the
+/// filter menu: Chats lead with Show (a menu, which also holds Mark All as Read), then one pill per
+/// Only filter with its count. Bots show the Only pills, then Mark All as Read.
+struct NeoListPillsRow: View {
+    @Bindable var workspace: BotWorkspace
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var bots: Bool { workspace.filtersBots }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if !bots {
+                    showMenu
+                }
+                ForEach(NeoListPills.filters, id: \.self) { filter in
+                    filterPill(filter)
+                }
+                if bots {
+                    markAllRead
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .animation(reduceMotion ? nil : Theme.snappy, value: workspace.sidebarFilter)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Filters"))
+        .accessibilityIdentifier("inbox.pills")
+    }
+
+    /// Which chats show (This App, All, Other platforms, Scheduled), and Mark All as Read.
+    private var showMenu: some View {
+        Menu {
+            Picker("Show", selection: $workspace.inboxShow) {
+                ForEach(InboxShow.allCases, id: \.self) { show in
+                    Label(show.title, systemImage: show.symbol).tag(show)
+                }
+            }
+            .pickerStyle(.inline)
+            Section {
+                Button("Mark All as Read", systemImage: "envelope.open") { markAllAsRead() }
+                    .disabled(workspace.sidebarUnreadKeys.isEmpty)
+            }
+        } label: {
+            NeoPill(isOn: workspace.inboxShow != .thisApp) {
+                Text(workspace.inboxShow.title)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel(String(localized: "Show"))
+        .accessibilityValue(workspace.inboxShow.title)
+        .accessibilityIdentifier("inbox.pills.show")
+    }
+
+    private func filterPill(_ filter: InboxFilter) -> some View {
+        let isOn = workspace.sidebarFilter == filter
+        let count = workspace.sidebarCount(for: filter)
+        return Button {
+            workspace.sidebarFilter = NeoListPills.toggled(workspace.sidebarFilter, tapping: filter)
+        } label: {
+            NeoPill(isOn: isOn) {
+                Text(filter.title)
+                if count > 0 {
+                    Text("\(count)")
+                        .monospacedDigit()
+                        .foregroundStyle(isOn ? Theme.inkForeground.opacity(0.75) : Theme.secondaryText)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(filter.title)
+        .accessibilityValue(count > 0 ? String(localized: "\(count)") : "")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityHint(isOn ? String(localized: "Shows everything again.") : String(localized: "Shows only these."))
+        .accessibilityIdentifier("inbox.pills.\(filter.rawValue)")
+    }
+
+    private var markAllRead: some View {
+        Button {
+            markAllAsRead()
+        } label: {
+            NeoPill(isOn: false) {
+                Image(systemName: "envelope.open")
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(workspace.sidebarUnreadKeys.isEmpty)
+        .accessibilityLabel(String(localized: "Mark All as Read"))
+        .accessibilityIdentifier("inbox.pills.markRead")
+    }
+
+    private func markAllAsRead() {
+        Task { await workspace.unread.markAllRead(workspace.sidebarUnreadKeys) }
+    }
+}
+
+/// One pill: filled with ink when on, a quiet fill otherwise.
+private struct NeoPill<Label: View>: View {
+    let isOn: Bool
+    @ViewBuilder let label: Label
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 5) {
+            label
+        }
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .foregroundStyle(isOn ? Theme.inkForeground : Theme.primaryText)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+        .background(Capsule().fill(isOn ? Theme.ink : Theme.controlFill))
+        .overlay {
+            if contrast == .increased, !isOn {
+                Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
+            }
+        }
+        .contentShape(Capsule())
+        .frame(minHeight: 44)
+    }
+}
+
+/// The list's search field, in Bots mode only: Chats search in the nav's composer
+/// (`NeoSearchOrAskPill`).
+struct NeoBotsSearch: ViewModifier {
+    @Bindable var workspace: BotWorkspace
+    let prompt: String
+    var focused: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        if workspace.filtersBots {
+            content
+                .searchable(text: $workspace.searchText, prompt: prompt)
+                .searchFocused(focused)
+        } else {
+            content
+        }
+    }
+}
+#endif

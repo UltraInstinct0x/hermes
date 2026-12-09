@@ -77,10 +77,6 @@ struct TaskFeedScreen: View {
         .navigationDestination(isPresented: $showsRoutines) {
             RoutineBoardScreen(workspace: workspace)
         }
-        .neoNavUnwinds {
-            opened = nil
-            showsRoutines = false
-        }
     }
 
     private var routinesRow: some View {
