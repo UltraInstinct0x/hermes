@@ -30,7 +30,7 @@ struct TaskFeedScreen: View {
                         SkeletonRows(count: 4)
                     } else {
                         if let wake = model.nextWake { NextWakeCard(wake: wake, roster: workspace.roster) }
-                        if !model.gaps.isEmpty { coverage(model) }
+                        if !model.shownGaps.isEmpty { coverage(model) }
                         if sections.isEmpty {
                             empty
                         }
@@ -110,12 +110,8 @@ struct TaskFeedScreen: View {
     }
 
     private func coverage(_ model: TaskFeedModel) -> some View {
-        let names = model.gaps.sorted().map { gap in
-            switch gap {
-            case .routines: String(localized: "routines")
-            case .sessions: String(localized: "recent chats")
-            case .board: String(localized: "the Board")
-            }
+        let names = TaskFeedCoverage.phrases(model.shownGaps, single: model.chosenBot != nil) { bot in
+            VisibleText.of(workspace.roster?.bot(named: bot)?.title ?? bot)
         }
         let status = SetupStatus.unknown(id: "tasks.coverage", title: String(localized: "Tasks"),
                                          reason: String(localized: "Couldn't check: \(names.joined(separator: ", ")). Rows from there may be missing."))
