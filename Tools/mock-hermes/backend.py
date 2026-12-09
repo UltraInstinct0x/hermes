@@ -3460,6 +3460,9 @@ class Handler(BaseHTTPRequestHandler):
         if match:
             sid = unquote(match.group(1))
             profile = (query.get("profile", ["default"])[0] or "default")
+            # As `get_session_messages` checks it first (hermes_cli/web_routers/sessions.py).
+            if query.get("order", [None])[0] not in (None, "oldest", "latest"):
+                return self.send_json(400, {"detail": "order must be one of: oldest, latest"})
             if CONFIG.get("slow_history"):
                 time.sleep(CONFIG["slow_history"])  # a dashboard on an overloaded Mac: read late, as it is then
             if time.time() < HISTORY_DOWN["until"]:
@@ -4310,6 +4313,11 @@ def main():
         cron_output_docs = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cron_output_docs)
         cron_output_docs.install(globals())
+        # Hermes Neo: a Bot's chat with artifacts, files and media cards for Library (docs/neo-library.md).
+        spec = importlib.util.spec_from_file_location("mock_library", here / "library.py")
+        library = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(library)
+        library.install(globals(), NOW)
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)
