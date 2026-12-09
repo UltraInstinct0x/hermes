@@ -1074,6 +1074,10 @@ private struct NarrowWindow: ViewModifier {
 /// New Bot, Edit Bot and Routines, presented for the whole window.
 private struct BotSheets: ViewModifier {
     let workspace: BotWorkspace
+    #if HERMES_NEO
+    /// A past run picked in Routines: it opens once the sheet has gone (docs/neo-tasks.md §10).
+    @State private var pendingRun: RoutineRunOpening?
+    #endif
 
     func body(content: Content) -> some View {
         if let roster = workspace.roster {
@@ -1110,13 +1114,18 @@ private struct BotSheets: ViewModifier {
                     .frame(width: 480).frame(minHeight: 420, idealHeight: 600)
                     #endif
                 }
-                .sheet(item: Binding(get: { roster.routinesBot.map(BotSheetTarget.init) }, set: { roster.routinesBot = $0?.name })) { target in
+                .sheet(item: Binding(get: { roster.routinesBot.map(BotSheetTarget.init) }, set: { roster.routinesBot = $0?.name }),
+                       onDismiss: openPendingRun) { target in
                     RoutinesView(roster: roster, botName: target.name, focus: roster.routinesFocus,
-                                 gatewayProfile: workspace.bot.profileName, openRun: { run, routine in
+                                 gatewayProfile: runsGate(bot: target.name), openRun: { run, routine in
                         // A run the gateway's profile keeps opens in Chats, like a task's run.
                         roster.routinesBot = nil
                         roster.routinesFocus = nil
+                        #if HERMES_NEO
+                        pendingRun = RoutineRunOpening(run: run, title: routine, bot: target.name)
+                        #else
                         TaskRuns.open(run, titled: routine, in: workspace)
+                        #endif
                     }) {
                         roster.routinesBot = nil
                         roster.routinesFocus = nil
@@ -1130,6 +1139,24 @@ private struct BotSheets: ViewModifier {
         }
     }
 }
+
+#if HERMES_NEO
+extension BotSheets {
+    /// Every run of the sheet's Bot opens: it is read in its own profile (`RoutineRunOpening`).
+    fileprivate func runsGate(bot: String) -> String? { bot }
+
+    fileprivate func openPendingRun() {
+        guard let run = pendingRun else { return }
+        pendingRun = nil
+        run.open(in: workspace)
+    }
+}
+#else
+extension BotSheets {
+    fileprivate func runsGate(bot: String) -> String? { workspace.bot.profileName }
+    fileprivate func openPendingRun() {}
+}
+#endif
 
 private struct BotSheetTarget: Identifiable {
     let name: String
@@ -1163,7 +1190,17 @@ struct DetailView: View {
                     BotsHomeView(roster: roster, workspace: workspace)
                 }
             case .tasks:
+                #if HERMES_NEO
+                // Every Bot's routines with Bot chips (docs/neo-tasks.md §10); the gateway's own
+                // tasks without Bot Mode.
+                if workspace.roster != nil {
+                    RoutineBoardScreen(workspace: workspace)
+                } else {
+                    TasksView(workspace: workspace)
+                }
+                #else
                 TasksView(workspace: workspace)
+                #endif
             case .needsYou:
                 #if HERMES_NEO
                 NeedsYouHub()

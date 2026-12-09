@@ -6,6 +6,8 @@ final class NeoAppFeatures {
     let needsYouBoard = NeedsYouBoardFeed()
     /// Each gateway's Tasks, by workspace id (`docs/neo-tasks.md`).
     var taskFeeds: [UUID: TaskFeedModel] = [:]
+    /// Each gateway's Routines for every Bot, by workspace id (`docs/neo-tasks.md` §10).
+    var routineBoards: [UUID: RoutineBoardModel] = [:]
     private var ledgerRefresh: Task<Void, Never>?
     #if os(iOS)
     private let watchRelay = WatchPhoneRelay()
@@ -33,6 +35,7 @@ final class NeoAppFeatures {
     func gatewayRemoved(_ id: UUID, installID: String?) {
         needsYou.forgetGateway(id, installID: installID)
         taskFeeds.removeValue(forKey: id)?.tearDown()
+        routineBoards.removeValue(forKey: id)?.tearDown()
         #if os(iOS)
         watchRelay.gatewayRemoved()
         #endif

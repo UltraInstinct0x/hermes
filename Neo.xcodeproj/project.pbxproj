@@ -240,8 +240,10 @@
 		8E9E7C180BA8B375C17B8658 /* ToolbarButtonsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C21067208067A6146540007 /* ToolbarButtonsUITests.swift */; };
 		8EDC1745294520113A835D12 /* AppsAndToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0CF57A5F09A6BA045550B7 /* AppsAndToolsView.swift */; };
 		8EF148E9FE2D499B51F594F2 /* IndicatorsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA4DDAB2C4F5618784B0A56 /* IndicatorsUITests.swift */; };
+		8F86710FDC87796FDBA3EDE2 /* RoutineBoardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89073F7C37644E1F2D609619 /* RoutineBoardModel.swift */; };
 		8FC794A35BDAA7BFA392A6A9 /* WidgetGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1813137D75BE6C3F0E8E8DBE /* WidgetGallery.swift */; };
 		9072BC449AFEF5411AD2F93C /* PluginOfferCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76D4C0E01794B2A2C0E827C /* PluginOfferCard.swift */; };
+		9257B44933146F5E5F09D39E /* RoutineBoardScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 329D43916AB7725F0CA2E03F /* RoutineBoardScreen.swift */; };
 		92FC11F34B2CAC4C073CC3A1 /* RequestParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6810553DD1E22553799DA753 /* RequestParts.swift */; };
 		93D65350551BD5808E333099 /* TaskSplitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA397D37ACB16C9A22AD12C3 /* TaskSplitViews.swift */; };
 		94622467AE8B5B9818DAC7DE /* NeoCallTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67B5248B4692CDC75A5AB856 /* NeoCallTheme.swift */; };
@@ -579,6 +581,7 @@
 		3068BD6B2F98CF7293C41712 /* BotVoiceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotVoiceModel.swift; sourceTree = "<group>"; };
 		30D63ABA68BC82878868B112 /* PluginProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginProfilesView.swift; sourceTree = "<group>"; };
 		31DA4F1325B267700C9E19F3 /* DeviceSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSetup.swift; sourceTree = "<group>"; };
+		329D43916AB7725F0CA2E03F /* RoutineBoardScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineBoardScreen.swift; sourceTree = "<group>"; };
 		34B455125C1B4053BC1CFACB /* AppPluginConsentCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPluginConsentCard.swift; sourceTree = "<group>"; };
 		35FA7AFDA0D70EE58CADF802 /* ScreenController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenController.swift; sourceTree = "<group>"; };
 		37118D65BB47FB0EE396377B /* GrokLiveAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokLiveAudio.swift; sourceTree = "<group>"; };
@@ -704,6 +707,7 @@
 		87EF44ADAFB2CCE39634F222 /* NeoPushKitHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoPushKitHost.swift; sourceTree = "<group>"; };
 		87F6878CB5FC86DC8E42C3E7 /* HermesWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = HermesWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8830B6ECF5AEAD9B9B19094A /* InspectorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorPanel.swift; sourceTree = "<group>"; };
+		89073F7C37644E1F2D609619 /* RoutineBoardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineBoardModel.swift; sourceTree = "<group>"; };
 		891E8D1D391653016705AA07 /* NeoNotificationDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoNotificationDetail.swift; sourceTree = "<group>"; };
 		89C07D1E021CFBB2F4CE7F3A /* FileTabViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTabViews.swift; sourceTree = "<group>"; };
 		8AB35138AC6B409364420F49 /* PriorityNoticeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriorityNoticeViews.swift; sourceTree = "<group>"; };
@@ -1344,6 +1348,8 @@
 				1480AD6D369A5E3875A2E76B /* NeoRequestSources.swift */,
 				BB6506AA57F1CD992FBEE50E /* NeoSettingsSummaries.swift */,
 				487F6A26C883A2865120C40E /* PushResponder+Ledger.swift */,
+				89073F7C37644E1F2D609619 /* RoutineBoardModel.swift */,
+				329D43916AB7725F0CA2E03F /* RoutineBoardScreen.swift */,
 				458322FDF26B56E67F9CE255 /* TalkLiveEngine.swift */,
 				EF8F71D5014D6AD16811C5F1 /* TaskFeedDetailView.swift */,
 				5055099CAA798316EA35AB20 /* TaskFeedModel.swift */,
@@ -2430,6 +2436,8 @@
 				92FC11F34B2CAC4C073CC3A1 /* RequestParts.swift in Sources */,
 				AEC2E39775B8EB42F310C9F4 /* RootView.swift in Sources */,
 				D273BE7226E1941B97B0AAF2 /* RouteWatcher.swift in Sources */,
+				8F86710FDC87796FDBA3EDE2 /* RoutineBoardModel.swift in Sources */,
+				9257B44933146F5E5F09D39E /* RoutineBoardScreen.swift in Sources */,
 				858616ABE13C4B91FFC978FB /* RoutineRunsView.swift in Sources */,
 				86989797D3BB8501BFA461EC /* RoutinesModel.swift in Sources */,
 				2823D63B34D595BD583D7680 /* RoutinesView.swift in Sources */,
