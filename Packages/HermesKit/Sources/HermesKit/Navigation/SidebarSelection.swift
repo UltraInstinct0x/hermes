@@ -8,6 +8,8 @@ public enum SidebarItem: Hashable, Sendable {
     case needsYou
     /// Neo's Tasks: each Bot's run log (`docs/neo-tasks.md`). `tasks` is Routines.
     case feed
+    /// Neo's Library: what the Bots and chats made (`docs/neo-library.md`).
+    case library
     case skills
     /// A Bot's Bot Chat, keyed by profile name.
     case bot(String)
@@ -27,6 +29,7 @@ public enum SidebarItem: Hashable, Sendable {
         case .tasks: "tasks"
         case .needsYou: "needsYou"
         case .feed: "feed"
+        case .library: "library"
         case .skills: "skills"
         case .bot(let name): "bot:\(name)"
         case .group(let id): "group:\(id)"
@@ -43,6 +46,7 @@ public enum SidebarItem: Hashable, Sendable {
         case ("tasks", _): self = .tasks
         case ("needsYou", _): self = .needsYou
         case ("feed", _): self = .feed
+        case ("library", _): self = .library
         case ("skills", _): self = .skills
         case ("bot", let name?): self = .bot(name)
         case ("group", let id?): self = .group(id)
@@ -69,6 +73,7 @@ public enum DetailRoute: Hashable, Sendable {
     case tasks
     case needsYou
     case feed
+    case library
     case skills
     case group(String)
     case project(String)
@@ -91,6 +96,7 @@ public enum DetailRoute: Hashable, Sendable {
         case .tasks: self = .tasks
         case .needsYou: self = .needsYou
         case .feed: self = .feed
+        case .library: self = .library
         case .skills: self = .skills
         case .group(let id): self = .group(id)
         case .project(let id): self = .project(id)

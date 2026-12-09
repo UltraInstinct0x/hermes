@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Neo nav stacks")
 struct NeoNavStacksTests {
-    /// The default pins' roots: Tasks, Projects, Needs You.
+    /// Tasks, Projects and Needs You pinned (Library has its own tests below).
     private func root(_ slot: NeoNavSlot) -> SidebarItem? {
         switch slot {
         case .one: nil
@@ -12,6 +12,86 @@ struct NeoNavStacksTests {
         case .three: .allProjects
         case .four: .needsYou
         }
+    }
+
+    /// The default pins' roots: slot 3 opens Library.
+    private func libraryRoot(_ slot: NeoNavSlot) -> SidebarItem? {
+        slot == .three ? .library : root(slot)
+    }
+
+    @Test func libraryIsSlotThreesRoot() {
+        var stacks = NeoNavStacks()
+        stacks.show(.library, parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .three)
+        #expect(stacks.page == nil)
+        #expect(NeoNavStacks.rootSelection(for: .library, lastBoard: "p") == .library)
+    }
+
+    @Test func aChatLibraryOpensStaysOverLibrary() {
+        var stacks = NeoNavStacks()
+        stacks.show(.library, parentProject: nil, root: libraryRoot)
+        stacks.expectChat(over: .three)
+        #expect(stacks.slot(for: .session("c"), parentProject: nil) == .three)
+        stacks.show(.session("c"), parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .three)
+        #expect(stacks.page == .init(selection: .session("c"), over: .three))
+        #expect(stacks.pendingOver == nil)
+        // A Bot's chat too, and the page follows its chat while it stays there.
+        stacks.reselected(.session("c2"), parentProject: nil)
+        #expect(stacks.page == .init(selection: .session("c2"), over: .three))
+        // Back: Library's root again.
+        stacks.popped()
+        #expect(stacks.current == .three)
+        #expect(stacks.page == nil)
+    }
+
+    @Test func aChatFromTheListAfterwardsIsSlotOnes() {
+        var stacks = NeoNavStacks()
+        stacks.expectChat(over: .three)
+        stacks.show(.session("c"), parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .three)
+        // Nothing pending now: the next chat goes where it belongs.
+        stacks.show(.session("d"), parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .one)
+        #expect(stacks.page == .init(selection: .session("d")))
+    }
+
+    @Test func somethingElsePickedClearsTheWait() {
+        var stacks = NeoNavStacks()
+        stacks.expectChat(over: .three)
+        stacks.show(.feed, parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .two)
+        #expect(stacks.pendingOver == nil)
+        // Over the list is no "over" at all.
+        stacks.expectChat(over: .one)
+        #expect(stacks.pendingOver == nil)
+    }
+
+    @Test func leavingAndComingBackKeepsTheChatOverLibrary() {
+        var stacks = NeoNavStacks()
+        stacks.show(.library, parentProject: nil, root: libraryRoot)
+        stacks.expectChat(over: .three)
+        stacks.show(.bot("ada"), parentProject: nil, root: libraryRoot)
+        #expect(stacks.page == .init(selection: .bot("ada"), over: .three))
+        // To Chats and back: the tap restores the page, which asks for its slot again.
+        stacks.showList()
+        let tap = stacks.tap(.three)
+        guard case .restore(let page) = tap else {
+            Issue.record("expected the page to come back")
+            return
+        }
+        #expect(page.over == .three)
+        stacks.expectChat(over: page.over)
+        stacks.show(page.restoredSelection, parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .three)
+        #expect(stacks.page == .init(selection: .bot("ada"), over: .three))
+    }
+
+    @Test func aProjectsChatIsNeverOverLibrary() {
+        var stacks = NeoNavStacks()
+        stacks.expectChat(over: .three)
+        stacks.show(.session("c"), parentProject: "p", root: libraryRoot)
+        #expect(stacks.page == .init(selection: .session("c"), parentProject: "p"))
     }
 
     @Test func startsOnTheListWithNothingOverIt() {

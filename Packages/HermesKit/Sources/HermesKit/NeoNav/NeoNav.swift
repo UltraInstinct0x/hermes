@@ -10,14 +10,14 @@ public enum NeoNavSlot: Int, CaseIterable, Sendable {
 
 /// A place a slot can open.
 public enum NeoNavDestination: String, CaseIterable, Sendable {
-    case chats, bots, tasks, routines, board, projects, skills, needsYou
+    case chats, bots, tasks, routines, library, board, projects, skills, needsYou
 
     /// The slot that offers it.
     public var slot: NeoNavSlot {
         switch self {
         case .chats, .bots: .one
         case .tasks, .routines: .two
-        case .board, .projects, .skills: .three
+        case .library, .board, .projects, .skills: .three
         case .needsYou: .four
         }
     }
@@ -51,18 +51,19 @@ public struct NeoNavPins: Equatable, Sendable {
         let all: [NeoNavDestination] = switch slot {
         case .one: [.chats, .bots]
         case .two: [.tasks, .routines]
-        case .three: [.board, .projects, .skills]
+        case .three: [.library, .board, .projects, .skills]
         case .four: [.needsYou]
         }
         return botMode ? all : all.filter { !$0.needsBotMode }
     }
 
-    /// What an unpinned slot opens. Slot 2 opens Routines without Bot Mode, its only option then.
+    /// What an unpinned slot opens. Slot 2 opens Routines without Bot Mode, its only option then;
+    /// slot 3 opens Library, which says what it needs when Bot Mode is off (`docs/neo-library.md` §5).
     public static func defaultDestination(for slot: NeoNavSlot, botMode: Bool) -> NeoNavDestination {
         switch slot {
         case .one: .chats
         case .two: botMode ? .tasks : .routines
-        case .three: .projects
+        case .three: .library
         case .four: .needsYou
         }
     }
@@ -113,7 +114,7 @@ public enum NeoNavPlace {
         case nil, .session: return parentProject == nil ? .one : .three
         case .bot, .group: return .one
         case .feed, .tasks: return .two
-        case .allProjects, .project, .board, .skills: return .three
+        case .library, .allProjects, .project, .board, .skills: return .three
         case .needsYou: return .four
         }
     }

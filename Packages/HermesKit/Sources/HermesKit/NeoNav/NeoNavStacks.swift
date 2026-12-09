@@ -17,10 +17,14 @@ public struct NeoNavStacks: Equatable, Sendable {
         public var selection: SidebarItem?
         /// The project home a chat was opened from (`CompactNavigation.parentProject`).
         public var parentProject: String?
+        /// The slot it was opened over when that isn't the slot that owns it: a chat Library
+        /// opened stays over Library (`docs/neo-library.md` §3), so Back leads there.
+        public var over: NeoNavSlot?
 
-        public init(selection: SidebarItem?, parentProject: String? = nil) {
+        public init(selection: SidebarItem?, parentProject: String? = nil, over: NeoNavSlot? = nil) {
             self.selection = selection
             self.parentProject = parentProject
+            self.over = over
         }
 
         /// What brings the page back. A chat that was open over its project comes back as the
@@ -39,8 +43,33 @@ public struct NeoNavStacks: Equatable, Sendable {
     public private(set) var page: Page?
     /// The page each slot showed when the person left it.
     public private(set) var left: [NeoNavSlot: Page] = [:]
+    /// The slot the next chat asked for opens over, set just before it is picked
+    /// (`expectChat(over:)`).
+    public private(set) var pendingOver: NeoNavSlot?
 
     public init() {}
+
+    /// The next chat picked opens over `slot` rather than in Chats: Library opening a result, or a
+    /// tap bringing back a chat Library had opened. Only a chat goes over another slot; anything
+    /// else picked meanwhile clears it.
+    public mutating func expectChat(over slot: NeoNavSlot?) {
+        pendingOver = slot == .one ? nil : slot
+    }
+
+    /// Whether a selection is a chat, which may open over another slot.
+    public static func isChat(_ selection: SidebarItem?) -> Bool {
+        switch selection {
+        case nil, .session, .bot: true
+        default: false
+        }
+    }
+
+    /// The slot a screen shows in: its owner (`NeoNavPlace.slot`), or the slot a chat was asked to
+    /// open over.
+    public func slot(for selection: SidebarItem?, parentProject: String?) -> NeoNavSlot {
+        if let pendingOver, parentProject == nil, Self.isChat(selection) { return pendingOver }
+        return NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject)
+    }
 
     /// Whether the selected screen is on show (`CompactNavigation.showsDetail`): every root but
     /// slot 1's list is the selected screen itself.
@@ -50,22 +79,29 @@ public struct NeoNavStacks: Equatable, Sendable {
     /// when the screen is that root, else with the screen over it.
     /// - Parameter root: each slot's root selection (`rootSelection(for:lastBoard:)`).
     public mutating func show(_ selection: SidebarItem?, parentProject: String?, root: (NeoNavSlot) -> SidebarItem?) {
-        let slot = NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject)
+        let slot = slot(for: selection, parentProject: parentProject)
+        let over = slot != NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject) ? slot : nil
+        pendingOver = nil
         bringForward(slot)
         left[slot] = nil
-        if slot != .one, selection == root(slot) {
+        if slot != .one, over == nil, selection == root(slot) {
             page = nil
         } else {
-            page = Page(selection: selection, parentProject: parentProject)
+            page = Page(selection: selection, parentProject: parentProject, over: over)
         }
     }
 
     /// The selection changed without asking for a screen (Back to a project's home under its chat,
-    /// a draft filed under its chat once sent): the page follows it while it stays in its slot.
+    /// a draft filed under its chat once sent): the page follows it while it stays in its slot. A
+    /// chat opened over another slot follows its chat there.
     public mutating func reselected(_ selection: SidebarItem?, parentProject: String?) {
-        guard page != nil,
-              NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject) == current else { return }
-        page = Page(selection: selection, parentProject: parentProject)
+        guard let page else { return }
+        if let over = page.over, over == current, parentProject == nil, Self.isChat(selection) {
+            self.page = Page(selection: selection, over: over)
+            return
+        }
+        guard NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject) == current else { return }
+        self.page = Page(selection: selection, parentProject: parentProject)
     }
 
     /// The person went back from the page over the front slot's root (Back, the edge swipe, a tap
@@ -106,6 +142,7 @@ public struct NeoNavStacks: Equatable, Sendable {
         case .chats, .bots: nil
         case .tasks: .feed
         case .routines: .tasks
+        case .library: .library
         case .projects: .allProjects
         case .skills: .skills
         case .board: lastBoard.map(SidebarItem.board) ?? .allProjects
