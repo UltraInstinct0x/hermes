@@ -10,7 +10,7 @@ import pytest
 
 from testkit import PLUGIN_DIR, FakeMem0, settle
 
-ROW = {"id": "r-1", "memory": "User moved and now lives with their sister", "agent_id": "botB", "user_id": "goku",
+ROW = {"id": "00000000-0000-4000-8000-00000000e001", "memory": "User moved and now lives with their sister", "agent_id": "botB", "user_id": "goku",
        "created_at": "2026-12-01T09:00:00+00:00", "score": 0.7}
 
 
@@ -37,7 +37,7 @@ def _drive(home, provider, server):
 
     manager = MemoryManager()
     manager.add_provider(provider)
-    manager.initialize_all("s-1", platform="cli", hermes_home=str(home), agent_context="primary")
+    manager.initialize_all("00000000-0000-4000-8000-00000000d001", platform="cli", hermes_home=str(home), agent_context="primary")
     provider._transport = httpx.MockTransport(server.handler)
 
     manager.on_turn_start(1, "where do I live")

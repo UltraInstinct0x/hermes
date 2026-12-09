@@ -8,10 +8,10 @@ import httpx
 
 from testkit import FakeMem0, make_provider, settle
 
-LIVE = {"id": "new-1", "memory": "User moved and now lives with their sister", "agent_id": "botB",
+LIVE = {"id": "00000000-0000-4000-8000-00000000b001", "memory": "User moved and now lives with their sister", "agent_id": "botB",
         "user_id": "goku", "created_at": "2026-12-01T09:00:00+00:00", "score": 0.7}
-STALE = {"id": "old-1", "memory": "User lives in Lyon", "agent_id": "poke", "user_id": "goku",
-         "created_at": "2026-07-02T09:00:00+00:00", "score": 0.8, "metadata": {"superseded_by": "new-1"}}
+STALE = {"id": "00000000-0000-4000-8000-00000000a001", "memory": "User lives in Lyon", "agent_id": "poke", "user_id": "goku",
+         "created_at": "2026-07-02T09:00:00+00:00", "score": 0.8, "metadata": {"superseded_by": "00000000-0000-4000-8000-00000000b001"}}
 
 
 # -- recall --------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ def test_recall_is_never_for_the_previous_turn(plugin):
 def test_superseded_rows_are_never_injected(plugin):
     server = FakeMem0([LIVE])
     # an older server that ignores include_superseded and returns the stale row anyway
-    server.rows["old-1"] = dict(STALE)
+    server.rows["00000000-0000-4000-8000-00000000a001"] = dict(STALE)
     real = server.handler
 
     def leaky(request):
@@ -79,7 +79,7 @@ def test_search_results_have_id_absolute_date_and_writer(plugin):
     provider = make_provider(plugin, server)
     out = json.loads(provider.handle_tool_call("mem0_search", {"query": "where do I live"}))
     item = out["results"][0]
-    assert item["id"] == "new-1"
+    assert item["id"] == "00000000-0000-4000-8000-00000000b001"
     assert item["created_at"] == "2026-12-01T09:00:00+00:00"
     assert item["recorded"] == "2026-12-01"
     assert item["agent_id"] == "botB"
@@ -90,8 +90,8 @@ def test_search_can_include_superseded_rows_flagged(plugin):
     server = FakeMem0([LIVE, STALE])
     provider = make_provider(plugin, server)
     out = json.loads(provider.handle_tool_call("mem0_search", {"query": "live", "include_superseded": True}))
-    stale = next(i for i in out["results"] if i["id"] == "old-1")
-    assert stale["superseded"] is True and stale["superseded_by"] == "new-1"
+    stale = next(i for i in out["results"] if i["id"] == "00000000-0000-4000-8000-00000000a001")
+    assert stale["superseded"] is True and stale["superseded_by"] == "00000000-0000-4000-8000-00000000b001"
     assert server.calls("POST", "/search")[0]["json"]["include_superseded"] is True
 
 
@@ -100,30 +100,41 @@ def test_search_can_include_superseded_rows_flagged(plugin):
 def test_update_and_delete_work_on_another_bots_row_and_name_the_actor(plugin):
     server = FakeMem0([dict(STALE, metadata={})])
     provider = make_provider(plugin, server, agent_id="hermesbot")
-    out = json.loads(provider.handle_tool_call("mem0_update", {"memory_id": "old-1", "text": "User lived in Lyon until 2026"}))
+    out = json.loads(provider.handle_tool_call("mem0_update", {"memory_id": "00000000-0000-4000-8000-00000000a001", "text": "User lived in Lyon until 2026"}))
     assert out["written_by"] == "poke" and out["updated_by"] == "hermesbot"
-    put = server.calls("PUT", "/memories/old-1")[0]
+    put = server.calls("PUT", "/memories/00000000-0000-4000-8000-00000000a001")[0]
     assert put["headers"]["x-mem0-actor"] == "hermesbot"
-    assert server.rows["old-1"]["memory"] == "User lived in Lyon until 2026"
+    assert server.rows["00000000-0000-4000-8000-00000000a001"]["memory"] == "User lived in Lyon until 2026"
 
-    out = json.loads(provider.handle_tool_call("mem0_delete", {"memory_id": "old-1"}))
+    out = json.loads(provider.handle_tool_call("mem0_delete", {"memory_id": "00000000-0000-4000-8000-00000000a001"}))
     assert out["deleted_by"] == "hermesbot"
-    assert server.calls("DELETE", "/memories/old-1")[0]["headers"]["x-mem0-actor"] == "hermesbot"
-    assert "old-1" not in server.rows
+    assert server.calls("DELETE", "/memories/00000000-0000-4000-8000-00000000a001")[0]["headers"]["x-mem0-actor"] == "hermesbot"
+    assert "00000000-0000-4000-8000-00000000a001" not in server.rows
 
 
 def test_update_refuses_another_users_row_and_reports_missing_ones(plugin):
-    server = FakeMem0([{"id": "x-1", "memory": "m", "user_id": "someone-else", "agent_id": "a"}])
+    server = FakeMem0([{"id": "00000000-0000-4000-8000-00000000c001", "memory": "m", "user_id": "someone-else", "agent_id": "a"}])
     provider = make_provider(plugin, server)
-    assert "another user" in provider.handle_tool_call("mem0_delete", {"memory_id": "x-1"})
+    assert "another user" in provider.handle_tool_call("mem0_delete", {"memory_id": "00000000-0000-4000-8000-00000000c001"})
     assert not server.calls("DELETE", "/memories/")
-    assert "Memory not found" in provider.handle_tool_call("mem0_update", {"memory_id": "nope", "text": "t"})
+    assert "Memory not found" in provider.handle_tool_call(
+        "mem0_update", {"memory_id": "00000000-0000-4000-8000-0000000000ff", "text": "t"})
+
+
+def test_a_malformed_id_is_not_found_without_a_server_call(plugin):
+    server = FakeMem0()
+    provider = make_provider(plugin, server)
+    for bad in ("old-1", "1; drop", ""):
+        out = provider.handle_tool_call("mem0_delete", {"memory_id": bad})
+        assert "Memory not found" in out or "Missing required parameter" in out
+    assert server.requests == []
+    assert provider._consecutive_failures == 0
 
 
 def test_tool_writes_work_in_any_context(plugin):
     server = FakeMem0([dict(STALE, metadata={})])
     provider = make_provider(plugin, server, agent_context="cron")
-    assert "deleted" in provider.handle_tool_call("mem0_delete", {"memory_id": "old-1"})
+    assert "deleted" in provider.handle_tool_call("mem0_delete", {"memory_id": "00000000-0000-4000-8000-00000000a001"})
 
 
 def test_conclude_reports_what_it_superseded(plugin):
@@ -134,14 +145,14 @@ def test_conclude_reports_what_it_superseded(plugin):
         response = real(request)
         if request.method == "POST" and request.url.path == "/memories":
             data = response.json()
-            data["results"][0]["supersedes"] = ["old-1"]
+            data["results"][0]["supersedes"] = ["00000000-0000-4000-8000-00000000a001"]
             return httpx.Response(200, json=data)
         return response
 
     provider = make_provider(plugin, server)
     provider._transport = httpx.MockTransport(with_supersede)
     out = json.loads(provider.handle_tool_call("mem0_conclude", {"conclusion": "User now lives in Porto"}))
-    assert out["superseded"] == ["old-1"]
+    assert out["superseded"] == ["00000000-0000-4000-8000-00000000a001"]
     body = server.calls("POST", "/memories")[0]
     assert body["json"]["infer"] is False
     assert body["headers"]["idempotency-key"]
@@ -154,7 +165,7 @@ def test_profile_is_bounded_newest_first_and_hides_superseded(plugin):
     provider = make_provider(plugin, FakeMem0(rows))
     out = json.loads(provider.handle_tool_call("mem0_profile", {}))
     ids = [r["id"] for r in out["results"]]
-    assert len(ids) == 20 and ids[0] == "new-1" and "old-1" not in ids
+    assert len(ids) == 20 and ids[0] == "00000000-0000-4000-8000-00000000b001" and "00000000-0000-4000-8000-00000000a001" not in ids
     assert all(r.get("recorded") for r in out["results"])
 
 
@@ -234,11 +245,11 @@ def test_memory_write_add_replace_remove_are_mirrored(plugin):
 
 
 def test_remove_never_deletes_a_merely_similar_row(plugin):
-    server = FakeMem0([{"id": "s-1", "memory": "Prefers short answers on weekdays", "user_id": "goku", "agent_id": "poke"}])
+    server = FakeMem0([{"id": "00000000-0000-4000-8000-00000000d001", "memory": "Prefers short answers on weekdays", "user_id": "goku", "agent_id": "poke"}])
     provider = make_provider(plugin, server)
     provider.on_memory_write("remove", "user", "", {"previous_content": "Prefers short answers"})
     settle(provider)
-    assert "s-1" in server.rows
+    assert "00000000-0000-4000-8000-00000000d001" in server.rows
 
 
 def test_replace_without_a_mirrored_row_adds_the_new_entry(plugin):

@@ -449,6 +449,12 @@ class Mem0GokuMemoryProvider(MemoryProvider):
     def _owned_row(self, memory_id: str) -> dict:
         """The row, if it belongs to this user (any Bot). Raises LookupError / PermissionError."""
         try:
+            uuid.UUID(memory_id)
+        except ValueError:
+            # Row ids are UUIDs; an older server answers anything else with a 5xx, which would
+            # count toward the breaker. A made-up id is simply not found.
+            raise LookupError(memory_id) from None
+        try:
             row = self._request("GET", f"/memories/{memory_id}")
         except httpx.HTTPStatusError as e:
             if _status(e) in (404, 422):
