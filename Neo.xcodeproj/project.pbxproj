@@ -91,6 +91,7 @@
 		35173BA2B06CB20598C03A1C /* NeoInboxUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B613CB4041A51B51D62F9931 /* NeoInboxUITests.swift */; };
 		354AB71FDDB736B2F0A4C20F /* NeoActivityAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 55F7A0FE389ED3E791997A57 /* NeoActivityAssets.xcassets */; };
 		3611918C596271AF11D95B41 /* VoiceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E43882CEED9CA74CAC627E6 /* VoiceSettingsView.swift */; };
+		363B88CC18E48EB187ECAD41 /* TaskFeedDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF8F71D5014D6AD16811C5F1 /* TaskFeedDetailView.swift */; };
 		36F3FA7F52AAF8B3926E1523 /* VerticalBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61492DDF8D3C2DA1344AF65 /* VerticalBar.swift */; };
 		397304B0D64E8B9F0797AC08 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8D01B200E0205261B1E5205 /* Palette.swift */; };
 		39BDF36A6384A1387A879AC7 /* InboxRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674157C19963AE5C304B5298 /* InboxRows.swift */; };
@@ -110,6 +111,7 @@
 		40FC3DBED41243F38246C424 /* TurnChangesTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D75B3F49E904E1E255CE8FB /* TurnChangesTabView.swift */; };
 		416AEB02FAED4C4E80B367CD /* BotRoster.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA596CAC86F0759FEB6E0DE3 /* BotRoster.swift */; };
 		41DACF063989C836190C604D /* Shaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = FEDCB4C4D2DCE7E236F6FFE7 /* Shaders.metal */; };
+		41DE4E14561CF94C902C4802 /* NeoTaskFeedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E1D4C0BE404F341B8B3ECD /* NeoTaskFeedUITests.swift */; };
 		42B1DE38094BF0E5223D8ACB /* CodeBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FEEA8ED61CC6C60BB0C5D4A /* CodeBlockView.swift */; };
 		438E2BE8A901B59F25E5FB47 /* TimeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67B4D4B8F25FEAB57878392A /* TimeWidgets.swift */; };
 		442AFD9DCDD3A3A6665EF580 /* ReplyTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E164DE703F5EE97847526E7A /* ReplyTextView.swift */; };
@@ -165,6 +167,7 @@
 		5D0188EF0F1AB047A9F5ED29 /* NeoTalkCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = C13C529CBE39E54FE13335D5 /* NeoTalkCall.swift */; };
 		5ED628B074980C1871429C18 /* BuiltInViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF2AF0048A162F7D1C3A05D8 /* BuiltInViews.swift */; };
 		5F3E181F0722997542A1AD05 /* ThingsWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10F59289CFCBE41BFA015525 /* ThingsWidgets.swift */; };
+		5F7964D14D7C546A372055E0 /* TaskFeedModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5055099CAA798316EA35AB20 /* TaskFeedModel.swift */; };
 		5FA5D89FF52B9C09BDF2ACDC /* InlineCameraPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07453622AD8541DD5072204 /* InlineCameraPanel.swift */; };
 		60AA12916E97F12234EC3F22 /* LearnedTidyingPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C264B7C5C01B75F72E9E84C /* LearnedTidyingPage.swift */; };
 		6129D8D7110D4B018F75B19C /* PushResponder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 172201A9B4C42F2706771726 /* PushResponder.swift */; };
@@ -349,11 +352,13 @@
 		CEB7FBE00F6E85547B3C0808 /* HermesMarkPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7A9ACEFDF186936A067CA8 /* HermesMarkPath.swift */; };
 		CF61D0012385E1594157BF0D /* HermesPush in Frameworks */ = {isa = PBXBuildFile; productRef = D7E8A80440A69FAB7EC059C0 /* HermesPush */; };
 		CF8CF379C8A72B1D21C426F1 /* NeoActivityMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 993E39B3CBE3EEFC18DB0178 /* NeoActivityMark.swift */; };
+		D0E2F32A847513C9001CCA7A /* TaskFeedRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E177E668EA0B7DEFAD0205B /* TaskFeedRows.swift */; };
 		D0F6D29BC2F00F816683CD15 /* TasksModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3007D2E554D00CB8EB1914E /* TasksModel.swift */; };
 		D273BE7226E1941B97B0AAF2 /* RouteWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C8D294938B355A52C5A7425 /* RouteWatcher.swift */; };
 		D2FBA628FB31C2EA0F6146C2 /* GroupChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57519B6EB7911CBC71087DE0 /* GroupChats.swift */; };
 		D3AEC33C30AFC31F239ECAAC /* HermesNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3EDA001EB1B9EBA7539DBC50 /* HermesNotificationService.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D4882E79FD23C75942A4A57E /* ListenPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1FFA471D794A75387AE69E /* ListenPlayer.swift */; };
+		D4FD36046228A1C51A69EB2B /* TaskFeedScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F750F72B15C6BF7B9A80C9F2 /* TaskFeedScreen.swift */; };
 		D599E389EFD55BC5DB24C8B5 /* TalkEntryIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C8E7D4010E08D6F2241E65A /* TalkEntryIntents.swift */; };
 		D76EA62ED7DAC80C0FE82268 /* NeoAppFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2838F0A68263CAE2ED457000 /* NeoAppFeatures.swift */; };
 		D796D6453DF0081B9BCF590C /* MacSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12D6F47CA9431B118482A257 /* MacSearchField.swift */; };
@@ -619,6 +624,7 @@
 		4DF86C45915181BE6FB888BB /* DictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationController.swift; sourceTree = "<group>"; };
 		4E4EF6AE91200397C93A7F3D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		4F3E04F5BC98D3B0D817CDD8 /* ContentWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentWidgets.swift; sourceTree = "<group>"; };
+		5055099CAA798316EA35AB20 /* TaskFeedModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskFeedModel.swift; sourceTree = "<group>"; };
 		50840409030D431225F43581 /* MachineMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineMessageViews.swift; sourceTree = "<group>"; };
 		50FC8B14B0B0AE15B4CFE6D4 /* MacPluginsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPluginsPane.swift; sourceTree = "<group>"; };
 		512CD3259EA255DB3088F660 /* BotRosterSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotRosterSections.swift; sourceTree = "<group>"; };
@@ -671,6 +677,7 @@
 		6BE71910363CE83FD292928D /* NeoCallTranscript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoCallTranscript.swift; sourceTree = "<group>"; };
 		6BEDF4A30F25D3D8942C9B92 /* ChatSounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSounds.swift; sourceTree = "<group>"; };
 		6DAEFCFC1F46C8AFBF83C13F /* CheckpointSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckpointSheets.swift; sourceTree = "<group>"; };
+		6E177E668EA0B7DEFAD0205B /* TaskFeedRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskFeedRows.swift; sourceTree = "<group>"; };
 		6E6CB69732E9140B3E9099CB /* InAppBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InAppBrowser.swift; sourceTree = "<group>"; };
 		6F619F660EEB673111162FB3 /* WatchPhoneRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPhoneRelay.swift; sourceTree = "<group>"; };
 		6F6561D6823861AB1D48F215 /* GraphAudioDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphAudioDevice.swift; sourceTree = "<group>"; };
@@ -682,6 +689,7 @@
 		757179B1E2D906CEABFD62A0 /* PluginsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginsUITests.swift; sourceTree = "<group>"; };
 		7683514D127EDAA6594A5F1E /* HermesAvatar */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HermesAvatar; path = Packages/HermesAvatar; sourceTree = SOURCE_ROOT; };
 		76B78629ABD048896607C8A6 /* HermesMacSupport */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HermesMacSupport; path = Packages/HermesMacSupport; sourceTree = SOURCE_ROOT; };
+		76E1D4C0BE404F341B8B3ECD /* NeoTaskFeedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoTaskFeedUITests.swift; sourceTree = "<group>"; };
 		77887F65F2F3C7C072F694AF /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		77BD0F7FEA9C1FF830968D08 /* Effects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Effects.swift; sourceTree = "<group>"; };
 		789753EDB67C073DE6BE8B59 /* AppPluginsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPluginsViews.swift; sourceTree = "<group>"; };
@@ -869,6 +877,7 @@
 		EDBD5AA256D1CE5D22C8BAA3 /* HeyHermes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeyHermes.swift; sourceTree = "<group>"; };
 		EEA3FC52C525821453726F0F /* WatchAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WatchAssets.xcassets; sourceTree = "<group>"; };
 		EF6BCD59C0DD3DFE32905518 /* PushCenter+Reading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PushCenter+Reading.swift"; sourceTree = "<group>"; };
+		EF8F71D5014D6AD16811C5F1 /* TaskFeedDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskFeedDetailView.swift; sourceTree = "<group>"; };
 		F01473995390FBE9C394F86A /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
 		F07453622AD8541DD5072204 /* InlineCameraPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineCameraPanel.swift; sourceTree = "<group>"; };
 		F096F29E4AD216E5B7D20B38 /* WindowMiniaturize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowMiniaturize.swift; sourceTree = "<group>"; };
@@ -890,6 +899,7 @@
 		F63EDE8019CBC3D83080E4AF /* HelperViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelperViews.swift; sourceTree = "<group>"; };
 		F649C920C9B9052787A380F2 /* WatchCompanionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCompanionUITests.swift; sourceTree = "<group>"; };
 		F710C6410C4D380B7D005C27 /* IPhoneDuoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPhoneDuoUITests.swift; sourceTree = "<group>"; };
+		F750F72B15C6BF7B9A80C9F2 /* TaskFeedScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskFeedScreen.swift; sourceTree = "<group>"; };
 		F7CE0D26A974F71B31397E58 /* WebDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDebug.swift; sourceTree = "<group>"; };
 		F7F5B85412E75E0CA6800A77 /* MediaViewerChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaViewerChrome.swift; sourceTree = "<group>"; };
 		F818F81B105812EE8A8515DC /* AskingWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskingWidgets.swift; sourceTree = "<group>"; };
@@ -1071,6 +1081,7 @@
 				62975351FFD515FA39318B88 /* NeoGatewaySwitcherUITests.swift */,
 				B613CB4041A51B51D62F9931 /* NeoInboxUITests.swift */,
 				494C9829377452308993960D /* NeoRequestCardUITests.swift */,
+				76E1D4C0BE404F341B8B3ECD /* NeoTaskFeedUITests.swift */,
 				0E40C14DE4499EF8C97F79F8 /* NewChatComposerUITests.swift */,
 				757179B1E2D906CEABFD62A0 /* PluginsUITests.swift */,
 				E456D38C7C4B6369601E1644 /* ProcessesUITests.swift */,
@@ -1347,6 +1358,10 @@
 				BB6506AA57F1CD992FBEE50E /* NeoSettingsSummaries.swift */,
 				487F6A26C883A2865120C40E /* PushResponder+Ledger.swift */,
 				458322FDF26B56E67F9CE255 /* TalkLiveEngine.swift */,
+				EF8F71D5014D6AD16811C5F1 /* TaskFeedDetailView.swift */,
+				5055099CAA798316EA35AB20 /* TaskFeedModel.swift */,
+				6E177E668EA0B7DEFAD0205B /* TaskFeedRows.swift */,
+				F750F72B15C6BF7B9A80C9F2 /* TaskFeedScreen.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -2487,6 +2502,10 @@
 				C4235546BF08B7DC640578A5 /* TalkShortcuts.swift in Sources */,
 				4B84FDC5D23F169457C7A563 /* TalkStage.swift in Sources */,
 				4E7226F5B333EFA0AC243D0E /* TalkView.swift in Sources */,
+				363B88CC18E48EB187ECAD41 /* TaskFeedDetailView.swift in Sources */,
+				5F7964D14D7C546A372055E0 /* TaskFeedModel.swift in Sources */,
+				D0E2F32A847513C9001CCA7A /* TaskFeedRows.swift in Sources */,
+				D4FD36046228A1C51A69EB2B /* TaskFeedScreen.swift in Sources */,
 				93D65350551BD5808E333099 /* TaskSplitViews.swift in Sources */,
 				D0F6D29BC2F00F816683CD15 /* TasksModel.swift in Sources */,
 				3D2E5535A72B981811BF38E8 /* TasksView.swift in Sources */,
@@ -2548,6 +2567,7 @@
 				2FE993312BCD954720489267 /* NeoGatewaySwitcherUITests.swift in Sources */,
 				35173BA2B06CB20598C03A1C /* NeoInboxUITests.swift in Sources */,
 				EA36B301CE545AD6D61793A3 /* NeoRequestCardUITests.swift in Sources */,
+				41DE4E14561CF94C902C4802 /* NeoTaskFeedUITests.swift in Sources */,
 				58DD5FA65A5A5DE0BE0374AB /* NewChatComposerUITests.swift in Sources */,
 				0F22D3E9F0941BC6151EBE19 /* PluginsUITests.swift in Sources */,
 				268FB158DEE4432ECFEEF737 /* ProcessesUITests.swift in Sources */,

@@ -271,11 +271,17 @@ def add_profile(name, *, default=False, description="", display_name="", meta=No
     CRON.setdefault(name, {})
 
 
-def add_session(profile, title, *, hidden=False, source="tui", started=None, sid=None):
+def add_session(profile, title, *, hidden=False, source="tui", started=None, sid=None, parent=None):
     sid = sid or new_id()
     STORED[sid] = {"id": sid, "profile": profile, "title": title, "hidden": hidden, "source": source,
-                   "started_at": started or time.time(), "last_active": started or time.time(), "messages": []}
+                   "started_at": started or time.time(), "last_active": started or time.time(), "messages": [],
+                   "parent_session_id": parent}
     return sid
+
+
+# `sessions.show_subagents` per profile (hermes_cli/session_listing.py): helper runs join that
+# profile's `GET /api/sessions` only where it's on. Off by default, as in Hermes.
+SHOW_SUBAGENTS = {"researcher"}
 
 
 # "held save": a chat whose database is busy for a turn (stored id -> the rows waiting). Hermes'
@@ -367,6 +373,23 @@ def seed():
         "schedule": "0 17 * * 5", "repeat": "forever", "deliver": "bot-chat", "enabled": True, "state": "scheduled",
         "next_run_at": "2026-10-16T17:00:00+02:00", "last_run_at": "2026-10-09T17:00:02+02:00", "last_status": "ok",
     }
+    # A one-time routine the Bot set for itself, due in half an hour: Hermes lists it as `repeat: "once"`
+    # (`_repeat_display`) and removes it after its run (Tasks' second next-wake line, docs/neo-tasks.md §1).
+    CRON["researcher"]["job_flight"] = {
+        "job_id": "job_flight", "name": "[bot:researcher] Check the flight to Lisbon", "prompt": "Check TP1357 is on time and say if not.",
+        "schedule": "once in 30m", "repeat": "once", "deliver": "bot-chat", "enabled": True, "state": "scheduled",
+        "next_run_at": iso(NOW + 30 * 60), "last_run_at": None, "last_status": None,
+    }
+    # A webhook woke the Bot two hours ago and it sent a helper to read the diff (Tasks' other sessions
+    # and helpers, docs/neo-tasks.md §2).
+    hook = add_session("researcher", "New preprint on speculative decoding", source="webhook", started=NOW - 2 * HOUR)
+    add_message(hook, "user", "[Webhook delivery: arxiv-watch]\nNew preprint: Faster speculative decoding on M-series.", NOW - 2 * HOUR)
+    add_message(hook, "assistant", "Read it: the gain holds on M4, not M1. Saved a note for the digest.", NOW - 2 * HOUR + 95)
+    STORED[hook]["ended_at"] = NOW - 2 * HOUR + 95
+    helper = add_session("researcher", "Compare the benchmarks", source="subagent", started=NOW - 2 * HOUR + 20, parent=hook)
+    add_message(helper, "user", "Compare the paper's M1 and M4 benchmarks.", NOW - 2 * HOUR + 20)
+    add_message(helper, "assistant", "M4: 2.1x. M1: 1.2x.", NOW - 2 * HOUR + 80)
+    STORED[helper]["ended_at"] = NOW - 2 * HOUR + 80
     CRON["researcher"]["job_watch"] = {
         "job_id": "job_watch", "name": "[bot:researcher] Watch MLX releases", "prompt": "Check the MLX GitHub releases and tell me what changed.",
         "schedule": "every 6h", "repeat": "forever", "deliver": "bot-chat", "enabled": False, "state": "paused",
@@ -385,7 +408,8 @@ def seed():
     }
     # The routine ran 7 minutes ago with nothing to say ([SILENT]), so nothing reached the Bot Chat. Hermes
     # runs it in a session of its own (`source='cron'`), which becomes the profile's `last_session`.
-    run = add_session("writer", None, source="cron", started=NOW - 7 * 60)
+    run = add_session("writer", None, source="cron", started=NOW - 7 * 60,
+                      sid="cron_job_weekly_" + time.strftime("%Y%m%d_%H%M%S", time.localtime(NOW - 7 * 60)))
     add_message(run, "user", "Draft this week's newsletter from my notes.", NOW - 7 * 60)
     add_message(run, "assistant", "[SILENT]", NOW - 7 * 60 + 9)
 

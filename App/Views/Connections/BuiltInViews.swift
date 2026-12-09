@@ -43,7 +43,11 @@ enum BuiltInToolsetInfo {
         case "session_search": Info(title: String(localized: "Chat search"), symbol: "text.magnifyingglass", blurb: String(localized: "Search past conversations"))
         case "connections": Info(title: String(localized: "Connections"), symbol: "app.connected.to.app.below.fill", blurb: String(localized: "Ask to connect apps mid-chat"))
         case "clarify": Info(title: String(localized: "Questions"), symbol: "questionmark.bubble", blurb: String(localized: "Ask you to choose"))
+        #if HERMES_NEO
+        case "cronjob": Info(title: String(localized: "Routines"), symbol: "clock", blurb: String(localized: "Create and run scheduled tasks"))
+        #else
         case "cronjob": Info(title: String(localized: "Tasks"), symbol: "clock", blurb: String(localized: "Create and run scheduled tasks"))
+        #endif
         case "computer_use": Info(title: String(localized: "Computer use"), symbol: "cursorarrow.click.2", blurb: String(localized: "Use apps on \(gateway)"))
         case "discord": Info(title: String(localized: "Discord"), symbol: "bubble.left.and.bubble.right", blurb: String(localized: "Read and post in Discord"))
         case "discord_admin": Info(title: String(localized: "Discord admin"), symbol: "shield", blurb: String(localized: "Manage a Discord server"))

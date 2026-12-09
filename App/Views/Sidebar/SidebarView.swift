@@ -307,7 +307,9 @@ struct SidebarView: View {
             .accessibilityIdentifier("needsYou.hub")
         #endif
         if let roster = botRoster {
+            #if !HERMES_NEO
             DestinationRow(workspace: workspace, title: "All Bots", symbol: "square.grid.2x2", item: nil)
+            #endif
             // On iPhone these are the compose menu's.
             if !isCompact {
                 SidebarNavRow(title: "New Bot", symbol: "plus", shortcut: "⇧⌘N") {
@@ -322,6 +324,17 @@ struct SidebarView: View {
                 }
             }
         }
+        // Neo calls the gateway's scheduled jobs Routines, as a Bot does, and keeps All Bots and
+        // Skills in the gateway menu (`docs/neo-interface.md`).
+        #if HERMES_NEO
+        DestinationRow(workspace: workspace, title: "Routines", symbol: "calendar.badge.clock", item: .tasks, shortcut: "⇧⌘1")
+            #if os(macOS)
+            .background(KeptListAnchor())
+            #endif
+        // Each Bot's run log (`docs/neo-tasks.md`), where Skills was.
+        DestinationRow(workspace: workspace, title: "Tasks", symbol: "checklist", item: .feed)
+            .accessibilityIdentifier("tasks.feed")
+        #else
         DestinationRow(workspace: workspace, title: "Tasks", symbol: "calendar.badge.clock", item: .tasks, shortcut: "⇧⌘1")
             #if os(macOS)
             // Tasks is in both lists, near the top, so each list finds its scroll view here. A
@@ -330,13 +343,15 @@ struct SidebarView: View {
             .background(KeptListAnchor())
             #endif
         DestinationRow(workspace: workspace, title: "Skills", symbol: "book.closed", item: .skills, shortcut: "⇧⌘2")
+        #endif
     }
 
     /// The rows above the list's own (the mode switcher, navigation rows and the Projects
     /// section), so states centre in the space below them.
     private var navigationHeight: CGFloat {
         #if HERMES_NEO
-        let hub = SidebarMetrics.rowHeight
+        // Needs You and Tasks add rows; Skills, and in Bots mode All Bots, are in the gateway menu instead.
+        let hub = 2 * SidebarMetrics.rowHeight - CGFloat(botRoster == nil ? 1 : 2) * SidebarMetrics.rowHeight
         #else
         let hub: CGFloat = 0
         #endif
@@ -758,6 +773,18 @@ struct GatewayMenuContent: View {
             router?.sheet = .settings
             #endif
         }
+        #if HERMES_NEO
+        // Neo's places that were sidebar rows (`docs/neo-interface.md`). All Bots shows where its
+        // row did, in Bots mode: in Chats mode no selection is the new-chat draft.
+        Divider()
+        if workspace.sidebarMode == .bots, workspace.roster != nil {
+            Button("All Bots", systemImage: "square.grid.2x2") { workspace.pick(nil) }
+        }
+        Button("Skills", systemImage: "book.closed") { workspace.pick(.skills) }
+            #if os(macOS)
+            .keyboardShortcut("2", modifiers: [.command, .shift])
+            #endif
+        #endif
     }
 
     /// "Connected · Bot Mode" for this window's gateway; the address for the others.

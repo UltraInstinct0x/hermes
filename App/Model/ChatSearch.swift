@@ -19,7 +19,11 @@ final class ChatSearch {
             case .chats: String(localized: "Chats")
             case .projects: String(localized: "Projects")
             case .bots: String(localized: "Bots")
+            #if HERMES_NEO
+            case .tasks: String(localized: "Routines")
+            #else
             case .tasks: String(localized: "Tasks")
+            #endif
             }
         }
     }
