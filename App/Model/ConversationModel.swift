@@ -5751,7 +5751,11 @@ extension ConversationModel {
         guard let roster else { return }
         pendingUser = nil
         apply(.status(String(localized: "Compacting context…")))
+        #if HERMES_NEO
+        let result = try await compactionResult(runtime: runtime, roster: roster)
+        #else
         let result = try await roster.request("session.compress", ["session_id": .string(runtime)], timeout: .seconds(300))
+        #endif
         let headline = result["summary"]?["headline"]?.stringValue ?? String(localized: "Compacted the conversation.")
         live = nil
         if let botName, let stored = sessionID, let transcript = try? await roster.transcript(storedSessionID: stored, profile: botName) {
