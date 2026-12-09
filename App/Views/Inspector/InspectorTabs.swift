@@ -213,6 +213,8 @@ private struct ProcessRow: View {
         case .running:
             if process.isStopping {
                 parts.append(String(localized: "Stopping…"))
+            } else if process.awaitsReply {
+                parts.append(process.stateLabel(now: now))
             } else if let time = process.duration(now: now) {
                 parts.append(String(localized: "Running \(BackgroundProcess.durationText(time))"))
             } else {
