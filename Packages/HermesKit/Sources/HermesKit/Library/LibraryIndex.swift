@@ -12,7 +12,7 @@ public enum LibrarySection: String, CaseIterable, Sendable, Codable {
 }
 
 /// One thing a chat produced: an artifact in a reply, a picture or video, or a file a reply named.
-public struct LibraryItem: Codable, Hashable, Sendable, Identifiable {
+public struct LibraryEntry: Codable, Hashable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case artifact, picture, video, file
     }
@@ -79,11 +79,11 @@ public struct LibraryIndex: Codable, Equatable, Sendable {
     public static let maxChats = 400
 
     public private(set) var version: Int
-    public private(set) var items: [LibraryItem]
+    public private(set) var items: [LibraryEntry]
     /// Each read chat's last activity (seconds since 1970), by `chatKey`.
     public private(set) var marks: [String: Double]
 
-    public init(items: [LibraryItem] = [], marks: [String: Double] = [:]) {
+    public init(items: [LibraryEntry] = [], marks: [String: Double] = [:]) {
         version = Self.currentVersion
         self.items = items
         self.marks = marks
@@ -101,7 +101,7 @@ public struct LibraryIndex: Codable, Equatable, Sendable {
     }
 
     /// A chat read again: its items replace the ones it had.
-    public mutating func apply(_ found: [LibraryItem], chat key: String, lastActive: Date?) {
+    public mutating func apply(_ found: [LibraryEntry], chat key: String, lastActive: Date?) {
         items.removeAll { $0.chatKey == key }
         items.append(contentsOf: found)
         marks[key] = lastActive?.timeIntervalSince1970 ?? marks[key] ?? 0

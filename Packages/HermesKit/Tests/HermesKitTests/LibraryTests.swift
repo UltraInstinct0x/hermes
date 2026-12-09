@@ -109,9 +109,9 @@ struct LibraryScannerTests {
 
 @Suite("Library index")
 struct LibraryIndexTests {
-    private func item(_ ref: String, chat: String = "s", profile: String = "default", kind: LibraryItem.Kind = .file,
-                      at seconds: Double = 0, title: String = "plan.pdf") -> LibraryItem {
-        LibraryItem(kind: kind, title: title, format: "pdf", ref: ref, sessionID: chat, profile: profile, chatTitle: "Trip",
+    private func item(_ ref: String, chat: String = "s", profile: String = "default", kind: LibraryEntry.Kind = .file,
+                      at seconds: Double = 0, title: String = "plan.pdf") -> LibraryEntry {
+        LibraryEntry(kind: kind, title: title, format: "pdf", ref: ref, sessionID: chat, profile: profile, chatTitle: "Trip",
                     at: Date(timeIntervalSince1970: seconds))
     }
 
@@ -181,11 +181,11 @@ struct LibraryIndexTests {
 @Suite("Library query")
 struct LibraryQueryTests {
     private let items = [
-        LibraryItem(kind: .artifact, title: "Pricing card", format: "html", ref: "html::pricing-card", sessionID: "a",
+        LibraryEntry(kind: .artifact, title: "Pricing card", format: "html", ref: "html::pricing-card", sessionID: "a",
                     profile: "default", chatTitle: "Pricing", at: Date(timeIntervalSince1970: 30)),
-        LibraryItem(kind: .picture, title: "The pricing table", format: "png", ref: "/site/pricing.png", sessionID: "b",
+        LibraryEntry(kind: .picture, title: "The pricing table", format: "png", ref: "/site/pricing.png", sessionID: "b",
                     profile: "ada", chatTitle: "Shots", at: Date(timeIntervalSince1970: 20)),
-        LibraryItem(kind: .file, title: "trip-plan.pdf", format: "pdf", ref: "/Users/demo/Trips/trip-plan.pdf", sessionID: "c",
+        LibraryEntry(kind: .file, title: "trip-plan.pdf", format: "pdf", ref: "/Users/demo/Trips/trip-plan.pdf", sessionID: "c",
                     profile: "default", chatTitle: "Weekend plans", at: Date(timeIntervalSince1970: 10)),
     ]
 

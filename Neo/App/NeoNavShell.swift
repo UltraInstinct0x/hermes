@@ -12,6 +12,7 @@ extension NeoNavDestination {
         case .bots: String(localized: "Bots")
         case .tasks: String(localized: "Tasks")
         case .routines: String(localized: "Routines")
+        case .library: String(localized: "Library")
         case .board: String(localized: "Board")
         case .projects: String(localized: "Projects")
         case .skills: String(localized: "Skills")
@@ -25,6 +26,7 @@ extension NeoNavDestination {
         case .bots: "face.smiling"
         case .tasks: "checklist"
         case .routines: "calendar.badge.clock"
+        case .library: "books.vertical"
         case .board: "rectangle.split.3x1"
         case .projects: "folder"
         case .skills: "book.closed"
@@ -305,6 +307,8 @@ struct NeoNavBar: View {
         case .toRoot:
             popToRoot(slot)
         case .restore(let page):
+            // A chat Library opened comes back over Library, not in Chats.
+            stacks.stacks.expectChat(over: page.over)
             workspace.pick(page.restoredSelection)
         case .openRoot:
             openRoot(slot)
@@ -355,9 +359,22 @@ struct NeoNavBar: View {
             let count = NeedsYouHub.waitingCount(app: app)
             return count > 0 ? .count(count, attention: true) : nil
         case .tasks:
-            return workspace.activity.lines.isEmpty ? nil : .dot
-        case .routines, .board, .projects, .skills:
+            return tasksAtWork ? .dot : nil
+        case .routines, .library, .board, .projects, .skills:
             return nil
+        }
+    }
+
+    /// A Bot's own work is live: a routine's run, a card's worker or a helper, by the allowlist
+    /// Tasks keeps (`TaskFeedSource`). A chat at work, a Bot Chat included, leaves the dot off. A
+    /// session's source comes from the chat list, else from what Tasks last read.
+    private var tasksAtWork: Bool {
+        let live = workspace.activity.lines.filter(\.value.isLive).keys
+        guard !live.isEmpty else { return false }
+        let feed = app.neo.taskFeeds[workspace.id]
+        return TaskFeedSource.dotLights(liveKeys: live) { key in
+            if let session = workspace.session(forKey: key) { return session.source }
+            return feed?.sessions.values.lazy.flatMap { $0 }.first { $0.id == key || $0.stableID == key }?.source
         }
     }
 
@@ -551,8 +568,9 @@ private struct NeoNavOption: View {
 /// The Chats list's composer, "Search or ask Hermes", where the bottom bar's search and New Chat
 /// were. What's typed searches as it changes: the list shows its search results, with their
 /// filters, and comes back when the text is cleared. Send starts a new chat with the text, which
-/// opens over the list in slot 1. Empty, its button starts Talk in a new chat. Library takes over
-/// these results in a later build (`docs/neo-interface.md`, Bottom navigation).
+/// opens over the list in slot 1. Empty, its button starts Talk in a new chat. The results are
+/// Library's (`LibraryHandOffResults`): a tap on one moves the search to Library in slot 3 and
+/// opens it there (`docs/neo-library.md` §3).
 struct NeoSearchOrAskPill: View {
     @Bindable var workspace: BotWorkspace
     var focused: FocusState<Bool>.Binding
@@ -570,7 +588,7 @@ struct NeoSearchOrAskPill: View {
                 .padding(.leading, 18)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
-                .accessibilityHint(String(localized: "Searches your chats as you type. Send asks Hermes in a new chat."))
+                .accessibilityHint(String(localized: "Searches your chats and Library as you type. Send asks Hermes in a new chat."))
             if !workspace.searchText.isEmpty {
                 Button {
                     workspace.searchText = ""

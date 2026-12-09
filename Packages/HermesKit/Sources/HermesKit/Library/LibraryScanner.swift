@@ -14,15 +14,15 @@ import Foundation
 ///
 /// Only titles, kinds, addresses and dates come out; no message text is kept.
 public enum LibraryScanner {
-    public static func items(in messages: [SessionMessage], sessionID: String, profile: String, chatTitle: String?) -> [LibraryItem] {
+    public static func items(in messages: [SessionMessage], sessionID: String, profile: String, chatTitle: String?) -> [LibraryEntry] {
         var replies: [(turnID: String, text: String, at: Date?)] = []
-        var files: [String: LibraryItem] = [:]
-        var media: [String: LibraryItem] = [:]
-        func item(_ kind: LibraryItem.Kind, title: String, format: String, ref: String, versions: Int = 1, at: Date?) -> LibraryItem {
-            LibraryItem(kind: kind, title: title, format: format, ref: ref, versions: versions, sessionID: sessionID,
+        var files: [String: LibraryEntry] = [:]
+        var media: [String: LibraryEntry] = [:]
+        func item(_ kind: LibraryEntry.Kind, title: String, format: String, ref: String, versions: Int = 1, at: Date?) -> LibraryEntry {
+            LibraryEntry(kind: kind, title: title, format: format, ref: ref, versions: versions, sessionID: sessionID,
                         profile: profile, chatTitle: chatTitle, at: at)
         }
-        func keep(_ found: LibraryItem, in table: inout [String: LibraryItem]) {
+        func keep(_ found: LibraryEntry, in table: inout [String: LibraryEntry]) {
             if let existing = table[found.ref], (existing.at ?? .distantPast) >= (found.at ?? .distantPast) { return }
             table[found.ref] = found
         }
@@ -63,7 +63,7 @@ public enum LibraryScanner {
         return artifacts + media.values.sorted(by: newestFirst) + files.values.sorted(by: newestFirst)
     }
 
-    private static func newestFirst(_ a: LibraryItem, _ b: LibraryItem) -> Bool {
+    private static func newestFirst(_ a: LibraryEntry, _ b: LibraryEntry) -> Bool {
         (a.at ?? .distantPast) > (b.at ?? .distantPast)
     }
 
@@ -117,7 +117,7 @@ public enum LibraryScanner {
     // MARK: Media cards
 
     struct MediaFound: Equatable {
-        var kind: LibraryItem.Kind
+        var kind: LibraryEntry.Kind
         var title: String
         var format: String
         var ref: String
@@ -131,7 +131,7 @@ public enum LibraryScanner {
               case .media(let widget) = payload.content else { return [] }
         return widget.items.compactMap { entry in
             let media = entry.media
-            let kind: LibraryItem.Kind
+            let kind: LibraryEntry.Kind
             switch media.kind {
             case .image: kind = .picture
             case .video: kind = .video

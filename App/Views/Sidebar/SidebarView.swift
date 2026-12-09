@@ -31,6 +31,14 @@ struct SidebarView: View {
 
     private var query: String { workspace.searchText.trimmingCharacters(in: .whitespaces) }
     private var isSearching: Bool { !query.isEmpty }
+    /// Neo's iPhone list shows Library's results, which say themselves when nothing matches.
+    private var resultsSayEmpty: Bool {
+        #if HERMES_NEO && os(iOS)
+        isCompact
+        #else
+        false
+        #endif
+    }
     private var showsNeedsYou: Bool {
         botRoster == nil && !isSearching && workspace.inboxFilter == .needsYou
     }
@@ -230,8 +238,13 @@ struct SidebarView: View {
         if let botRoster {
             BotRosterSections(roster: botRoster, workspace: workspace)
         } else if isSearching {
+            #if HERMES_NEO && os(iOS)
+            // Library's results, handed to Library on a tap (`docs/neo-library.md` §3).
+            if isCompact { LibraryHandOffResults(workspace: workspace) } else { SearchResultsSection(workspace: workspace) }
+            #else
             // What was said, not only titles (`docs/search.md`).
             SearchResultsSection(workspace: workspace)
+            #endif
         } else if showsNeedsYou {
             NeedsYouSection(app: app, workspace: workspace, windowID: router?.windowID) { sessionSections }
         } else {
@@ -526,7 +539,7 @@ struct SidebarView: View {
         if let roster = botRoster {
             botsState(roster)
         } else if isSearching {
-            if workspace.search.isEmpty {
+            if workspace.search.isEmpty, !resultsSayEmpty {
                 SearchEmptyState(search: workspace.search)
             }
         } else if workspace.showHoldsNothing {

@@ -1,0 +1,711 @@
+import HermesKit
+import HermesPush
+import SwiftUI
+
+/// How Library reaches the iPhone nav (`docs/neo-library.md` §3): a chat it opens stays over
+/// Library in slot 3, and the chat list's search hands its results over to it. Nil on iPad and Mac,
+/// where Library is a sidebar row and a chat opens beside it.
+struct LibraryNavigation {
+    /// The next chat picked opens over Library.
+    let expectChatOverLibrary: () -> Void
+    /// Slot 3 shows Library at its root, whatever is pinned there, until the nav opens it again.
+    let showLibrary: () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var libraryNavigation: LibraryNavigation?
+}
+
+/// What a tap in Library's results asks for.
+enum LibraryPick {
+    case hit(ChatSearch.Hit)
+    case project(String)
+    case item(LibraryEntry)
+}
+
+/// Library (`docs/neo-library.md`): what the chats and Bots made, newest first by section, and a
+/// search over it and the chats. The root of slot 3 on iPhone; a sidebar row on iPad and Mac.
+struct LibraryScreen: View {
+    let workspace: BotWorkspace
+
+    @Environment(AppModel.self) private var app
+    @Environment(WindowRouter.self) private var router: WindowRouter?
+    @Environment(\.libraryNavigation) private var navigation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var library: LibraryModel { app.library(for: workspace) }
+
+    var body: some View {
+        @Bindable var library = library
+        List {
+            LibrarySearchField(text: $library.query)
+                .modifier(SidebarRowInsets())
+            if library.isSearching {
+                LibraryResults(workspace: workspace, library: library, search: library.search, query: library.query,
+                               scope: $library.scope) { pick in
+                    open(pick)
+                }
+            } else {
+                browse
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.canvas)
+        .environment(\.references, ReferenceContext(workspace: workspace))
+        .navigationTitle("Library")
+        .accessibilityIdentifier("library.screen")
+        .refreshable { await library.refresh() }
+        .onAppear { library.start() }
+        .onDisappear { library.stop() }
+        .onChange(of: workspace.roster?.isConnected) { _, connected in
+            if connected == true { Task { await library.refresh() } }
+        }
+        .navigationDestination(item: $library.openedArtifact) { item in
+            LibraryArtifactPage(workspace: workspace, library: library, item: item)
+        }
+        .navigationDestination(item: $library.seeAll) { section in
+            LibrarySectionPage(workspace: workspace, library: library, section: section) { open(.item($0)) }
+        }
+    }
+
+    // MARK: Browse
+
+    @ViewBuilder
+    private var browse: some View {
+        if workspace.roster == nil {
+            let status = GatewaySetup.needsBotMode(id: "library.\(workspace.id)", title: String(localized: "Library"), workspace.setup.facts)
+            SetupNote(status: status, actionTitle: status.fix?.title) {
+                router?.sheet = .editGateway(workspace.bot)
+            }
+            .modifier(SidebarRowInsets())
+            .accessibilityIdentifier("library.unlinked")
+            Text("Without Bot Mode, Library has Hermes's own chats only, and files can't be opened.")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondaryText)
+                .modifier(SidebarRowInsets())
+        }
+        if !library.hasLoaded {
+            ShimmerText(text: String(localized: "Looking through your chats"), tone: .row)
+                .padding(.top, 8)
+                .modifier(SidebarRowInsets())
+            SkeletonRows(count: 4)
+                .modifier(SidebarRowInsets())
+        } else if library.items.isEmpty {
+            LibraryEmptyNote()
+                .modifier(SidebarRowInsets())
+        } else {
+            ForEach([LibrarySection.artifacts, .media, .files], id: \.self) { section in
+                let all = LibraryQuery.section(section, in: library.items)
+                if !all.isEmpty {
+                    LibrarySectionHeader(section: section, count: all.count,
+                                         showsSeeAll: all.count > LibraryQuery.browseLimit(section)) {
+                        library.seeAll = section
+                    }
+                    LibraryEntrys(workspace: workspace, section: section,
+                                 items: Array(all.prefix(LibraryQuery.browseLimit(section)))) { open(.item($0)) }
+                }
+            }
+        }
+        if library.unreadable > 0 {
+            Text(library.unreadable == 1 ? String(localized: "Couldn't read 1 chat. Pull to try again.")
+                 : String(localized: "Couldn't read \(library.unreadable) chats. Pull to try again."))
+                .font(.footnote)
+                .foregroundStyle(Theme.warning)
+                .modifier(SidebarRowInsets())
+                .accessibilityIdentifier("library.unreadable")
+        }
+    }
+
+    // MARK: Opening
+
+    private func open(_ pick: LibraryPick) {
+        switch pick {
+        case .hit(let hit):
+            navigation?.expectChatOverLibrary()
+            workspace.open(hit)
+        case .project(let id):
+            workspace.pick(.project(id))
+        case .item(let item):
+            if item.kind == .artifact {
+                library.openedArtifact = item
+            } else {
+                navigation?.expectChatOverLibrary()
+                library.openFile(item)
+            }
+        }
+    }
+}
+
+/// Library's search field, at the top of its list.
+struct LibrarySearchField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.secondaryText)
+                .accessibilityHidden(true)
+            TextField("Search chats, files and media", text: $text)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityIdentifier("library.search")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.tertiaryText)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Clear search"))
+                .accessibilityIdentifier("library.search.clear")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 40)
+        .background(Capsule().fill(Theme.controlFill))
+        .padding(.vertical, 6)
+    }
+}
+
+/// Nothing found in the chats yet.
+private struct LibraryEmptyNote: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Nothing here yet", systemImage: "books.vertical")
+                .font(.subheadline.weight(.medium))
+            Text("Artifacts, pictures, videos and files from your chats and Bots show here.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .surface(radius: Theme.Radius.card)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("library.empty")
+    }
+}
+
+/// A section's name, its count and See all.
+struct LibrarySectionHeader: View {
+    let section: LibrarySection
+    let count: Int
+    var showsSeeAll = true
+    let seeAll: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(section.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if showsSeeAll {
+                Button("See all", action: seeAll)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.primaryText)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel(String(localized: "See all \(section.title), \(count)"))
+                    .accessibilityIdentifier("library.seeAll.\(section.rawValue)")
+            }
+        }
+        .padding(.top, 10)
+        .frame(minHeight: 44)
+        .modifier(SidebarRowInsets())
+    }
+}
+
+extension LibrarySection {
+    var title: String {
+        switch self {
+        case .chats: String(localized: "Chats")
+        case .artifacts: String(localized: "Artifacts")
+        case .media: String(localized: "Media")
+        case .files: String(localized: "Files")
+        }
+    }
+}
+
+extension LibraryScope {
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .chats: String(localized: "Chats")
+        case .projects: String(localized: "Projects")
+        case .bots: String(localized: "Bots")
+        case .routines: String(localized: "Routines")
+        case .artifacts: String(localized: "Artifacts")
+        case .media: String(localized: "Media")
+        case .files: String(localized: "Files")
+        }
+    }
+}
+
+/// A section's items: media as a grid of tiles, the rest as rows.
+struct LibraryEntrys: View {
+    let workspace: BotWorkspace
+    let section: LibrarySection
+    let items: [LibraryEntry]
+    let open: (LibraryEntry) -> Void
+
+    var body: some View {
+        if section == .media {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 180), spacing: 6)], spacing: 6) {
+                ForEach(items) { item in
+                    LibraryMediaTile(workspace: workspace, item: item) { open(item) }
+                }
+            }
+            .padding(.vertical, 4)
+            .modifier(SidebarRowInsets())
+        } else {
+            ForEach(items) { item in
+                LibraryEntryRow(workspace: workspace, item: item) { open(item) }
+            }
+        }
+    }
+}
+
+/// Where an item came from and when: "HTML · v2 · Pricing · 2h".
+enum LibraryLine {
+    static func detail(_ item: LibraryEntry, workspace: BotWorkspace) -> String {
+        var parts: [String] = []
+        if !item.format.isEmpty { parts.append(item.kind == .artifact ? item.format.uppercased() : item.format) }
+        if item.versions > 1 { parts.append(String(localized: "v\(item.versions)")) }
+        parts.append(place(item, workspace: workspace))
+        return parts.joined(separator: " · ")
+    }
+
+    /// The chat's title, with its Bot's name when a Bot keeps it.
+    static func place(_ item: LibraryEntry, workspace: BotWorkspace) -> String {
+        let chat = item.chatTitle.map { VisibleText.of($0) }.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Untitled chat")
+        guard item.profile != LibraryModel.hermesProfile else { return chat }
+        let bot = VisibleText.of(workspace.roster?.bot(named: item.profile)?.title ?? item.profile)
+        return "\(bot) · \(chat)"
+    }
+
+    static func kindName(_ item: LibraryEntry) -> String {
+        switch item.kind {
+        case .artifact: String(localized: "Artifact")
+        case .picture: String(localized: "Picture")
+        case .video: String(localized: "Video")
+        case .file: String(localized: "File")
+        }
+    }
+
+    static func symbol(_ item: LibraryEntry) -> String {
+        switch item.kind {
+        case .artifact: item.format == "html" || item.format == "svg" ? "sparkles.rectangle.stack" : "chevron.left.forwardslash.chevron.right"
+        case .picture: "photo"
+        case .video: "play.rectangle"
+        case .file: "doc"
+        }
+    }
+}
+
+/// An artifact or a file: its glyph, its name, where it came from and when.
+struct LibraryEntryRow: View {
+    let workspace: BotWorkspace
+    let item: LibraryEntry
+    let action: () -> Void
+
+    var body: some View {
+        let title = VisibleText.of(item.title)
+        let detail = LibraryLine.detail(item, workspace: workspace)
+        SidebarRow(isSelected: false, height: 56, action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: LibraryLine.symbol(item))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.primaryText)
+                    .frame(width: 34, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.controlFill))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let at = item.at {
+                            Text(Formatting.shortRelative(at))
+                                .font(.caption)
+                                .foregroundStyle(Theme.tertiaryText)
+                        }
+                    }
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(LibraryLine.kindName(item)), \(title), \(detail)\(item.at.map { ", " + Formatting.relativePhrase($0) } ?? "")")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(item.kind == .artifact ? String(localized: "Opens the artifact.") : String(localized: "Opens it in its chat."))
+        .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
+    }
+}
+
+/// A picture or video. A picture with a full gateway path shows itself, read through the gateway
+/// into memory only; anything else shows its glyph, and a picture on the web loads only in its chat.
+struct LibraryMediaTile: View {
+    let workspace: BotWorkspace
+    let item: LibraryEntry
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if item.kind == .picture, item.isAbsolutePath, workspace.roster != nil {
+                        GatewayFileImage(source: .path(item.ref)) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image.resizable().scaledToFill()
+                            default:
+                                glyph
+                            }
+                        }
+                    } else {
+                        glyph
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(alignment: .bottomLeading) {
+                    if item.kind == .video {
+                        Image(systemName: "play.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(Circle().fill(.black.opacity(0.45)))
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(LibraryLine.kindName(item)), \(VisibleText.of(item.title)), \(LibraryLine.place(item, workspace: workspace))")
+        .accessibilityHint(String(localized: "Opens it in its chat."))
+        .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
+    }
+
+    private var glyph: some View {
+        ZStack {
+            Theme.controlFill
+            VStack(spacing: 4) {
+                Image(systemName: item.isWeb ? "globe" : LibraryLine.symbol(item))
+                    .font(.system(size: 20))
+                    .foregroundStyle(Theme.secondaryText)
+                Text(VisibleText.of(item.title))
+                    .font(.caption2)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 6)
+            }
+        }
+    }
+}
+
+// MARK: Search
+
+/// Library's search results (`docs/neo-library.md` §3): today's search filters and the kinds,
+/// then Chats, Artifacts, Media and Files. The chat list shows the same results while its composer
+/// searches, and hands them to Library on a tap.
+struct LibraryResults: View {
+    let workspace: BotWorkspace
+    let library: LibraryModel
+    let search: ChatSearch
+    let query: String
+    @Binding var scope: LibraryScope
+    let open: (LibraryPick) -> Void
+
+    private var found: [LibraryEntry] { LibraryQuery.matches(query, in: library.items) }
+
+    var body: some View {
+        let found = found
+        let counts = LibraryQuery.counts(found)
+        let chatCount = search.hits.count + search.projects.count
+        LibraryScopeChips(scope: $scope, workspace: workspace, counts: counts, chatCount: search.isLoading ? nil : chatCount)
+            .modifier(SidebarRowInsets())
+            .onAppear { search.filter = LibraryModel.chatFilter(scope) }
+            .onChange(of: scope) { search.filter = LibraryModel.chatFilter(scope) }
+        if scope.shows(.chats) {
+            chats
+        }
+        ForEach([LibrarySection.artifacts, .media, .files], id: \.self) { section in
+            let items = LibraryQuery.section(section, in: found)
+            if scope.shows(section), !items.isEmpty {
+                LibrarySectionHeader(section: section, count: items.count, showsSeeAll: scope == .all && items.count > LibraryQuery.browseLimit(section)) {
+                    scope = LibraryScope(rawValue: section.rawValue) ?? .all
+                }
+                LibraryEntrys(workspace: workspace, section: section,
+                             items: scope == .all ? Array(items.prefix(LibraryQuery.browseLimit(section))) : items) { open(.item($0)) }
+            }
+        }
+        if isEmpty(found) {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 26))
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityHidden(true)
+                Text("Nothing matches “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                if scope != .all {
+                    Button("Search All") { scope = .all }
+                        .font(.subheadline.weight(.semibold))
+                        .cardButton()
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .modifier(SidebarRowInsets())
+            .accessibilityIdentifier("library.noResults")
+        }
+    }
+
+    private func isEmpty(_ found: [LibraryEntry]) -> Bool {
+        guard !search.isLoading, !search.shownQuery.isEmpty || !search.isActive else { return false }
+        let chats = scope.shows(.chats) && !(search.hits.isEmpty && search.projects.isEmpty)
+        let items = found.contains { scope.shows($0.section) }
+        return !chats && !items && search.failure == nil
+    }
+
+    @ViewBuilder
+    private var chats: some View {
+        if search.isLoading || !search.hits.isEmpty || !search.projects.isEmpty || search.failure != nil {
+            HStack {
+                Text(LibrarySection.chats.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            .padding(.top, 10)
+            .frame(minHeight: 32)
+            .modifier(SidebarRowInsets())
+        }
+        if let line = statusLine {
+            Group {
+                if search.isLoading {
+                    ShimmerText(text: line, font: .footnote.weight(.medium), tone: .row)
+                } else {
+                    Text(line)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(search.reach == .fullText || search.reach == .titlesFirst ? Theme.secondaryText : Theme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 4)
+            .modifier(SidebarRowInsets())
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+        Group {
+            ForEach(search.projects) { project in
+                SidebarRow(isSelected: false, height: 44) {
+                    open(.project(project.id))
+                } label: {
+                    HStack(spacing: 10) {
+                        ProjectTile(appearance: ProjectAppearance(color: project.color, icon: project.icon), size: 22)
+                        Text(project.name).font(.subheadline.weight(.semibold))
+                    }
+                }
+                .accessibilityLabel(Text("Project \(project.name)"))
+            }
+            ForEach(search.hits) { hit in
+                SearchResultRow(hit: hit, time: search.time(of: hit), place: search.place(of: hit)) {
+                    open(.hit(hit))
+                }
+                .accessibilityIdentifier("library.chatHit")
+            }
+        }
+        .opacity(search.isLoading && search.showsEarlierQuery ? 0.5 : 1)
+    }
+
+    /// Today's search line (`SearchResultsSection`), shimmering while the gateway searches.
+    private var statusLine: String? {
+        if search.isLoading, search.hits.isEmpty { return String(localized: "Searching what was said") }
+        switch search.reach {
+        case .savedTitles: return String(localized: "Showing saved chats only. Connect to search everything.")
+        case .titlesOnly:
+            switch workspace.setup.facts.botMode {
+            case .signInNeeded, .refused: return String(localized: "Searching titles only. Sign in to Bot Mode to search what was said.")
+            case .connecting, .unreachable, .wrongServer: return String(localized: "Searching titles only until Bot Mode answers.")
+            case .notLinked, .online: return String(localized: "Searching titles only. Bot Mode searches what was said.")
+            }
+        case .titlesFirst: return String(localized: "Titles that match · searching what was said")
+        case .fullText: return search.failure ?? search.countLine
+        }
+    }
+}
+
+/// The filter pills: today's search filters, then Library's kinds, each with its count.
+struct LibraryScopeChips: View {
+    @Binding var scope: LibraryScope
+    let workspace: BotWorkspace
+    let counts: [LibrarySection: Int]
+    /// Chats found, once the search has answered.
+    let chatCount: Int?
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(LibraryScope.offered(hasProjects: workspace.projects.isAvailable, hasBotMode: workspace.roster != nil), id: \.self) { option in
+                    let selected = scope == option
+                    let count = count(for: option)
+                    Button {
+                        scope = option
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(option.title)
+                            if let count, count > 0 {
+                                Text("\(count)").monospacedDigit().foregroundStyle(Theme.secondaryText)
+                            }
+                        }
+                        .font(.footnote.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(Theme.primaryText)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(selected ? Theme.controlFill : Color.clear, in: Capsule())
+                        .overlay { Capsule().strokeBorder(selected ? Color.clear : Theme.hairline, lineWidth: 1) }
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option.title)
+                    .accessibilityValue(count.map { String(localized: "\($0) found") } ?? "")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("library.scope.\(option.rawValue)")
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private func count(for option: LibraryScope) -> Int? {
+        switch option {
+        case .chats: chatCount
+        case .artifacts: counts[.artifacts]
+        case .media: counts[.media]
+        case .files: counts[.files]
+        case .all, .projects, .bots, .routines: nil
+        }
+    }
+}
+
+// MARK: Pages
+
+/// See all: every item of a section, newest first.
+struct LibrarySectionPage: View {
+    let workspace: BotWorkspace
+    let library: LibraryModel
+    let section: LibrarySection
+    let open: (LibraryEntry) -> Void
+
+    var body: some View {
+        let items = LibraryQuery.section(section, in: library.items)
+        List {
+            if items.isEmpty {
+                LibraryEmptyNote().modifier(SidebarRowInsets())
+            } else {
+                LibraryEntrys(workspace: workspace, section: section, items: items, open: open)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.canvas)
+        .environment(\.references, ReferenceContext(workspace: workspace))
+        .navigationTitle(section.title)
+        .accessibilityIdentifier("library.section.\(section.rawValue)")
+    }
+}
+
+/// An artifact on its own, its newest version read from its chat (`docs/neo-library.md` §3): HTML
+/// and SVG in the same sandbox as the Inspector's (its policy as a response header, no network),
+/// code as text. Open chat goes to the chat it is in.
+struct LibraryArtifactPage: View {
+    let workspace: BotWorkspace
+    let library: LibraryModel
+    let item: LibraryEntry
+
+    @Environment(\.libraryNavigation) private var navigation
+    @State private var state = Loading.loading
+
+    enum Loading {
+        case loading
+        case shown(Artifact)
+        case gone
+        case failed
+    }
+
+    var body: some View {
+        Group {
+            switch state {
+            case .loading:
+                VStack(alignment: .leading, spacing: 12) {
+                    ShimmerText(text: String(localized: "Opening the artifact"), tone: .row)
+                    SkeletonRows(count: 3)
+                }
+                .padding(20)
+                .frame(maxHeight: .infinity, alignment: .top)
+            case .shown(let artifact):
+                let content = artifact.latest.content
+                if artifact.detection.kind == .code {
+                    CodeTextView(text: .constant(content), language: artifact.detection.language)
+                } else {
+                    SandboxedArtifactView(html: ArtifactTabView.document(for: artifact, content: content), allowsNetwork: false)
+                        .background(Theme.surface)
+                        .accessibilityIdentifier("library.artifact.page")
+                }
+            case .gone:
+                StateMessage(symbol: "sparkles", title: String(localized: "This artifact isn't in the chat anymore"),
+                             message: String(localized: "It may be further back than Library reads, or the reply was removed."),
+                             actionTitle: String(localized: "Open chat")) { openChat() }
+            case .failed:
+                StateMessage(symbol: "exclamationmark.triangle", title: String(localized: "Couldn't read the chat"),
+                             message: String(localized: "Check the gateway is reachable, then try again."),
+                             actionTitle: String(localized: "Try again")) { Task { await load() } }
+            }
+        }
+        .background(Theme.canvas)
+        .navigationTitle(VisibleText.of(item.title))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Open chat", systemImage: "bubble.left") { openChat() }
+                    .accessibilityIdentifier("library.artifact.openChat")
+            }
+        }
+        .task(id: item.id) { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            state = try await library.artifact(item).map(Loading.shown) ?? .gone
+        } catch is CancellationError {
+            return
+        } catch {
+            state = .failed
+        }
+    }
+
+    private func openChat() {
+        navigation?.expectChatOverLibrary()
+        library.openChat(item)
+    }
+}

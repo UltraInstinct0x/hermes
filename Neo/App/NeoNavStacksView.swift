@@ -28,6 +28,12 @@ final class NeoNavStacksModel {
         return root
     }
 
+    /// Slot 3 shows Library at its root, whatever is pinned there, until the nav opens the slot
+    /// again: the chat list's search handing its results over (`docs/neo-library.md` §3).
+    func showLibrary() {
+        roots[.three] = .library
+    }
+
     /// Bot Mode came or went: the pins' places change with it.
     func forgetRoots() {
         roots = [:]
@@ -83,6 +89,9 @@ struct NeoNavStacksView: View {
             }
         }
         .environment(\.sidebarIsCompact, true)
+        .environment(\.libraryNavigation, LibraryNavigation(
+            expectChatOverLibrary: { [model] in model.stacks.expectChat(over: .three) },
+            showLibrary: { [model] in model.showLibrary() }))
         .environment(\.windowWidth, windowWidth)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         // Something was picked (a row, a link, a notification, New Chat, the nav): it shows in the
@@ -130,8 +139,7 @@ struct NeoNavStacksView: View {
     }
 
     private func show() {
-        let fromAnotherSlot = NeoNavPlace.slot(selection: workspace.selection, showsDetail: true,
-                                               parentProject: workspace.navigation.parentProject) != stacks.current
+        let fromAnotherSlot = stacks.slot(for: workspace.selection, parentProject: workspace.navigation.parentProject) != stacks.current
         var next = stacks
         next.show(workspace.selection, parentProject: workspace.navigation.parentProject) { model.root($0, in: workspace) }
         guard next != stacks else { return }
@@ -227,6 +235,8 @@ private struct NeoPlaceRoot: View {
                 .id(id)
         case .needsYou?:
             NeedsYouHub()
+        case .library?:
+            LibraryScreen(workspace: workspace)
         default:
             EmptyView()
         }

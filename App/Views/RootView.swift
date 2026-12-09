@@ -53,6 +53,7 @@ struct RootView: View {
                         switch UserDefaults.standard.string(forKey: "HERMES_OPEN") {
                         case "tasks": workspace.selection = .tasks
                         case "feed": workspace.selection = .feed
+                        case "library": workspace.selection = .library
                         case "needsYou": workspace.selection = .needsYou
                         case "skills": workspace.selection = .skills
                         case "learned":
@@ -1214,6 +1215,12 @@ struct DetailView: View {
             case .feed:
                 #if HERMES_NEO
                 TaskFeedScreen(workspace: workspace)
+                #else
+                EmptyView()
+                #endif
+            case .library:
+                #if HERMES_NEO
+                LibraryScreen(workspace: workspace)
                 #else
                 EmptyView()
                 #endif
