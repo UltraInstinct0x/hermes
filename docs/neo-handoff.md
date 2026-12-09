@@ -35,19 +35,22 @@ Start here when picking up Neo work in Fable, Codex, or Claude Code. Read the re
 
 ## 3. Ordered remaining work queue
 
+Last updated 2026-12-09.
+
 **Shipped**
 
-- [`hermes` #34](https://github.com/UltraInstinct0x/hermes/pull/34): `hermesbot` queued-turn call fix merged into `neo`. Goku's real-device `hermesbot` call check is still pending.
+- `hermes` into `neo`: [#34](https://github.com/UltraInstinct0x/hermes/pull/34) queued-turn call fix, [#36](https://github.com/UltraInstinct0x/hermes/pull/36) Codex-lane results spoken whole, [#38](https://github.com/UltraInstinct0x/hermes/pull/38) Talk screen and Bot hang-up, [#40](https://github.com/UltraInstinct0x/hermes/pull/40) Board cards in Needs You and on the Watch (S35 Phase 1), [#41](https://github.com/UltraInstinct0x/hermes/pull/41) Grok Live as a Talk engine, [#42](https://github.com/UltraInstinct0x/hermes/pull/42) Realtime captions, [#43](https://github.com/UltraInstinct0x/hermes/pull/43) This App filter, [#44](https://github.com/UltraInstinct0x/hermes/pull/44) sidebar: Tasks renamed Routines, All Bots and Skills in the gateway menu.
+- `hermes-bot-app`: [#174](https://github.com/UltraInstinct0x/hermes-bot-app/pull/174) SOUL rich output, [#179](https://github.com/UltraInstinct0x/hermes-bot-app/pull/179) call-hub archive via `session.mutate`, [#180](https://github.com/UltraInstinct0x/hermes-bot-app/pull/180) Twenty mail and calendar feed (S35 Phase 2, deployed), [#181](https://github.com/UltraInstinct0x/hermes-bot-app/pull/181) harness rules (S35 Phase 3, deployed 2026-12-09, all rules in `shadow`), [#183](https://github.com/UltraInstinct0x/hermes-bot-app/pull/183) disposable-gateway S35 probes, [#185](https://github.com/UltraInstinct0x/hermes-bot-app/pull/185) Grok Live relay (deployed 2026-12-09).
+- Still waiting on Goku's real-device checks: the `hermesbot` call (#34), and the Talk changes above.
 
 **In flight / ready for review**
 
-1. `hermes-bot-app`: call-hub archive fix, `session.archive` → `session.mutate` with `archive`.
-2. [`hermes-bot-app` #174](https://github.com/UltraInstinct0x/hermes-bot-app/pull/174): SOUL iPhone rich-output source.
-3. Upstream compare branches ready for Goku to open: [`command_is_exact`](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:hermes-app-push-command-is-exact) and the [`CFBundleDisplayName` brand seam](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:app-display-name-seam).
+1. Phone as a connected app: [`hermes` #39](https://github.com/UltraInstinct0x/hermes/pull/39) and [`hermes-bot-app` #184](https://github.com/UltraInstinct0x/hermes-bot-app/pull/184), both ready. Merge only after Goku decides on the privacy points in #184 (approval text through APNs in the clear, every Bot with the phone tools sees `pending`). Ship the BFF change and the Neo build together: the box sends a phone change only to the matching registration.
+2. Upstream compare branches ready for Goku to open: [`command_is_exact`](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:hermes-app-push-command-is-exact) and the [`CFBundleDisplayName` brand seam](https://github.com/vburojevic/hermes/compare/main...UltraInstinct0x:app-display-name-seam).
 
 **Next, in order**
 
-1. **S35 Phase 1:** Surface durable Kanban `blocked` / `needs_input` cards in Neo's top-level **Needs You** hub and on Watch. Use the Kanban cards rather than a second inbox store; answers go back as a comment and unblock.
-2. **S35 Phases 2–3:** Wire the Twenty email/calendar cron feed and implement the Phase 3 harness rules. Goku's correction: an unattended session must decide, delegate, defer via `needs_input`, or continue other work. Do not implement a blanket ban on `clarify`.
-3. **Isolated gateway fixture:** Run the three fixture-blocked S35 `not_run` probes in `box/hermes-bot-harness/probe_s35.py`: `clarify_timeout_prose_stop`, `approval_always_rule_key`, and `restart_open_prompt`. Use a disposable gateway, never the shared Oracle service.
+1. **Tasks feed v1:** the sidebar's Tasks spot (kept empty by #44) becomes a read-only run log per Bot: what woke it, what it worked on, what it sent or asked, when it wakes next. No new store (S35 decision 1): it reads sessions, cron jobs and runs, Kanban cards, helpers and the ledger.
+2. **Harness rules out of shadow:** after a week (from 2026-12-09), count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
+3. **Tasks feed v2 (fork PR):** expose `delivery_outcome` on cron runs and `cron_job_id` on session list rows, so the feed can say "sent" or "stayed quiet" and name the routine.
 4. **Optional:** Test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
