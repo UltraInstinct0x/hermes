@@ -8,16 +8,17 @@ struct NeoNavPinsTests {
         let pins = NeoNavPins()
         #expect(pins.destination(for: .one, botMode: true) == .chats)
         #expect(pins.destination(for: .two, botMode: true) == .tasks)
-        #expect(pins.destination(for: .three, botMode: true) == .projects)
+        #expect(pins.destination(for: .three, botMode: true) == .library)
         #expect(pins.destination(for: .four, botMode: true) == .needsYou)
-        // Without Bot Mode slot 2's only place is Routines.
+        // Without Bot Mode slot 2's only place is Routines; Library stays, saying what it needs.
         #expect(pins.destination(for: .two, botMode: false) == .routines)
+        #expect(pins.destination(for: .three, botMode: false) == .library)
     }
 
     @Test func eachSlotOffersItsOwnPlaces() {
         #expect(NeoNavPins.options(for: .one, botMode: true) == [.chats, .bots])
         #expect(NeoNavPins.options(for: .two, botMode: true) == [.tasks, .routines])
-        #expect(NeoNavPins.options(for: .three, botMode: true) == [.board, .projects, .skills])
+        #expect(NeoNavPins.options(for: .three, botMode: true) == [.library, .board, .projects, .skills])
         #expect(NeoNavPins.options(for: .four, botMode: true) == [.needsYou])
         for slot in NeoNavSlot.allCases {
             for option in NeoNavPins.options(for: slot, botMode: true) {
@@ -29,7 +30,7 @@ struct NeoNavPinsTests {
     @Test func withoutBotModeItsPlacesLeave() {
         #expect(NeoNavPins.options(for: .one, botMode: false) == [.chats])
         #expect(NeoNavPins.options(for: .two, botMode: false) == [.routines])
-        #expect(NeoNavPins.options(for: .three, botMode: false) == [.projects, .skills])
+        #expect(NeoNavPins.options(for: .three, botMode: false) == [.library, .projects, .skills])
     }
 
     @Test func aPinChangesWhatATapOpens() {
@@ -60,7 +61,7 @@ struct NeoNavPinsTests {
         pins.pin(.board)
         #expect(pins.destination(for: .one, botMode: false) == .chats)
         #expect(pins.destination(for: .two, botMode: false) == .routines)
-        #expect(pins.destination(for: .three, botMode: false) == .projects)
+        #expect(pins.destination(for: .three, botMode: false) == .library)
         // Not erased: Bot Mode back, the pins are back.
         #expect(pins.picks[1] == "bots")
         #expect(pins.destination(for: .one, botMode: true) == .bots)
@@ -69,9 +70,18 @@ struct NeoNavPinsTests {
     }
 
     @Test func aPlaceThisBuildDoesNotKnowFallsBackAndIsKept() {
-        let pins = NeoNavPins(picks: [3: "library"])
+        let pins = NeoNavPins(picks: [3: "atlas"])
+        #expect(pins.destination(for: .three, botMode: true) == .library)
+        #expect(pins.picks[3] == "atlas")
+    }
+
+    @Test func projectsPinnedStaysPinned() {
+        // A person who pinned Projects before Library came keeps it; only unpinned slots move.
+        var pins = NeoNavPins()
+        pins.pin(.projects)
         #expect(pins.destination(for: .three, botMode: true) == .projects)
-        #expect(pins.picks[3] == "library")
+        pins.pin(.library)
+        #expect(pins.destination(for: .three, botMode: true) == .library)
     }
 
     @Test func aSlotWithOnePlaceOffersNoChoice() {
@@ -127,7 +137,7 @@ struct NeoNavPlaceTests {
         let cases: [(SidebarItem?, NeoNavSlot)] = [
             (nil, .one), (.session("s"), .one), (.bot("ada"), .one), (.group("r"), .one),
             (.feed, .two), (.tasks, .two),
-            (.allProjects, .three), (.project("p"), .three), (.board("p"), .three), (.skills, .three),
+            (.library, .three), (.allProjects, .three), (.project("p"), .three), (.board("p"), .three), (.skills, .three),
             (.needsYou, .four),
         ]
         for (selection, slot) in cases {

@@ -8,6 +8,8 @@ final class NeoAppFeatures {
     var taskFeeds: [UUID: TaskFeedModel] = [:]
     /// Each gateway's Routines for every Bot, by workspace id (`docs/neo-tasks.md` §10).
     var routineBoards: [UUID: RoutineBoardModel] = [:]
+    /// Each gateway's Library, by workspace id (`docs/neo-library.md`).
+    var libraries: [UUID: LibraryModel] = [:]
     private var ledgerRefresh: Task<Void, Never>?
     #if os(iOS)
     private let watchRelay = WatchPhoneRelay()
@@ -37,6 +39,9 @@ final class NeoAppFeatures {
         needsYou.forgetGateway(id, installID: installID)
         taskFeeds.removeValue(forKey: id)?.tearDown()
         routineBoards.removeValue(forKey: id)?.tearDown()
+        // Its index goes with it, on disk too (`docs/neo-library.md` §4).
+        libraries.removeValue(forKey: id)?.tearDown()
+        LibraryStore.remove(id)
         #if os(iOS)
         watchRelay.gatewayRemoved()
         #endif

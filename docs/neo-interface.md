@@ -31,7 +31,8 @@ menu, below Edit Gateways, on every device. All Bots shows only in Bots mode, wh
 row was: it opens the Bots grid. Skills opens Skills; on the Mac the menu item shows
 ⇧⌘2, which the View menu also carries. The place below Routines where Skills was is now
 **Tasks**: each Bot's run log ([Neo tasks](neo-tasks.md)), with `SidebarItem.feed` and
-`-HERMES_OPEN feed`; ⌘K lists it too. Upstream builds keep their rows
+`-HERMES_OPEN feed`; ⌘K lists it too. Below Tasks is **Library** (`SidebarItem.library`,
+`-HERMES_OPEN library`; [Neo library](neo-library.md)). Upstream builds keep their rows
 ([design-to-swiftui.md](design-to-swiftui.md) §11).
 
 ## Bottom navigation (iPhone)
@@ -45,7 +46,7 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
 |---|---|---|
 | 1 | Chats · Bots | Chats |
 | 2 | Tasks · Routines | Tasks |
-| 3 | Board · Projects · Skills | Projects |
+| 3 | Library · Board · Projects · Skills | Library |
 | 4 | Needs You | fixed, at the far right |
 
 - **Each slot keeps its own stack** (`NeoNavStacks`, `NeoNavStacksView`: one `NavigationStack` per
@@ -55,8 +56,10 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   another.
 - **Where a screen opens:** in the slot that owns it (`NeoNavPlace`), with that slot brought in
   front. Chats, Bot Chats, group chats, All Bots and the new-chat draft open over the list in slot
-  1; Tasks and Routines are slot 2's; Projects, a project, its chats, its Board and Skills slot 3's;
-  Needs You slot 4's. The slot's pinned place is its root; another of its places opens over the
+  1; Tasks and Routines are slot 2's; Library, Projects, a project, its chats, its Board and Skills
+  slot 3's; Needs You slot 4's. A chat Library opens stays over Library in slot 3
+  (`NeoNavStacks.expectChat(over:)`): its Back leads to Library, and a tap on another slot and back
+  brings it again there ([Neo library](neo-library.md) §3). The slot's pinned place is its root; another of its places opens over the
   root (Skills from the gateway menu over Projects, a Board from a link or a card over a pinned
   Board of another project). So a link (`hermesapp://chat…`, `hermesapp://board/…`), a
   notification or a `-HERMES_OPEN` flag brings its slot in front, and no pin changes.
@@ -96,7 +99,10 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   waiting for an answer, chats waiting on you; `NeedsYouHub.waitingCount`), orange, "9+", none at
   zero; it reads the requests on appear and every minute while the app is in front. Slot 1 shows
   the pinned side's unread chats; the other side's count is on its button in the row. Tasks shows
-  a dot while a chat or Bot is working. The others have none.
+  a dot while a Bot's own work is live: a routine's run, a card's worker or a helper, by Tasks'
+  allowlist (`TaskFeedSource.dotLights`). A chat at work, a Bot Chat included, leaves it off; so
+  does a Bot's session whose source the app hasn't read yet (Tasks reads them). Library has none.
+  The others have none.
 - **Keyboard:** while a software keyboard is up the nav goes away and only the composer sits on
   the keyboard; it comes back with the keyboard's going. A hardware keyboard's shortcut bar
   doesn't count.
@@ -113,23 +119,25 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   searching, where the search results have their own filters.
 - **Search or ask:** the chat list's composer reads "Search or ask Hermes"
   (`NeoSearchOrAskPill`), where the bottom bar's search and New Chat were. Typing searches as it
-  changes: the list shows the search results (`SearchResultsSection`, with its filters) and comes
-  back when the text is cleared (backspace or the clear button). Send starts a new chat with the
-  text and opens it over the list, so the nav stays on Chats. Empty, its button starts Talk in a new
-  chat, as before. A result opens in place for now: a chat over the list in slot 1, a project in
-  slot 3. **Library hand-off:** Library (PR 2) takes these results over: the composer writes
-  `workspace.searchText` and the list shows `SearchResultsSection` while it has text, and that is the
-  point Library replaces, switching the nav to its slot when a result is tapped. Bots mode keeps its
-  search field and New menu in the bottom bar.
+  changes: the list shows Library's results for it (`LibraryHandOffResults`: today's filters plus
+  Artifacts, Media and Files; Chats, Artifacts, Media and Files sections) and comes back when the
+  text is cleared (backspace or the clear button). **A tap on a result hands the search to Library:**
+  the query and the pill move to Library's own search, slot 3 shows Library at its root (whatever
+  is pinned there, until the nav opens the slot again), and the result opens there: a chat over
+  Library, an artifact on Library's page, a file in its chat's Inspector. Send starts a new chat
+  with the text and opens it over the list, so the nav stays on Chats. Empty, its button starts
+  Talk in a new chat, as before. Bots mode keeps its search field and New menu in the bottom bar.
+  iPad and Mac keep upstream's results in the sidebar ([Neo library](neo-library.md) §3).
 - **Hint:** the first time, "Touch and hold an icon to choose what it opens." sits above the
   slots until it's tapped, a row is opened or the nav goes; it is shown once per device.
 
 **Pins** are kept per device, not per gateway (`NeoNavPins`, `NeoNavPinStore`, key
 `neo.nav.pins`; tests in `NeoNavTests.swift`, the stacks' in `NeoNavStacksTests.swift`). Only a person's own picks are stored, so a slot
 never pinned follows its default. Without Bot Mode, Bots, Tasks and the Board leave the slots'
-places: a pin to one falls back to the slot's default (Chats, Routines, Projects) without being
-erased, and comes back with Bot Mode. A pin this build doesn't know (Library, from a later one)
-falls back the same way.
+places: a pin to one falls back to the slot's default (Chats, Routines, Library) without being
+erased, and comes back with Bot Mode. Library stays without Bot Mode and says what it needs. A pin
+this build doesn't know (from a later one) falls back the same way. Projects pinned before Library
+came stays pinned: only unpinned slots moved to Library.
 
 **Accessibility:** each slot reads its place and badge ("Needs You, 3 waiting", "Chats, 2
 unread"), is selected when lit, and has a Show options action where it has a choice; the row's
@@ -140,19 +148,21 @@ selected pill slides (`Theme.snappy`, in place with Reduce Motion), with a selec
 
 Debug flags: `-HERMES_NAV_PINS board,bots` pins those places, `-HERMES_NAV_HOLD 1|2|3` opens that
 slot's row three seconds in, `-HERMES_NAV_HINT YES|NO` shows the hint again or puts it away, and
-`-HERMES_OPEN needsYou` opens Needs You.
+`-HERMES_OPEN needsYou` (or `library`) opens Needs You (or Library).
 
 Deviations from the navigation rules board (drawn → this build → what unlocks it):
 
 | Drawn | This build | Unlocked by |
 |---|---|---|
-| Library in slot 3, its default | Board, Projects and Skills; Projects is the default | PR 2 (Library) |
+| ~~Library in slot 3, its default~~ | Fixed: Library, Board, Projects and Skills; Library is the default | — |
 | ~~No Chats \| Bots switch; filters as chips~~ | Fixed: slot 1's pin is the switch, the filters are pills | — |
-| Search in Library | Search in the chat list's composer, results in the list | PR 2 (Library) |
+| ~~Search in Library~~ | Fixed: Library's search; the chat list's composer shows its results and hands them over on a tap | — |
+| Library's pills: All, Media, Artifacts, Files, Links; Any Bot and Any chat menus | Today's search filters (All, Chats, Projects, Bots, Routines) then Artifacts, Media, Files; no Links, no Bot or chat menus | Links and the menus in a later Library ([Neo library](neo-library.md) §6) |
+| Library's search in a composer at the bottom | A search field at the top of Library's list | Reusing the nav's composer on Library's root |
 | ~~Each slot keeps its own stack~~ | Fixed: one stack per slot (`NeoNavStacks`) | — |
 | Stacks restored with `SceneStorage` | Kept while the app runs; a relaunch opens the window's last screen in its slot | Per-slot `SceneStorage` |
 | Tap the lit slot at its root: scroll to the top | Nothing | Scroll targets per screen |
-| Gateway switcher and Settings on every slot's root | Only on the chat list, as before | PR 2 |
+| Gateway switcher and Settings on every slot's root | Only on the chat list, as before | A later PR (left out of Library v1) |
 | AX sizes: the row opens when the finger lifts | The hold shows the Large Content Viewer and lifting opens the place; the row is the Show options action | A press recogniser that works beside the viewer |
 | ~~The list shows no Needs You, Routines or Tasks rows~~ | Fixed: the rows are gone on iPhone | — |
 | Bots' grid and + in the top bar | Bots keep search and New in the bottom bar; All Bots is in the gateway menu | PR 3 (Bots) |

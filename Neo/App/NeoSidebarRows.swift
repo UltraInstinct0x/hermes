@@ -2,7 +2,8 @@ import HermesKit
 import SwiftUI
 
 /// Neo's navigation rows above the list (`docs/neo-interface.md`, Sidebar and gateway menu). iPad
-/// and Mac: Needs You, then in Bots mode New Bot and New Group Chat, then Routines and Tasks; All
+/// and Mac: Needs You, then in Bots mode New Bot and New Group Chat, then Routines, Tasks and
+/// Library; All
 /// Bots and Skills are in the gateway menu. On iPhone the nav's slots hold all of them, so the
 /// list starts with its filter pills (`NeoListPills`).
 struct NeoSidebarRows: View {
@@ -35,6 +36,9 @@ struct NeoSidebarRows: View {
             // Each Bot's run log (`docs/neo-tasks.md`), where Skills was.
             DestinationRow(workspace: workspace, title: "Tasks", symbol: "checklist", item: .feed)
                 .accessibilityIdentifier("tasks.feed")
+            // What the chats made, and search over it (`docs/neo-library.md`).
+            DestinationRow(workspace: workspace, title: "Library", symbol: "books.vertical", item: .library)
+                .accessibilityIdentifier("library.row")
         }
     }
 
@@ -50,8 +54,8 @@ struct NeoSidebarRows: View {
             // Skills. Here: the pills alone.
             return pillsHeight - CGFloat(bots ? 3 : 2) * row
         }
-        // Needs You and Tasks in place of Skills, and in Bots mode of All Bots.
-        return bots ? 0 : row
+        // Needs You, Tasks and Library in place of Skills, and in Bots mode of All Bots.
+        return bots ? row : 2 * row
     }
 }
 
