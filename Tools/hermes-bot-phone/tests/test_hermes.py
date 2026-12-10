@@ -1,6 +1,7 @@
 """Against the Hermes Agent source (HERMES_SOURCE), in a throwaway HERMES_HOME: the plugin manager loads the
 plugin and registers both tools, a delegated child is refused through the real dispatcher, and the dashboard
-discovery finds the routes and lets them mount once the plugin is in plugins.enabled."""
+discovery finds the routes and lets them mount once the plugin is in plugins.enabled, and an outcome reaches the
+gateway's plugin-turn host through core's own ``inject_message`` (its permission and routing), never a real gateway."""
 from __future__ import annotations
 
 import json
@@ -10,6 +11,8 @@ import pytest
 from harness import HOME, PLUGIN_DIR, SOURCE, snapshot
 
 PREFIX = "/api/plugins/hermes-bot-phone"
+CONFIG = "plugins:\n  enabled: [hermes-bot-phone]\n{grant}security:\n  allow_lazy_installs: false\n"
+GRANT = "  entries:\n    hermes-bot-phone:\n      allow_gateway_injection: true\n"
 
 
 @pytest.fixture(scope="module")
@@ -19,7 +22,7 @@ def hermes():
     target = HOME / "plugins" / "hermes-bot-phone"
     if not target.exists():
         shutil.copytree(PLUGIN_DIR, target, ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache"))
-    (HOME / "config.yaml").write_text("plugins:\n  enabled: [hermes-bot-phone]\nsecurity:\n  allow_lazy_installs: false\n")
+    (HOME / "config.yaml").write_text(CONFIG.format(grant=GRANT))
     from hermes_cli import plugins
 
     plugins.discover_plugins(force=True)
@@ -74,3 +77,90 @@ def test_dashboard_routes_are_discovered_and_mount(hermes):
     events = json.loads(registry.dispatch("neo_calendar", {"action": "overview"}, session_id="main-1"))
     assert events["ok"] is True and events["devices"][0]["name"] == "Test iPhone"
     assert (HOME / "hermes-bot-phone" / "phone.sqlite3").exists()
+
+
+class Gateway:
+    """Stands in for the live gateway's plugin-turn host (``gateway/run_plugin_injection.py``
+    ``_schedule_plugin_message_injection``): it takes a turn only for a live local session of the plugin's profile."""
+
+    def __init__(self, live: set[str]) -> None:
+        self.live = live
+        self.turns: list[dict] = []
+
+    def __call__(self, *, content, plugin_id, session_key=None, origin=None, plugin_home=None, keyless=False,
+                 calling_session_key=""):
+        if keyless or origin is not None or session_key not in self.live:
+            return False
+        self.turns.append({"session_key": session_key, "content": content, "plugin_id": plugin_id,
+                           "plugin_home": plugin_home})
+        return True
+
+
+@pytest.fixture
+def gateway(hermes):
+    manager = hermes.get_plugin_manager()
+    [loaded] = [p for p in manager._plugins.values() if p.manifest.name == "hermes-bot-phone"]
+    loaded.module._teller.stop()  # the test ticks it itself
+    host = Gateway({"agent:main:local:dm:sess-live"})
+    owner = object()
+    manager.set_gateway_message_injector(owner, host)
+    yield host, loaded.module._teller
+    manager.clear_gateway_message_injector(owner)
+
+
+def _ask_and_answer(key: str) -> str:
+    from gateway.session_context import scoped_session_key
+    from tools.registry import registry
+
+    with scoped_session_key(key):
+        queued = json.loads(registry.dispatch("neo_phone", {"action": "set_timer", "seconds": 120, "label": "Tea"},
+                                              session_id="sess-live"))
+    assert queued["ok"] is True, queued
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("hermes_bot_phone_route_store", PLUGIN_DIR / "store.py")
+    store_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(store_mod)
+    store = store_mod.PhoneStore(HOME)
+    store.pending_for("dev-0123456789")
+    assert store.record_outcome({"device_id": "dev-0123456789", "change_id": queued["change_id"],
+                                 "outcome": "applied"})["state"] == "applied"
+    return queued["change_id"]
+
+
+def _sync():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("hermes_bot_phone_sync_store", PLUGIN_DIR / "store.py")
+    store_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(store_mod)
+    store_mod.PhoneStore(HOME).ingest(snapshot())
+
+
+def test_an_outcome_starts_one_turn_through_core(gateway):
+    host, teller = gateway
+    _sync()
+    change_id = _ask_and_answer("agent:main:local:dm:sess-live")
+    assert teller.tick() == 1 and teller.tick() == 0
+    [turn] = host.turns
+    assert turn["session_key"] == "agent:main:local:dm:sess-live" and turn["plugin_id"] == "hermes-bot-phone"
+    assert turn["content"].startswith(f"[Phone change {change_id} was applied")
+    assert turn["plugin_home"].resolve() == HOME.resolve()
+
+
+def test_a_chat_that_is_gone_gets_no_turn(gateway):
+    host, teller = gateway
+    _sync()
+    _ask_and_answer("agent:main:local:dm:sess-deleted")
+    assert teller.tick() == 0 and host.turns == []
+
+
+def test_without_the_permission_core_starts_no_turn(gateway):
+    host, teller = gateway
+    _sync()
+    (HOME / "config.yaml").write_text(CONFIG.format(grant=""))
+    try:
+        _ask_and_answer("agent:main:local:dm:sess-live")
+        assert teller.tick() == 0 and host.turns == []
+    finally:
+        (HOME / "config.yaml").write_text(CONFIG.format(grant=GRANT))

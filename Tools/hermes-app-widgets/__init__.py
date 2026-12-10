@@ -99,6 +99,11 @@ def _section(info):
         return ""
 
 
+def _surface(info):
+    from .surface import section  # on first use: registering loads nothing (surface.py)
+    return section(_instance(), info)
+
+
 def handle_command(raw: str) -> str:
     """``<command> <json>`` → one line of JSON. Never raises (``command.dispatch`` would turn an
     exception into "not a plugin command", which the app reads as "plugin missing")."""
@@ -174,6 +179,7 @@ def register(ctx) -> None:
                       description=EXAMPLES_SCHEMA["description"], emoji="🧩")
     _pin_results()
     ctx.register_system_prompt_section("hermes-app-widgets", _section)
+    ctx.register_system_prompt_section("hermes-app-surface", _surface)
     skill = HERE / "skills" / "widgets" / "SKILL.md"
     try:
         meta = _frontmatter(skill)

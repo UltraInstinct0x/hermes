@@ -2,7 +2,7 @@
   "name": "hermes-bot-phone",
   "label": "Phone for your Bots",
   "description": "Takes what Neo shares from the iPhone and hands it the changes Bots ask for (POST /api/plugins/hermes-bot-phone/sync, /outcome, /forget; GET /changes, /info). No dashboard page.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "tab": { "path": "/hermes-bot-phone", "hidden": true },
   "slots": [],
   "api": "plugin_api.py"

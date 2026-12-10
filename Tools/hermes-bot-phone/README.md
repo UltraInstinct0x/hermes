@@ -21,6 +21,7 @@ phone status are not part of this first slice.
 | the store | `store.py`, `<hermes root>/hermes-bot-phone/phone.sqlite3` (0600) | both |
 | Neo's routes | `dashboard/plugin_api.py`, `/api/plugins/hermes-bot-phone/*` | `hermes serve` |
 | the wake | `wake.py`, through `hermes-bot-push`'s intake | the Bot's process, a daemon thread |
+| telling the asking chat | `tell.py`, a poller started by `register()` | the gateway (each profile's copy) |
 | the push | `Box/bff/push-planner.mjs`, event `phone.changes` | the BFF |
 
 ### Tools
@@ -30,6 +31,8 @@ phone status are not part of this first slice.
   `complete_reminder`, `delete_reminder`.
 - `neo_phone`: `alarms`, `shortcuts`, `pending`; writes `set_alarm` (at, or time + repeats), `set_timer`
   (seconds), `cancel_alarm`, `run_shortcut` (a listed shortcut, optional input text).
+- Both: `cancel_change` (change_id) takes back a change still waiting, when the chat already settled it. Only the
+  profile that asked can (when the change recorded one). The phone isn't offered it again; it reads `withdrawn`.
 
 Each tool is offered only once a device shares what it needs. Reads say `as_of`. An all-day event gives its
 `date`, and `last_date` (inclusive) when it spans days; `next` counts all-day events too. Every write is checked
@@ -56,6 +59,35 @@ its `expires_at`. It doesn't erase what the phone did with a change it had alrea
 fetched change is taken even after the deadline (and a Bot that was told `expired` hears the real outcome), while
 one for a change the phone never fetched answers `expired`. This holds whether or not a Bot's `pending` swept
 the change to `expired` first.
+
+### Telling the asking chat
+
+The Bot learns an outcome when it happens, not when it next polls. A write records the chat it was made in: the
+gateway route key bound for the running turn (`gateway.session_context.bound_session_key()`, never `os.environ`), the
+session id and the profile. When the phone reports an outcome (`applied`, `dismissed`, `failed`), `record_outcome`
+marks the change's tell due in the same write; a duplicate answer, an expiry, a lost change and one the Bot took
+back are never told.
+
+The route runs in `hermes serve`, which has no plugin context and can't start a turn. So `tell.py` polls (every 3 s,
+one small read) in each profile's copy of the plugin, only where a live gateway takes plugin turns, and claims the
+due tells of its own profile. Claiming marks the tell told (and the change reported) before the turn is asked for,
+so it never fires twice, from two processes or after a crash. It then calls `ctx.inject_message(note,
+session_key=<route>)`. In Hermes Agent `eb729a56` that is `hermes_cli/plugins_injection.py:12-70` →
+`gateway/run_plugin_injection.py:154-233` (`_schedule_plugin_message_injection`) → `:359-371`
+(`_dispatch_plugin_local_injection`; `:295-309` takes only a live local session of the plugin's own profile) →
+`:489-518` (`_admit_plugin_injection`: the session's durable FIFO, behind a running turn, as an internal event).
+The route key is the session's admission identity, which compaction keeps (`gateway/session_authority.py:308-315`).
+Core needs `plugins.entries.hermes-bot-phone.allow_gateway_injection: true` in that profile's `config.yaml`
+(`hermes_cli/plugins_context.py:507-515`).
+
+The note is one line: `[Phone change ch_… was applied on <device>: <the Bot's summary>]`, that it comes from the
+plugin, where the details are (`pending`: the phone's note and a Shortcut's output stay there), and that the Bot may
+reply with exactly `[SILENT]`. The admitted event is internal, so core lets a bare `[SILENT]` reply vanish
+(`gateway/response_filters.py:300-315`, `:342-365`).
+
+A tell no host took (the chat isn't a live session, the permission is off, the gateway is restarting) is tried again
+after 30 s, 2 min, 10 min and 30 min, then left to `pending` and the next write's `earlier_changes`. A Bot that read
+the outcome in `pending` before the poll isn't told again.
 
 ### The wake
 
@@ -86,6 +118,10 @@ the random sharing id, and the sealed part's length. If the extension can't open
 wrong key), the notification keeps the kind-level text, and Approve / Decline still answer the change by id.
 
 ## Deploy (for Goku; nothing here has been deployed)
+
+Upgrading from 0.1.0: the store moves to schema 2 by itself on first open (new columns, no data change). Add
+`plugins.entries.hermes-bot-phone.allow_gateway_injection: true` to every profile config that enables the plugin
+in the same restart: the tool notes now say the chat is told, which is true only with it.
 
 1. Merge this PR and pull it on the box.
 2. Copy the plugin to the root plugins folder, without its tests:

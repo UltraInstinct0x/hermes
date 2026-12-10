@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DIR_NAME = "hermes-bot-phone"
 FILE_NAME = "phone.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 DATASETS = ("calendars", "events", "reminders", "alarms", "shortcuts")
 CALENDAR_CHANGE_KINDS = ("add_event", "update_event", "delete_event", "add_reminder", "update_reminder",
@@ -44,7 +44,7 @@ CHANGE_KINDS = CALENDAR_CHANGE_KINDS + ALARM_CHANGE_KINDS + SHORTCUT_CHANGE_KIND
 # Shortcut runs always ask.
 AUTO_KINDS = ("add_event", "add_reminder", "set_alarm", "set_timer")
 OUTCOMES = ("applied", "dismissed", "failed")
-STATES = ("waiting",) + OUTCOMES + ("expired", "lost")
+STATES = ("waiting",) + OUTCOMES + ("expired", "lost", "withdrawn")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 MAX_DEVICES = 4
@@ -74,6 +74,9 @@ SHORTCUT_TTL_S = 3600
 FINISHED_KEPT_S = 30 * 24 * 3600
 MAX_CLOCK_SKEW_S = 5 * 60
 MAX_BODY_BYTES = 4 * 1024 * 1024
+# Telling the asking Bot about an outcome (``tell.py``): a try that no host accepted is tried again after these
+# waits (the chat may not be open in any client yet), then left to ``pending`` and ``earlier_changes``.
+TELL_RETRY_S = (30, 120, 600, 1800)
 # What a change still waiting when its phone stopped sharing says afterwards: its details went with the phone.
 LOST_SUMMARY = "A change for a phone that stopped sharing"
 
@@ -106,6 +109,10 @@ def hermes_root() -> Path:
     except Exception:  # noqa: BLE001 — outside Hermes (the tests' plain loader)
         home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
         return home.parent.parent if home.parent.name == "profiles" else home
+
+
+def _asker_text(value: Any) -> str | None:
+    return value.strip()[:300] if isinstance(value, str) and value.strip() else None
 
 
 def store_path(root: Path | None = None) -> Path:
@@ -378,6 +385,26 @@ def shared_datasets(sharing: dict[str, Any]) -> set[str]:
 
 # --- the store -----------------------------------------------------------------------------------
 
+_SCHEMA_V1 = (
+    """CREATE TABLE IF NOT EXISTS devices (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, time_zone TEXT NOT NULL, sharing TEXT NOT NULL,
+        last_seen REAL NOT NULL, app_version TEXT)""",
+    """CREATE TABLE IF NOT EXISTS datasets (
+        device_id TEXT NOT NULL, kind TEXT NOT NULL, synced_at REAL NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY (device_id, kind))""",
+    """CREATE TABLE IF NOT EXISTS changes (
+        id TEXT PRIMARY KEY, device_id TEXT NOT NULL, kind TEXT NOT NULL, fields TEXT NOT NULL,
+        target TEXT, reason TEXT, summary TEXT NOT NULL, auto INTEGER NOT NULL, state TEXT NOT NULL,
+        note TEXT, result TEXT, item_id TEXT, created_at REAL NOT NULL, expires_at REAL NOT NULL,
+        offered_at REAL, finished_at REAL, reported INTEGER NOT NULL DEFAULT 0)""",
+    "CREATE INDEX IF NOT EXISTS changes_by_device ON changes (device_id, state)",
+)
+# Version 2: the asking chat (its gateway route key, session id and profile) and the tell: NULL (nobody to tell),
+# due, told, skipped (a Bot already read the outcome) or gave_up (no host took it; pending still reports it).
+_ASKER_COLUMNS = (("asker_key", "TEXT"), ("asker_session", "TEXT"), ("asker_profile", "TEXT"), ("tell", "TEXT"),
+                  ("tell_tries", "INTEGER NOT NULL DEFAULT 0"), ("tell_after", "REAL"))
+
+
 
 class PhoneStore:
     def __init__(self, root: Path | None = None, clock: Callable[[], float] = time.time) -> None:
@@ -409,23 +436,27 @@ class PhoneStore:
 
     @staticmethod
     def _migrate(db: sqlite3.Connection) -> None:
+        """Version 1 is the first slice; version 2 adds who asked for a change (the chat to tell) and where
+        telling it stands. The routes and every Bot's process migrate the same file, so it happens in one write
+        transaction that reads the version again."""
         if db.execute("PRAGMA user_version").fetchone()[0] >= SCHEMA_VERSION:
             return
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS devices (
-                id TEXT PRIMARY KEY, name TEXT NOT NULL, time_zone TEXT NOT NULL, sharing TEXT NOT NULL,
-                last_seen REAL NOT NULL, app_version TEXT);
-            CREATE TABLE IF NOT EXISTS datasets (
-                device_id TEXT NOT NULL, kind TEXT NOT NULL, synced_at REAL NOT NULL, body TEXT NOT NULL,
-                PRIMARY KEY (device_id, kind));
-            CREATE TABLE IF NOT EXISTS changes (
-                id TEXT PRIMARY KEY, device_id TEXT NOT NULL, kind TEXT NOT NULL, fields TEXT NOT NULL,
-                target TEXT, reason TEXT, summary TEXT NOT NULL, auto INTEGER NOT NULL, state TEXT NOT NULL,
-                note TEXT, result TEXT, item_id TEXT, created_at REAL NOT NULL, expires_at REAL NOT NULL,
-                offered_at REAL, finished_at REAL, reported INTEGER NOT NULL DEFAULT 0);
-            CREATE INDEX IF NOT EXISTS changes_by_device ON changes (device_id, state);
-        """)
-        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version < 1:
+                for statement in _SCHEMA_V1:
+                    db.execute(statement)
+            if version < 2:
+                have = {row[1] for row in db.execute("PRAGMA table_info(changes)")}
+                for column, kind in _ASKER_COLUMNS:
+                    if column not in have:
+                        db.execute(f"ALTER TABLE changes ADD COLUMN {column} {kind}")
+            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
     def exists(self) -> bool:
         return self.path.exists()
@@ -505,7 +536,11 @@ class PhoneStore:
         Expiry stops the phone starting a change (Neo skips one past ``expires_at``); it doesn't erase what the phone
         did with one it had already fetched. So the rule depends on the deadline and the fetch, never on whether an
         expiry sweep happened to run first: a change the phone fetched takes its outcome even after the deadline
-        (and a Bot that was told "expired" hears the real outcome next); one it never fetched is expired."""
+        (and a Bot that was told "expired" hears the real outcome next); one it never fetched is expired. A change
+        the Bot withdrew follows the same rule: Neo may already hold one it fetched and apply it from there.
+
+        An outcome that is recorded makes the asking chat's tell due (``tell.py`` starts a turn there), in this same
+        write, so a duplicate answer never tells twice."""
         payload = _object(payload, "body")
         device_id, change_id = payload.get("device_id"), payload.get("change_id")
         if not isinstance(device_id, str) or not _DEVICE_ID.match(device_id):
@@ -526,15 +561,16 @@ class PhoneStore:
                 raise PhoneError("not_found", "No such change for this device", 404)
             fetched = row["offered_at"] is not None
             open_now = row["state"] == "waiting" and (row["expires_at"] > now or fetched)
-            late = row["state"] == "expired" and fetched
+            late = row["state"] in ("expired", "withdrawn") and fetched
             if not (open_now or late):
                 if row["state"] == "waiting":  # past its deadline and never fetched: expired, as a sweep would say
                     db.execute("UPDATE changes SET state = 'expired', finished_at = ? WHERE id = ?", (now, change_id))
                     return {"ok": True, "state": "expired", "duplicate": True}
                 # Already answered (a push and a foreground check both delivered it), or lost: that stands.
                 return {"ok": True, "state": row["state"], "duplicate": True}
-            db.execute("UPDATE changes SET state = ?, note = ?, result = ?, item_id = ?, finished_at = ?, reported = 0 "
-                       "WHERE id = ?", (outcome, note, result, item_id, now, change_id))
+            db.execute("UPDATE changes SET state = ?, note = ?, result = ?, item_id = ?, finished_at = ?, reported = 0, "
+                       "tell = CASE WHEN asker_key IS NOT NULL THEN 'due' END, tell_tries = 0, tell_after = ? "
+                       "WHERE id = ?", (outcome, note, result, item_id, now, now, change_id))
         return {"ok": True, "state": outcome}
 
     # --- the Bots' side (tools) -------------------------------------------------------------
@@ -565,7 +601,9 @@ class PhoneStore:
         return (json.loads(row["body"]), row["synced_at"]) if row else (None, None)
 
     def add_change(self, device: dict[str, Any], kind: str, fields: dict[str, Any], target: dict[str, Any] | None,
-                   summary: str, reason: Any = None) -> dict[str, Any]:
+                   summary: str, reason: Any = None, asker: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Queues a change. ``asker`` is the chat that asked (``key``: its gateway route, ``session``, ``profile``),
+        told when the phone answers; without a route nobody is told and ``pending`` reports the outcome."""
         if kind not in CHANGE_KINDS:
             raise PhoneError("invalid", "Unknown change")
         now = self.clock()
@@ -581,11 +619,90 @@ class PhoneStore:
             if waiting >= MAX_PENDING:
                 raise PhoneError("too_many_pending", f"{MAX_PENDING} changes already wait for the phone; ask the person "
                                                      "to open Neo first", 409)
+            asker = asker or {}
             db.execute("INSERT INTO changes (id, device_id, kind, fields, target, reason, summary, auto, state, created_at, "
-                       "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
+                       "expires_at, asker_key, asker_session, asker_profile) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)",
                        (change["id"], device["id"], kind, json.dumps(fields), json.dumps(target) if target else None,
-                        change["reason"], summary, int(auto), now, change["expires_at"]))
+                        change["reason"], summary, int(auto), now, change["expires_at"], _asker_text(asker.get("key")),
+                        _asker_text(asker.get("session")), _asker_text(asker.get("profile"))))
         return {**change, "device_name": device["name"]}
+
+    def withdraw(self, change_id: Any, profile: str | None = None) -> dict[str, Any]:
+        """A Bot takes back a change still waiting (the chat already settled it). Only the profile that asked can,
+        when the change says which one did. The phone stops being offered it; an outcome for it still counts if the
+        phone had already fetched it (``record_outcome``)."""
+        if not isinstance(change_id, str) or not _CHANGE_ID.match(change_id.strip()):
+            raise PhoneError("invalid", "change_id is missing or malformed")
+        change_id = change_id.strip()
+        now = self.clock()
+        with self._db() as db:
+            self._expire(db, now)
+            row = db.execute("SELECT c.*, d.name AS device_name, d.time_zone AS time_zone FROM changes c "
+                             "LEFT JOIN devices d ON d.id = c.device_id WHERE c.id = ?", (change_id,)).fetchone()
+            if row is None or (profile and row["asker_profile"] and row["asker_profile"] != profile):
+                raise PhoneError("not_found", "No such change from this Bot", 404)
+            if row["state"] != "waiting":
+                return {**self._report(row, now), "withdrawn": False}
+            # The Bot that withdrew it knows: nothing to report or tell.
+            db.execute("UPDATE changes SET state = 'withdrawn', finished_at = ?, reported = 1, tell = NULL WHERE id = ?",
+                       (now, change_id))
+            row = db.execute("SELECT c.*, d.name AS device_name, d.time_zone AS time_zone FROM changes c "
+                             "LEFT JOIN devices d ON d.id = c.device_id WHERE c.id = ?", (change_id,)).fetchone()
+        return {**self._report(row, now), "withdrawn": True}
+
+    def tells_due(self, profile: str) -> bool:
+        """A cheap read for the teller's poll: an outcome waits to be told to a chat of this profile."""
+        if not self.exists():
+            return False
+        db = sqlite3.connect(self.path, timeout=5.0)
+        try:
+            if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+                return False
+            return db.execute("SELECT 1 FROM changes WHERE tell = 'due' AND asker_profile = ? AND tell_after <= ? "
+                              "LIMIT 1", (profile, self.clock())).fetchone() is not None
+        finally:
+            db.close()
+
+    def claim_tells(self, profile: str, limit: int = 5) -> list[dict[str, Any]]:
+        """The outcomes due to be told to this profile's chats, claimed in one write: each is marked told (and
+        reported) before anyone tells it, so two processes, or a crash halfway, never tell twice. An outcome a Bot
+        already read (``pending``, ``earlier_changes``) is skipped. ``release_tell`` puts back one nobody took."""
+        if not self.exists():
+            return []
+        now = self.clock()
+        with self._db() as db:
+            rows = db.execute("SELECT c.*, d.name AS device_name, d.time_zone AS time_zone FROM changes c "
+                              "LEFT JOIN devices d ON d.id = c.device_id WHERE c.tell = 'due' AND c.asker_profile = ? "
+                              "AND c.tell_after <= ? ORDER BY c.finished_at, c.rowid LIMIT ?",
+                              (profile, now, limit)).fetchall()
+            claimed = []
+            for row in rows:
+                if row["reported"]:
+                    db.execute("UPDATE changes SET tell = 'skipped' WHERE id = ? AND tell = 'due'", (row["id"],))
+                    continue
+                if db.execute("UPDATE changes SET tell = 'told', reported = 1 WHERE id = ? AND tell = 'due'",
+                              (row["id"],)).rowcount:
+                    claimed.append({**self._report(row, now), "session_key": row["asker_key"],
+                                    "session_id": row["asker_session"], "tries": row["tell_tries"]})
+        return claimed
+
+    def release_tell(self, change_id: str) -> str:
+        """No host took the tell: try again later, or after the last wait leave it to ``pending`` (unreported
+        again). Answers the tell's new state."""
+        now = self.clock()
+        with self._db() as db:
+            row = db.execute("SELECT tell, tell_tries FROM changes WHERE id = ?", (change_id,)).fetchone()
+            if row is None or row["tell"] != "told":
+                return row["tell"] if row else "gone"
+            tries = row["tell_tries"] + 1
+            if tries > len(TELL_RETRY_S):
+                db.execute("UPDATE changes SET tell = 'gave_up', tell_tries = ?, reported = 0 WHERE id = ?",
+                           (tries, change_id))
+                return "gave_up"
+            db.execute("UPDATE changes SET tell = 'due', tell_tries = ?, tell_after = ?, reported = 0 WHERE id = ?",
+                       (tries, now + TELL_RETRY_S[tries - 1], change_id))
+            return "due"
 
     def changes(self, limit: int = 20) -> list[dict[str, Any]]:
         """Recent changes for the Bots, newest first; marks the finished ones it returns reported (an older

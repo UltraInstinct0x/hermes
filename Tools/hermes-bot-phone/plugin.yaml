@@ -1,5 +1,5 @@
 name: hermes-bot-phone
-version: "0.1.0"
+version: "0.2.0"
 description: >-
   Neo's iPhone as a connected app for the Bots. Neo shares the calendar, reminders, the alarms Bots
   set and the Shortcuts the person lists, when they turn each on; the neo_calendar and neo_phone tools

@@ -82,6 +82,29 @@ def test_shadow_registration_and_payloads(plugin, monkeypatch, tmp_path):
     assert b"private " not in path.read_bytes()
 
 
+def test_the_open_items_section_is_for_the_pilot_profile_only(plugin, monkeypatch, tmp_path):
+    home = tmp_path / "profiles" / "hermesbot"
+    home.mkdir(parents=True)
+    monkeypatch.setitem(sys.modules, "hermes_constants", SimpleNamespace(
+        get_hermes_home=lambda: home, get_default_hermes_root=lambda **kw: tmp_path))
+    sections, unload = {}, []
+    ctx = SimpleNamespace(profile_name="another-bot", get_config=lambda key, default=None: default,
+                          register_hook=lambda *a: None, on_unload=unload.append,
+                          register_system_prompt_section=sections.__setitem__)
+    plugin.register(ctx)
+    assert sections == {}
+    ctx.profile_name = "hermesbot"
+    writer = plugin.register(ctx)
+    try:
+        text = sections["hermes-bot-open-items"]
+        for tool in ("kanban_comment", "kanban_unblock", "kanban_complete", "cancel_change", "state elsewhere"):
+            assert tool in text
+        assert len(text) <= 1200
+    finally:
+        unload[0]()
+        writer.thread.join(timeout=1)
+
+
 def test_worker_on_another_board_only_gets_goal_context(plugin, monkeypatch, tmp_path):
     home = tmp_path / "profiles" / "hermesbot"
     home.mkdir(parents=True)
