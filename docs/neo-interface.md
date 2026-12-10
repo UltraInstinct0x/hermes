@@ -105,7 +105,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   The others have none.
 - **Keyboard:** while a software keyboard is up the nav goes away and only the composer sits on
   the keyboard; it comes back with the keyboard's going. A hardware keyboard's shortcut bar
-  doesn't count.
+  doesn't count. On the chat list the keyboard goes away with the pill's keyboard-down button
+  (Hide Keyboard, shown only while it's up), a tap anywhere above the pill (the tap still opens what
+  it landed on), or a drag of the list or its search results; the text stays.
 - **The chat list** has no Needs You, Routines or Tasks rows and no Chats | Bots switch: the nav
   holds them, and slot 1's pin is the list's side (`NeoNavPins.listMode`). Whenever the list is in
   front with nothing over it, it shows the pinned side, so a chat opened in Bots (a Bot's search

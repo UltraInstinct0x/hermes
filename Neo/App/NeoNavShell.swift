@@ -103,6 +103,9 @@ struct NeoNavShell: ViewModifier {
                 // collapsed split view's one (`NeoNavStacksView`).
                 if isCompact {
                     NeoNavStacksView(workspace: workspace, model: stacks)
+                        // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
+                        // the tap still opens the row or result it landed on.
+                        .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
                 } else {
                     content
                 }
@@ -602,6 +605,20 @@ struct NeoSearchOrAskPill: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Clear search"))
                 .accessibilityIdentifier("neoNav.searchOrAsk.clear")
+            }
+            if focused.wrappedValue {
+                Button {
+                    focused.wrappedValue = false
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.body)
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Hide Keyboard"))
+                .accessibilityIdentifier("neoNav.searchOrAsk.hideKeyboard")
             }
             Button {
                 if hasText { send() } else { talk() }
