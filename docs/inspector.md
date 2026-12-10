@@ -168,18 +168,19 @@ answers with `{value: "<json text>"}` (the gateway's `ValueResult`):
 | `desktop_preview` `open` / `close` | `preview.open {url, label}`, `preview.close {url}` events | Opens or focuses a Preview tab with the ink dot; closes that tab, or every Preview tab for `url: ""` |
 | `desktop_preview` `read` | `preview.read {start, count}` request | `{kind, url, title, text, start, end, total_chars}`: the page's visible text, paged by character (`count` defaults to 8,000, at most 20,000). `kind` is `file` for a gateway file, else `browser`. A page that hasn't loaded answers empty text with a `note` |
 | `drive_preview` | `preview.act {action, ref, selector, text, key, submit, full, to, amount, max, allow_shortcut}` | Acts in the page (§2.2) |
-| `annotate_preview` | `preview.act` with `action` `pin`, `hold` or `unpin` | Not built yet: answered `{success: false, error: "Unknown action."}` |
+| `annotate_preview` | `preview.act` with `action` `pin`, `hold` or `unpin` | Not built yet: answered as not available, with `drive_preview` named instead ([neo-desktop-surface.md](neo-desktop-surface.md) §3) |
 | `read_terminal` | `terminal.read {start, count}` | `{total_lines, start, end, viewport_rows, cursor_row, text}` for the process the Terminal's page shows, else the newest running one (40-line window) |
 | `close_terminal` | `terminal.close {process_id}` event | Not an exit: the process keeps running. A page showing that process goes back to the list |
 | `read_window_below` | `window.read` | Mac: the app, title and bounds of the window behind Hermes's (never pixels; titles need Screen Recording permission). iPhone and iPad answer an error: one app shows at a time |
-| `focus_pane` | `pane.reveal {pane}` event | `files`, `terminal` and `review` (Changes) open that tab; `chat` and `sessions` do nothing |
+| `focus_pane` | `pane.reveal {pane}` event | `files`, `terminal` and `review` (Changes) open that tab; `chat` puts the iPhone sheet away and `sessions` brings out a hidden Mac sidebar ([neo-desktop-surface.md](neo-desktop-surface.md) §1) |
 | `preview.restart` (a gateway method, §3) | `preview.restart.progress`, `preview.restart.complete` events | Localhost Preview tabs load again on `complete` |
 
 The app answers a request only while that chat's Inspector is on screen (the panel is open, or on
 iPhone the sheet is). Otherwise it declines with error 4404 ("This chat's Inspector isn't on screen
 in the Hermes app.", `server_requests.NOT_SHOWN_CODE`), so the gateway stops waiting at once; a
 request for a session no chat in the app shows is declined with 4404 too. Hermes Desktop's other
-GUI requests (`tour`) are declined as unsupported. `preview.read` and `preview.act` work on the tab
+GUI requests (`tour`, `theme.apply`) are answered as [neo-desktop-surface.md](neo-desktop-surface.md) §3
+says; `theme.pick` is declined. `preview.read` and `preview.act` work on the tab
 Hermes means: the selected Preview tab, else the newest one Hermes opened, else any. That tab comes
 to the front first (a web view that isn't on screen stops running the page's scripts).
 

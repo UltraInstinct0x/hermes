@@ -867,6 +867,12 @@ final class BotWorkspace: Identifiable {
         chatListRequests += 1
     }
 
+    /// Neo: the sidebar comes out beside what's open, in the mode it's in (`focus_pane` sessions,
+    /// `docs/neo-desktop-surface.md` §1). Mac only: on iPhone the list would cover the chat.
+    func revealSidebar() {
+        chatListRequests += 1
+    }
+
     /// Opens a chat that may not be in the loaded history page (a project's chats come from the
     /// tree, which reaches further back).
     /// - Parameter projectID: the project home it was opened from, so Back returns to it.

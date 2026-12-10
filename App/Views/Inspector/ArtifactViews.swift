@@ -13,6 +13,8 @@ struct InspectorCard: View {
     let detail: String
     let isShowing: Bool
     let open: () -> Void
+    /// Neo: more for the file, beside Open (`docs/neo-desktop-surface.md` §2.2).
+    var menu: AnyView?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -35,6 +37,7 @@ struct InspectorCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            menu
             Button(isShowing ? "Showing" : "Open", action: open)
                 .font(.footnote.weight(.medium))
                 .cardButton()

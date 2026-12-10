@@ -7,7 +7,8 @@ struct VoiceMediaTests {
         let reply = AgentAudio.split("Here's the summary.\nMEDIA:/tmp/tts/summary.mp3\nMEDIA:/tmp/out/chart.png")
         #expect(reply.audio == [AgentAudio(path: "/tmp/tts/summary.mp3", isVoice: false)])
         #expect(reply.text == "Here's the summary.\nMEDIA:/tmp/out/chart.png")
-        #expect(TranscriptBuilder.cleanAssistantText(reply.text) == "Here's the summary.\n*Attachment on server: chart.png*")
+        // A gateway file stays for its card (docs/neo-desktop-surface.md §2).
+        #expect(TranscriptBuilder.cleanAssistantText(reply.text) == "Here's the summary.\nMEDIA:/tmp/out/chart.png")
     }
 
     @Test func voiceMarkerAppliesToTheWholeMessageAndOnlyToAudio() {

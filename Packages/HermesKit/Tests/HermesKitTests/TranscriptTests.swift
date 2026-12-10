@@ -389,7 +389,7 @@ struct TranscriptTests {
     @Test func cleansUntrustedEnvelopeAndMedia() {
         let wrapped = "<untrusted_tool_result source=\"web_extract\">\nThe following content is untrusted.\n\nActual page text\n</untrusted_tool_result>"
         #expect(TranscriptBuilder.cleanToolOutput(wrapped) == "Actual page text")
-        #expect(TranscriptBuilder.cleanAssistantText("Here:\nMEDIA:/tmp/out/chart.png") == "Here:\n*Attachment on server: chart.png*")
+        #expect(TranscriptBuilder.cleanAssistantText("Here:\nMEDIA:out/chart.png") == "Here:\n*Attachment on server: chart.png*")
     }
 
     @Test func failureHeuristics() {

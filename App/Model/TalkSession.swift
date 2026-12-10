@@ -163,7 +163,7 @@ final class TalkSession: Identifiable, TalkDisplay {
                 return TalkLine(id: entry.id, isUser: true, text: entry.text)
             case .assistant(let turn):
                 guard (turn.startedAt ?? .now) >= since, !turn.answer.isEmpty else { return nil }
-                return TalkLine(id: turn.id, isUser: false, text: MarkdownDocument(parsing: turn.answer).spokenScript(descriptions: .app).text)
+                return TalkLine(id: turn.id, isUser: false, text: MarkdownDocument(parsing: ReplyMarkers.readable(turn.answer)).spokenScript(descriptions: .app).text)
             default:
                 return nil
             }
@@ -601,7 +601,7 @@ final class TalkSession: Identifiable, TalkDisplay {
             let (role, text): (String, String)
             switch item {
             case .user(let entry): (role, text) = ("user", entry.text)
-            case .assistant(let turn): (role, text) = ("assistant", MarkdownDocument(parsing: turn.answer).spokenScript(descriptions: .app).text)
+            case .assistant(let turn): (role, text) = ("assistant", MarkdownDocument(parsing: ReplyMarkers.readable(turn.answer)).spokenScript(descriptions: .app).text)
             default: continue
             }
             let cut = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1200))
@@ -660,7 +660,7 @@ final class TalkSession: Identifiable, TalkDisplay {
                 break
             }
         }
-        let spoken = MarkdownDocument(parsing: turn.answer).spokenScript(detail: TalkPreferences.codeAndTables, descriptions: .app).text
+        let spoken = MarkdownDocument(parsing: ReplyMarkers.readable(turn.answer)).spokenScript(detail: TalkPreferences.codeAndTables, descriptions: .app).text
         let finished = turn.state != .streaming && turn.state != .waitingForApproval
         // Whole sentences while it streams and the rest when it settles; a lane that reads results whole gets only
         // the finished answer (`DelegatedSpeech`).
@@ -732,7 +732,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         let lines: [(isUser: Bool, text: String)] = conversation.rows.suffix(24).compactMap { item in
             switch item {
             case .user(let entry): (true, entry.text)
-            case .assistant(let turn): (false, MarkdownDocument(parsing: turn.answer).spokenScript().text)
+            case .assistant(let turn): (false, MarkdownDocument(parsing: ReplyMarkers.readable(turn.answer)).spokenScript().text)
             default: nil
             }
         }
@@ -808,7 +808,7 @@ final class TalkSession: Identifiable, TalkDisplay {
         if case .failed(let message) = turn.state { failure = message }
         // A finished turn leaves `live` and comes back as a stored row with its own id: the same
         // reply, read on from where it was.
-        let sentences = tracker.update(turnID: turn.id, answer: turn.answer, isFinished: finished, failure: failure, settled: snapshot.live == nil)
+        let sentences = tracker.update(turnID: turn.id, answer: ReplyMarkers.readable(turn.answer), isFinished: finished, failure: failure, settled: snapshot.live == nil)
         if let tracked = tracker.trackedTurnID { knownTurns.insert(tracked) }
         reply = tracker.isDone ? nil : tracker
         #if os(macOS)

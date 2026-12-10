@@ -321,11 +321,14 @@ final class LibraryModel {
     /// A picture, video or file: its chat, with the file in that chat's Inspector, read-only
     /// through the gateway as a reply's file link opens (`GatewayFileLink`). A widget's picture
     /// whose address is relative to its chat's folder, one on the web, or a file the person
-    /// attached without a path, opens its chat, where it is.
+    /// attached without a path, opens its chat, where it is. It opens where its card in the reply
+    /// opens it (`docs/neo-desktop-surface.md` §2): a page or PDF in the Preview, a picture or video
+    /// as media, anything else as text; a page a reply previews by a path in its chat's folder too.
     func openFile(_ item: LibraryEntry) {
         openChat(item)
-        guard item.isAbsolutePath, let conversation = selectedConversation else { return }
-        conversation.inspector.openFile(item.ref)
+        let file = ReplyFile(path: item.ref)
+        guard item.isAbsolutePath || file.kind == .page, let conversation = selectedConversation else { return }
+        conversation.inspector.openReplyFile(file)
     }
 
     private var selectedConversation: ConversationModel? {

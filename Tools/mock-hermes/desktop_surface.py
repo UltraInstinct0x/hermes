@@ -4,7 +4,7 @@ files as `MEDIA:` lines, show a page with `::preview{file=…}` and call the `de
 
 Scripted Bot turns by message content:
   "desktop files" -> a reply with a `MEDIA:` recording, picture, PDF and CSV, and a
-                     `::preview{file="out/usage-chart.html"}` widget written as the hint asks
+                     `::preview{file="launch-kit/usage-chart.html"}` widget written as the hint asks
                      (theme variables, no background, a `data-hermes-send` button)
   "desktop tools" -> calls every `desktop_ui` tool once, as Hermes Agent's session authority
                      relays them (eb729a56: `tools/*_tool.py`, `gateway/local_desktop_ui.py`):
@@ -14,18 +14,21 @@ Scripted Bot turns by message content:
                      `set_theme`. Each step's result is what the gateway would hand the model for
                      the app's answer; a decline or no answer reads as Hermes's own words for it.
 
-The files live under the Hermes Site project's `out/` folder (`/api/fs/read-text`,
-`/api/fs/download`, and `/api/files/stream` for the recording), outside its git tree.
+The files are in `~/launch-kit`, beside the chat's folder (`/api/fs/read-text`, `/api/fs/download`,
+and `/api/files/stream` for the recording); the `::preview` path is relative to that folder.
 """
 
 import json
 import pathlib
+import time
 import uuid
 
 B = None   # backend.py's globals
 I = None   # inspector.py, whose project and processes this uses
 
-ROOT = "/Users/studio/Code/hermes-site"
+# A Bot Chat works in the gateway's default folder (`projects.for_cwd`), where Hermes writes what it makes.
+HOME = "/Users/studio"
+FOLDER = f"{HOME}/launch-kit"
 
 
 def chart_html():
@@ -74,13 +77,13 @@ FILES = {}   # absolute path -> (mime, bytes, is text)
 
 def seed_files():
     here = pathlib.Path(__file__).resolve().parent
-    FILES[f"{ROOT}/out/usage-chart.html"] = ("text/html", chart_html().encode(), True)
-    FILES[f"{ROOT}/out/signups.csv"] = ("text/csv", b"week,signups\n1,12\n2,19\n3,31\n4,44\n", True)
-    FILES[f"{ROOT}/out/launch-plan.pdf"] = ("application/pdf", pdf_bytes(), False)
-    FILES[f"{ROOT}/out/launch-shot.png"] = ("image/png", I.png(960, 600, (139, 92, 246), (236, 72, 153),
+    FILES[f"{FOLDER}/usage-chart.html"] = ("text/html", chart_html().encode(), True)
+    FILES[f"{FOLDER}/signups.csv"] = ("text/csv", b"week,signups\n1,12\n2,19\n3,31\n4,44\n", True)
+    FILES[f"{FOLDER}/launch-plan.pdf"] = ("application/pdf", pdf_bytes(), False)
+    FILES[f"{FOLDER}/launch-shot.png"] = ("image/png", I.png(960, 600, (139, 92, 246), (236, 72, 153),
                                                                [(0.08, 0.12, 0.84, 0.12), (0.08, 0.36, 0.40, 0.40),
                                                                 (0.54, 0.36, 0.38, 0.10)]), False)
-    FILES[f"{ROOT}/out/briefing.m4a"] = ("audio/mp4", (here / "voice" / "essay.m4a").read_bytes(), False)
+    FILES[f"{FOLDER}/briefing.m4a"] = ("audio/mp4", (here / "voice" / "essay.m4a").read_bytes(), False)
 
 
 def language_of(path):
@@ -137,9 +140,9 @@ def begin(sid, text):
 
 def files_turn(sid, text):
     stored = begin(sid, text)
-    answer = (f"MEDIA:{ROOT}/out/briefing.m4a\n\nHere's the launch pack: the hero shot, the plan and this week's sign-ups.\n\n"
-              f"MEDIA:{ROOT}/out/launch-shot.png\nMEDIA:{ROOT}/out/launch-plan.pdf\nMEDIA:{ROOT}/out/signups.csv\n\n"
-              "Sign-ups by week, as a chart:\n\n::preview{file=\"out/usage-chart.html\"}\n\nWeek 4 is the best so far.")
+    answer = (f"MEDIA:{FOLDER}/briefing.m4a\n\nHere's the launch pack: the hero shot, the plan and this week's sign-ups.\n\n"
+              f"MEDIA:{FOLDER}/launch-shot.png\nMEDIA:{FOLDER}/launch-plan.pdf\nMEDIA:{FOLDER}/signups.csv\n\n"
+              "Sign-ups by week, as a chart:\n\n::preview{file=\"launch-kit/usage-chart.html\"}\n\nWeek 4 is the best so far.")
     B["stream"](sid, answer)
     return B["finish"](sid, stored, answer)
 
@@ -156,6 +159,7 @@ def step(sid, stored, name, args, context, act):
                      tool_calls=[{"id": call, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}])
     B["emit"](sid, "tool.start", {"tool_id": call, "name": name, "context": context, "args": args})
     result = act()
+    print(f"[desktop] {name} {json.dumps(args)} -> {result}", flush=True)
     B["add_message"](stored, "tool", result, tool_call_id=call, tool_name=name)
     B["emit"](sid, "tool.complete", {"tool_id": call, "name": name, "args": args, "duration_s": 0.2,
                                      **B["tool_complete_fields"](name, result, 0.2)})
@@ -212,7 +216,7 @@ def theme_result(sid, args):
 
 def tools_turn(sid, text):
     stored = begin(sid, text)
-    page = f"{ROOT}/out/usage-chart.html"
+    page = f"{FOLDER}/usage-chart.html"
     pid = I.start_process(sid, "npm run dev", ["> hermes-site@0.4.0 dev\n", "> vite\n", "  VITE v6.2.0  ready in 412 ms\n"])
 
     def event(kind, payload, result):
@@ -271,6 +275,8 @@ def tools_turn(sid, text):
     ]
     for name, args, context, act in steps:
         step(sid, stored, name, args, context, act)
+        if name == "desktop_preview" and args["action"] == "open":
+            time.sleep(1.5)   # the page loads before Hermes reads it
     answer = "I tried each of the desktop tools; their results are in the steps above."
     B["stream"](sid, answer)
     return B["finish"](sid, stored, answer)

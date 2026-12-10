@@ -782,7 +782,8 @@ final class InspectorModel {
         case "terminal": open(.terminal)
         case "review": openChanges(scope: .lastTurn)
         case "screen": open(.screen)
-        default: break
+        // Neo: the panes beside the Inspector (`docs/neo-desktop-surface.md` §1).
+        default: NeoDesktopRequests.reveal(pane, in: self)
         }
     }
 
