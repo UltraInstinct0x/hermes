@@ -82,6 +82,16 @@ profile is `hermesbot` with its home at `profiles/hermesbot` (`test_enabling_the
 So the root copy only serves this route, and `hermesbot` keeps loading its own copy from its profile's
 `plugins/`. Two copies are installed from this folder: keep them on the same commit.
 
+## Items the chat already settled
+
+S35 §4: Needs You items close themselves. For the pilot profile the plugin registers one short system prompt
+section, `hermes-bot-open-items` (`OPEN_ITEMS` in `__init__.py`): when the chat already answered or settled an item
+the Bot raised, the Bot closes it with the tool that owns it. A Board card gets `kanban_comment` and
+`kanban_unblock` (or `kanban_complete`), a phone change `cancel_change` (`hermes-bot-phone`), a widget request
+`widget` resolve with state `elsewhere`. Approval and clarify prompts hold a live turn and close with it, so there
+is nothing to say about them. Like any section, it is frozen into a session's prompt when the session starts and
+rendered again at each compaction: a chat already running gets it at its next compaction or `/new`.
+
 ## Install the route (Goku runs these)
 
 Nothing here is deployed by the PR. Restarting `hermes-serve-desktop` is Goku's call; do it when no call or turn
