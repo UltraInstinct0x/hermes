@@ -12,6 +12,14 @@ routes serve as the pinned Hermes would.
     the chat's folder), and a private one (`sensitivity: private`) Library must leave out.
 
 Hermes's own chats need nothing here: the gateway's Pricing chat (inspector.py) has its artifact.
+
+`--library-archive` adds Research Buddy's past, to check Library reading back (§2):
+
+- 45 older chats over four months (past the first page of 30 that `order=recent&limit=30` lists),
+  each with something Library lists: a table artifact (a long CSV fence), a picture as `MEDIA:`, a
+  page as `::preview{file=…}`, a bare path, a link, and the person's own `@file:` attachment;
+- "Field notes", 400 rows long, whose only artifact is in its first rows, past the newest 60;
+- three routine runs (`source: cron`) with an artifact Library must leave out.
 """
 
 import json
@@ -88,7 +96,61 @@ def seed(now):
     return sid
 
 
-def install(backend_globals, now):
+def table_csv(topic, rows=52):
+    lines = ["paper,year,venue,speedup,memory"] + [
+        f"{topic} study {i},{2020 + i % 6},Venue {i % 9},{1 + (i % 7) / 10:.1f}x,{40 + i % 30}%" for i in range(rows)]
+    return "\n".join(lines)
+
+
+ARCHIVE_TOPICS = ["KV caches", "speculative decoding", "quantization", "long context", "mixture of experts",
+                  "retrieval", "distillation", "sparse attention", "tool use"]
+
+
+def seed_archive(now):
+    """Research Buddy's past: 45 chats a day or more apart, the newest a week old."""
+    add_session, add_message = B["add_session"], B["add_message"]
+    home = "/Users/studio/Research"
+    for n in range(45):
+        topic = ARCHIVE_TOPICS[n % len(ARCHIVE_TOPICS)]
+        t = now - (7 + n * 2.5) * 86400
+        sid = add_session("researcher", f"{topic.capitalize()} reading {n + 1}", source="tui", started=t)
+        kind = n % 6
+        add_message(sid, "user", f"Anything new on {topic}?", t)
+        if kind == 0:
+            add_message(sid, "assistant", f"The comparison as a table:\n\n```csv\n{table_csv(topic)}\n```", t + 60)
+        elif kind == 1:
+            add_message(sid, "assistant", f"Here's the chart.\n\nMEDIA:{home}/charts/{topic.replace(' ', '-')}-{n}.png", t + 60)
+        elif kind == 2:
+            add_message(sid, "assistant", f"I made a page for it.\n\n::preview{{file=\"{home}/pages/{topic.replace(' ', '-')}-{n}.html\"}}",
+                        t + 60)
+        elif kind == 3:
+            add_message(sid, "assistant", f"Saved the summary to {home}/notes/{topic.replace(' ', '-')}-{n}.md for later.", t + 60)
+        elif kind == 4:
+            add_message(sid, "assistant", f"The best write-up is [{topic} explained](https://example.com/{topic.replace(' ', '-')}/{n}).",
+                        t + 60)
+        else:
+            add_message(sid, "user", f"@file:{home}/inbox/{topic.replace(' ', '-')}-{n}.pdf", t + 30)
+            add_message(sid, "assistant", "Read it; the third section is the useful one.", t + 60)
+    # A long chat: its only artifact is in its first rows, past the newest page.
+    t = now - 10 * 86400
+    sid = add_session("researcher", "Field notes", source="tui", started=t)
+    add_message(sid, "user", "Start with the reading list as a table.", t)
+    add_message(sid, "assistant", f"```csv\n{table_csv('field notes', 60)}\n```", t + 30)
+    for i in range(199):
+        add_message(sid, "user", f"Note {i}: one more thing to read.", t + 60 + i * 120)
+        add_message(sid, "assistant", f"Noted ({i}).", t + 90 + i * 120)
+    # Routine runs: Tasks has these; Library leaves them out.
+    for i in range(3):
+        t = now - (1 + i) * 86400
+        sid = add_session("researcher", f"Morning digest run {i + 1}", source="cron", started=t)
+        add_message(sid, "user", "Run the morning digest.", t)
+        add_message(sid, "assistant", f"```csv\n{table_csv('digest run', 50)}\n```", t + 30)
+
+
+def install(backend_globals, now, archive=False):
     global B
     B = backend_globals
-    return seed(now)
+    sid = seed(now)
+    if archive:
+        seed_archive(now)
+    return sid

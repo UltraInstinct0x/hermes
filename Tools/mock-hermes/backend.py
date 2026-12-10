@@ -4200,6 +4200,9 @@ def main():
                         help="checkpoints.enabled on the gateway (off: the Turn On state)")
     parser.add_argument("--no-model", action="store_true",
                         help="the gateway has no model provider yet: setup asks for one (onboarding.py)")
+    parser.add_argument("--library-archive", action="store_true",
+                        help="Research Buddy gets 45 older chats, one 400 rows long, and routine runs Library leaves out: "
+                             "library.py")
     parser.add_argument("--inbox-demo", action="store_true",
                         help="two seeded chats look live (one writing, one waiting for an approval): inbox.py")
     parser.add_argument("--plain-edits", action="store_true",
@@ -4377,7 +4380,7 @@ def main():
         spec = importlib.util.spec_from_file_location("mock_library", here / "library.py")
         library = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(library)
-        library.install(globals(), NOW)
+        library.install(globals(), NOW, archive=args.library_archive)
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)

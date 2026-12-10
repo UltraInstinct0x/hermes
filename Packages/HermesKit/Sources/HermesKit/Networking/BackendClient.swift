@@ -397,10 +397,14 @@ public actor BackendClient {
 
     /// The newest chats with Hermes' read marks (`GET /api/sessions?order=recent`, the
     /// dashboard's rows carry `last_read_at`; the API server's don't). At most 100 a page.
-    public func recentSessions(limit: Int = 100, profile: String?) async throws -> [HermesSession] {
-        let query = [
+    public func recentSessions(limit: Int = 100, offset: Int = 0, excludingSources excluded: [String] = [],
+                               profile: String?) async throws -> [HermesSession] {
+        var query = [
             URLQueryItem(name: "order", value: "recent"), URLQueryItem(name: "limit", value: String(min(100, limit))),
         ] + Self.profileQuery(profile)
+        // Further pages, and lists without routines (`exclude_sources=cron`, as Hermes Desktop's recents).
+        if offset > 0 { query.append(URLQueryItem(name: "offset", value: String(offset))) }
+        if !excluded.isEmpty { query.append(URLQueryItem(name: "exclude_sources", value: excluded.joined(separator: ","))) }
         let (data, _) = try await send(path: "api/sessions", query: query)
         return try JSONDecoder().decode(DashboardSessionPage.self, from: data).sessions
     }

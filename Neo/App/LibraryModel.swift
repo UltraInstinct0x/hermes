@@ -36,14 +36,16 @@ nonisolated enum LibraryStore {
 
 /// Library for one gateway (`docs/neo-library.md`): what its chats and Bots made, found in the
 /// chats the app reads anyway, and the search over them and the chats. It reads while Library is on
-/// screen, now and every minute, and only the chats that moved since they were read.
+/// screen, now and every minute, and only the chats that moved since they were read; and, until
+/// every chat is read back to its start (or the bounds), a few older pages each pass, on screen or
+/// not, so the past fills in without holding anything up.
 @MainActor
 @Observable
 final class LibraryModel {
     /// The profile Library files Hermes's own chats under: they are read through the gateway.
     static let hermesProfile = "default"
     static let refreshInterval: Duration = .seconds(60)
-    /// While chats are still waiting to be read (a first build), the next pass comes soon.
+    /// While chats are still waiting to be read (a first build, or the past), the next pass comes soon.
     static let backlogInterval: Duration = .seconds(2)
 
     private(set) var index: LibraryIndex
@@ -52,8 +54,8 @@ final class LibraryModel {
     private(set) var isRefreshing = false
     /// Chats that couldn't be read on the last refresh: their items may be missing.
     private(set) var unreadable = 0
-    /// Listed chats that changed and are still to be read after the last pass.
-    @ObservationIgnored private var backlog = 0
+    /// Listed chats, older pages and list pages still to be read after the last pass.
+    private(set) var backlog = 0
 
     /// Library's own search: what's typed in its field, or handed over from the chat list.
     var query = "" {
@@ -62,6 +64,8 @@ final class LibraryModel {
     var scope: LibraryScope = .all {
         didSet { if scope != oldValue { search.filter = Self.chatFilter(scope) } }
     }
+    /// The Any Bot and Any chat menus.
+    var filter = LibraryFilter()
     /// The chats it finds, as the chat list's search finds them (`ChatSearch`), Library's own copy.
     let search: ChatSearch
     /// An artifact open over Library's root, or a section's See all.
@@ -71,6 +75,8 @@ final class LibraryModel {
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var reading: Task<Void, Never>?
+    /// Library (or the chat list's search) is on screen: the minute refresh keeps going.
+    @ObservationIgnored private var onScreen = false
     private nonisolated static let log = Logger(subsystem: "dev.supersaiyan.hermesneo", category: "library")
 
     init(workspace: BotWorkspace) {
@@ -81,12 +87,12 @@ final class LibraryModel {
         search = ChatSearch(workspace: workspace)
     }
 
-    /// What Library shows. Without Bot Mode only Hermes's own chats' items: the Bots' can't be read
-    /// or opened then, and the index keeps them for when Bot Mode is back.
-    var items: [LibraryEntry] {
-        guard let workspace, workspace.roster == nil else { return index.items }
-        return index.items.filter { $0.profile == Self.hermesProfile }
-    }
+    /// What Library shows, through the Any Bot and Any chat menus. Bots' items stay while Bot Mode
+    /// is down: they were found before, and open again when it's back.
+    var items: [LibraryEntry] { index.items.filter(filter.keeps) }
+
+    /// Every item, for the menus' own lists.
+    var allItems: [LibraryEntry] { index.items }
 
     /// Items matching the query, for the search view.
     var found: [LibraryEntry] { LibraryQuery.matches(query, in: items) }
@@ -99,31 +105,38 @@ final class LibraryModel {
         case .projects: .projects
         case .bots: .bots
         case .routines: .tasks
-        case .all, .artifacts, .media, .files: .all
+        case .all, .artifacts, .media, .files, .links: .all
         }
     }
 
     // MARK: On screen
 
+    /// Library is on screen: read now and every minute. Reading the past goes on after it leaves.
     func start() {
+        onScreen = true
         guard loop == nil else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                let interval = (self?.backlog ?? 0) > 0 ? Self.backlogInterval : Self.refreshInterval
-                do { try await Task.sleep(for: interval) } catch { return }
+                guard let self else { return }
+                if !self.onScreen, self.backlog <= 0 { break }
+                let interval = self.backlog > 0 ? Self.backlogInterval : Self.refreshInterval
+                do { try await Task.sleep(for: interval) } catch { break }
             }
+            self?.loop = nil
         }
     }
 
+    /// Off screen: the minute refresh stops; the past is still read until it's done.
     func stop() {
-        loop?.cancel()
-        loop = nil
+        onScreen = false
     }
 
     /// The gateway is going away: nothing more is read or written.
     func tearDown() {
-        stop()
+        onScreen = false
+        loop?.cancel()
+        loop = nil
         reading?.cancel()
         reading = nil
         workspace = nil
@@ -149,55 +162,79 @@ final class LibraryModel {
 
     // MARK: Reading
 
-    /// Lists the chats (Hermes's from the chat list the app holds; each Bot's Bot Chat and newest
-    /// 30, as Tasks reads them), then reads the ones that moved, at most 12 a refresh, their newest 60 rows.
+    /// One pass (`docs/neo-library.md` §2): list the chats (Hermes's from the chat list the app
+    /// holds; each Bot's Bot Chat and its newest 30, then a page further back), read the newest page
+    /// of the ones that moved, then a few older pages of chats not yet read back to their start.
     private func read() async {
         guard let workspace else { return }
-        var candidates = workspace.sessions.prefix(LibraryRefresh.chatsPerProfile).map {
+        var index = self.index
+        var unreadable = 0
+        var candidates = workspace.sessions.filter { LibraryRefresh.lists(source: $0.source) }.map {
             LibraryRefresh.Candidate(profile: Self.hermesProfile, sessionID: $0.id, title: $0.title,
                                      lastActive: $0.lastActive ?? $0.startedAt)
         }
         let roster = workspace.roster
+        var profiles: [String] = []
         if let roster, roster.isConnected {
             for bot in roster.visibleBots.filter({ !$0.isDefault }).prefix(LibraryRefresh.maxBots) {
+                profiles.append(bot.name)
                 // The Bot Chat, which a Bot's list leaves out (hidden), from the roster the app has.
                 if let chat = bot.canonicalSession {
                     candidates.append(LibraryRefresh.Candidate(profile: bot.name, sessionID: chat.resolvedID, title: chat.title,
                                                                lastActive: chat.lastActive ?? chat.startedAt))
                 }
-                guard let listed = await Self.recentSessions(roster.backendClient, profile: bot.name) else { continue }
+                guard let listed = await Self.recentSessions(roster.backendClient, profile: bot.name, offset: 0) else { continue }
                 guard !Task.isCancelled else { return }
-                candidates += listed.map {
-                    LibraryRefresh.Candidate(profile: bot.name, sessionID: $0.id, title: $0.title,
-                                             lastActive: $0.lastActive ?? $0.startedAt)
+                candidates += Self.candidates(listed, profile: bot.name)
+                if index.lists[bot.name] == nil {
+                    index.listed(profile: bot.name, offset: 0, count: listed.count, pageSize: LibraryRefresh.chatsPerProfile)
                 }
             }
+            // Each Bot's list further back, a page or two a pass.
+            for (profile, offset) in LibraryBackfill.nextLists(index, profiles: profiles) {
+                guard let listed = await Self.recentSessions(roster.backendClient, profile: profile, offset: offset) else { continue }
+                guard !Task.isCancelled else { return }
+                index.know(Self.candidates(listed, profile: profile).map(\.chat))
+                index.listed(profile: profile, offset: offset, count: listed.count, pageSize: LibraryRefresh.chatsPerProfile)
+            }
         }
-        var index = self.index
-        var unreadable = 0
-        let toRead = LibraryRefresh.toRead(candidates, index: index)
-        for chat in toRead {
+        index.know(candidates.map(\.chat))
+        // Every chat known, the ones listed earlier included: read the newest page of those that moved.
+        let known = candidates + index.chats.values.map {
+            LibraryRefresh.Candidate(profile: $0.profile, sessionID: $0.sessionID, title: $0.title, lastActive: $0.lastActive)
+        }
+        let readable = known.filter { $0.profile == Self.hermesProfile || roster?.isConnected == true }
+        for chat in LibraryRefresh.toRead(readable, index: index) {
             do {
-                let messages: [SessionMessage]
-                if chat.profile == Self.hermesProfile {
-                    guard let client = workspace.client else { break }
-                    messages = try await client.transcript(sessionID: chat.sessionID, limit: LibraryRefresh.rowsPerChat).messages
-                } else {
-                    guard let roster else { break }
-                    messages = try await roster.transcript(storedSessionID: chat.sessionID, profile: chat.profile,
-                                                           limit: LibraryRefresh.rowsPerChat).messages
-                }
+                let messages = try await page(chat.profile, chat.sessionID, limit: LibraryRefresh.rowsPerChat, offset: 0)
                 let found = LibraryScanner.items(in: messages, sessionID: chat.sessionID, profile: chat.profile, chatTitle: chat.title)
-                index.apply(found, chat: chat.key, lastActive: chat.lastActive)
+                index.apply(found, chat: chat.key, lastActive: chat.lastActive, rows: messages.count,
+                            reachedStart: messages.count < LibraryRefresh.rowsPerChat)
             } catch is CancellationError {
                 return
             } catch let error where Self.isGone(error) {
                 // Deleted since it was listed: nothing of it stays.
-                index.apply([], chat: chat.key, lastActive: chat.lastActive)
+                index.forget(chat: chat.key)
             } catch {
                 guard !Task.isCancelled else { return }
                 unreadable += 1
                 Self.log.notice("transcript: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
+            }
+        }
+        // The past: older pages of chats read once, newest chats first.
+        for chat in LibraryBackfill.next(index) where chat.profile == Self.hermesProfile || roster?.isConnected == true {
+            let offset = index.depths[chat.key]?.rows ?? 0
+            do {
+                let messages = try await page(chat.profile, chat.sessionID, limit: LibraryBackfill.pageRows, offset: offset)
+                let found = LibraryScanner.items(in: messages, sessionID: chat.sessionID, profile: chat.profile, chatTitle: chat.title)
+                index.applyOlder(found, chat: chat.key, rows: messages.count, reachedStart: messages.count < LibraryBackfill.pageRows)
+            } catch is CancellationError {
+                return
+            } catch let error where Self.isGone(error) {
+                index.forget(chat: chat.key)
+            } catch {
+                guard !Task.isCancelled else { return }
+                unreadable += 1
             }
         }
         guard !Task.isCancelled, self.workspace != nil else { return }
@@ -206,14 +243,34 @@ final class LibraryModel {
             LibraryStore.save(index, gateway: workspace.id)
         }
         self.unreadable = unreadable
-        backlog = LibraryRefresh.toRead(candidates, index: index, limit: .max).count - unreadable
+        backlog = LibraryBackfill.remaining(index, candidates: readable, profiles: profiles) - unreadable
         // A first build shows its skeleton until something is found or every chat was read.
         if !index.isEmpty || backlog <= 0 { hasLoaded = true }
     }
 
-    private nonisolated static func recentSessions(_ client: BackendClient, profile: String) async -> [HermesSession]? {
+    /// A page of a chat's rows, `offset` rows back from its newest, oldest first.
+    private func page(_ profile: String, _ sessionID: String, limit: Int, offset: Int) async throws -> [SessionMessage] {
+        guard let workspace else { throw CancellationError() }
+        if profile == Self.hermesProfile {
+            guard let client = workspace.client else { throw CancellationError() }
+            return try await client.transcript(sessionID: sessionID, limit: limit, offset: offset).messages
+        }
+        guard let roster = workspace.roster else { throw CancellationError() }
+        return try await roster.transcript(storedSessionID: sessionID, profile: profile, limit: limit, offset: offset).messages
+    }
+
+    private static func candidates(_ listed: [HermesSession], profile: String) -> [LibraryRefresh.Candidate] {
+        listed.filter { LibraryRefresh.lists(source: $0.source) }.map {
+            LibraryRefresh.Candidate(profile: profile, sessionID: $0.id, title: $0.title, lastActive: $0.lastActive ?? $0.startedAt)
+        }
+    }
+
+    /// A page of a Bot's chats, newest activity first, without its routine runs (`exclude_sources=cron`,
+    /// as Hermes Desktop's recents).
+    private nonisolated static func recentSessions(_ client: BackendClient, profile: String, offset: Int) async -> [HermesSession]? {
         do {
-            return try await client.recentSessions(limit: LibraryRefresh.chatsPerProfile, profile: profile)
+            return try await client.recentSessions(limit: LibraryRefresh.chatsPerProfile, offset: offset,
+                                                   excludingSources: ["cron"], profile: profile)
         } catch {
             log.notice("sessions: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
             return nil
@@ -263,8 +320,8 @@ final class LibraryModel {
 
     /// A picture, video or file: its chat, with the file in that chat's Inspector, read-only
     /// through the gateway as a reply's file link opens (`GatewayFileLink`). A widget's picture
-    /// whose address is relative to its chat's folder, or one on the web, opens its chat, where its
-    /// card is.
+    /// whose address is relative to its chat's folder, one on the web, or a file the person
+    /// attached without a path, opens its chat, where it is.
     func openFile(_ item: LibraryEntry) {
         openChat(item)
         guard item.isAbsolutePath, let conversation = selectedConversation else { return }
@@ -280,25 +337,22 @@ final class LibraryModel {
         }
     }
 
-    /// An artifact's latest version, read again from its chat: the index keeps where it is, never
-    /// what it says.
+    /// An artifact's latest version, read again from its chat a page at a time, as far back as
+    /// Library reads: the index keeps where it is, never what it says.
     func artifact(_ item: LibraryEntry) async throws -> Artifact? {
-        guard let workspace else { return nil }
-        let messages: [SessionMessage]
-        if item.profile == Self.hermesProfile {
-            guard let client = workspace.client else { return nil }
-            messages = try await client.transcript(sessionID: item.sessionID, limit: LibraryRefresh.rowsPerChat).messages
-        } else {
-            guard let roster = workspace.roster else { return nil }
-            messages = try await roster.transcript(storedSessionID: item.sessionID, profile: item.profile,
-                                                   limit: LibraryRefresh.rowsPerChat).messages
+        var offset = 0
+        while offset < LibraryBackfill.maxRowsPerChat {
+            let messages = try await page(item.profile, item.sessionID, limit: LibraryBackfill.pageRows, offset: offset)
+            let replies = messages.enumerated().compactMap { index, message -> (turnID: String, text: String, at: Date?)? in
+                guard message.role == "assistant", message.displayKind != "hidden" else { return nil }
+                let text = message.content.text
+                return text.isEmpty ? nil : (turnID: message.id.map(String.init) ?? "row\(offset + index)", text: text, at: message.timestamp)
+            }
+            if let found = Artifact.collect(from: replies).first(where: { $0.slug == item.ref }) { return found }
+            guard messages.count == LibraryBackfill.pageRows else { return nil }
+            offset += messages.count
         }
-        let replies = messages.enumerated().compactMap { offset, message -> (turnID: String, text: String, at: Date?)? in
-            guard message.role == "assistant", message.displayKind != "hidden" else { return nil }
-            let text = message.content.text
-            return text.isEmpty ? nil : (turnID: message.id.map(String.init) ?? "row\(offset)", text: text, at: message.timestamp)
-        }
-        return Artifact.collect(from: replies).first { $0.slug == item.ref }
+        return nil
     }
 }
 
