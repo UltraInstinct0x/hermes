@@ -63,8 +63,8 @@ Last updated 2026-12-10.
 
 These are settled; build to them, don't reopen them.
 
-- **(a) Answers in Needs You reach the asking Bot at once.** An answer Goku gives in Needs You, a phone change's Approve or Decline included, reaches the Bot that asked immediately and starts a turn in its chat; the Bot may answer `[SILENT]`. Built box-side: box PR #63 (phone outcomes; Board-card answers still don't wake the asking chat).
-- **(b) A Bot closes what a chat already answered.** When a chat has already answered a pending Needs You item, the Bot closes that item itself. Built box-side with (a): box PR #63 (phone outcomes; Board-card answers still don't wake the asking chat).
+- **(a) Answers in Needs You reach the asking Bot at once.** An answer Goku gives in Needs You, a phone change's Approve or Decline included, reaches the Bot that asked immediately and starts a turn in its chat; the Bot may answer `[SILENT]`. Built box-side: box PRs #63 (phone outcomes) and #65 (Board-card answers wake the chat that raised the card).
+- **(b) A Bot closes what a chat already answered.** When a chat has already answered a pending Needs You item, the Bot closes that item itself. Built box-side with (a): box PR #63.
 - **(c) The phone card stays in the chat with its answer.** The asking step keeps the change's state for good ([Neo phone](neo-phone.md) §2); the app side shipped in `neo-chat-fixes-1210`.
 - **(d) Bot-to-Bot messages are never terminal jobs.** Not in the Terminal, its count or the composer's chip, in any state; their step opens the other Bot's chat ([Background processes](background-processes.md) §4); shipped in `neo-chat-fixes-1210`.
 
