@@ -70,7 +70,7 @@ These are settled; build to them, don't reopen them.
 
 **Next, in order**
 
-1. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
+1. **Harness rules:** on hermesbot `clarify_unanswered` and `external_action` enforce since 2026-12-09; `completion_evidence` stays in shadow until a few real Kanban completions show its hits (`receipts.sqlite3`, `source='rule'`), then enforce it.
 2. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
 3. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
 
