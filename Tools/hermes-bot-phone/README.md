@@ -102,14 +102,16 @@ Ready, which unblocks it; the dispatcher starts a worker, and core's notifier ne
 
 - **Where the chat comes from.** A `post_tool_call` hook records, for each successful `kanban_create`, the route key
   bound for the turn that called it (`bound_session_key()`, as a phone change records it) and the profile. Core emits
-  that hook inside the tool call, in its context (`tools/calls.py:367-399`). Only the gateway records (the process
+  that hook from the agent's tool executor on the turn's thread (`agent/tool_executor.py:304-317` →
+  `agent/inline_tool_executors.py:35-52`) and runs the callback in a copy of that context
+  (`hermes_cli/plugins_dispatch.py:388`), through the plugin manager of the turn's profile
+  (`hermes_cli/plugins.py:924-943`, `:1125-1152`). Only the gateway records (the process
   that can tell the chat later; `hermes serve`'s desktop host records nothing). A dispatcher worker
   (`HERMES_KANBAN_TASK`) records nothing either; its cards are traced back through the `created` event's `creator_task_id`
   while the session stays the same, at most 6 cards up, as Neo's `BoardCardChatOwner` does.
 - **What counts as an answer.** An `unblocked` event whose cycle, from the latest move into Blocked before it, was a
   block waiting on the person (`needs_input`, `capability`, or untyped, as Needs You counts them) and holds a
-  comment from the person: author `dashboard` (Neo, the web Board), `desktop` (the desktop app) or `user` (the CLI
-  without a profile). A Bot's comment carries its profile name and never counts. The answer is keyed on its
+  comment from the person: author `dashboard` (Neo, the web Board) or `desktop` (the desktop app). A Bot's comment carries its profile name and never counts. The answer is keyed on its
   `unblocked` event: two comments before one move are one answer (the latest is quoted), a card that blocks and is
   answered again is a new one.
 - **Reading the boards.** Each tick (3 s) reads every board's `kanban.db` read-only (the paths core's notifier uses)

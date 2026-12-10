@@ -9,15 +9,16 @@ chat that raised the card, which ``tell.py`` starts as a turn there exactly as i
 What counts as an answer: an ``unblocked`` event whose cycle (from the latest move into Blocked before it) was a
 block waiting on a person (``needs_input``, ``capability``, or untyped, as Neo's Needs You counts them,
 ``BoardCardAttention.needsYou``) and holds a comment from a person (``dashboard``: Neo and the web Board;
-``desktop``: the desktop app; ``user``: the CLI with no profile). A Bot's comments carry its profile name
-(``tools/kanban_tools.py`` ``_persisted_identity``), so they never count. Each answer is keyed on its ``unblocked``
+``desktop``: the desktop app). A Bot's comments carry its profile name (``tools/kanban_tools.py``
+``_persisted_identity``), so they never count. Each answer is keyed on its ``unblocked``
 event, so it is told once however many comments it has, and a card that blocks and is answered again is a new
 answer.
 
 The chat that raised the card: as for a phone change, the gateway route key bound for the turn that called
 ``kanban_create`` (``gateway.session_context.bound_session_key()``), recorded by this plugin's ``post_tool_call``
-hook with the card's id and the profile. Core emits that hook in the tool call's own context
-(``tools/calls.py`` ``handle_function_call``), so it sees the turn's key; a dispatcher worker (``HERMES_KANBAN_TASK``)
+hook with the card's id and the profile. Core emits that hook from the agent's tool executor on the turn's own
+thread (``agent/tool_executor.py`` ``emit_post``) and runs the callback in a copy of that context, through the
+plugin manager of the turn's profile, so it sees the turn's key; a dispatcher worker (``HERMES_KANBAN_TASK``)
 records nothing. A card a worker made under the chat's card is traced back through its ``created`` event's
 ``creator_task_id`` while the session stays the same, as Neo finds a card's chat (``BoardCardChatOwner``). The key is
 never rebuilt from the card's ``session_id``: that is the chat's id at the time (it changes at compaction), and the
@@ -48,9 +49,9 @@ logger = logging.getLogger("hermes.plugins.hermes_bot_phone")
 
 FILE_NAME = "board.sqlite3"
 SCHEMA_VERSION = 1
-# Comment authors that are the person: the dashboard route's default (Neo, the web Board), the desktop app, and
-# the CLI when no profile is set. A Bot's comment carries its profile name, a dispatcher worker's "worker".
-PERSON_AUTHORS = frozenset({"dashboard", "desktop", "user"})
+# Comment authors that are the person: the dashboard route's default (Neo, the web Board) and the desktop app. A
+# Bot's comment carries its profile name, a dispatcher worker's "worker"; the CLI's "user" fallback can be a script.
+PERSON_AUTHORS = frozenset({"dashboard", "desktop"})
 # A block waits on the person for these kinds; None is an untyped block (moved to Blocked on the Board, or parked
 # for a human), which Neo's Needs You lists too. ``transient`` and the rest are stopped, not waiting on anyone.
 WAITING_KINDS = frozenset({"needs_input", "capability", None})
@@ -289,6 +290,10 @@ class BoardAnswers:
             rows = db.execute("SELECT * FROM answers WHERE state = 'due' AND profile = ? AND after <= ? "
                               "ORDER BY found_at, event_id LIMIT ?", (profile, self.clock(), limit)).fetchall()
             for row in rows:
+                where = (row["board"], row["event_id"])
+                if not Path(row["board"]).is_file():  # the board was deleted
+                    db.execute("UPDATE answers SET state = 'skipped' WHERE board = ? AND event_id = ?", where)
+                    continue
                 try:
                     with _board(Path(row["board"])) as kb:
                         card = kb.execute("SELECT status, assignee FROM tasks WHERE id = ?",
@@ -296,8 +301,7 @@ class BoardAnswers:
                         comment = kb.execute("SELECT body FROM task_comments WHERE id = ? AND task_id = ?",
                                              (row["comment_id"], row["task_id"])).fetchone()
                 except sqlite3.Error:
-                    continue  # the board is busy or gone for now: try on the next pass
-                where = (row["board"], row["event_id"])
+                    continue  # the board is busy for now: try on the next pass
                 if card is None or comment is None or card["status"] in FINISHED:
                     db.execute("UPDATE answers SET state = 'skipped' WHERE board = ? AND event_id = ?", where)
                     continue

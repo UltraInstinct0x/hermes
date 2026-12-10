@@ -342,3 +342,26 @@ def test_a_failing_board_never_stops_phone_outcomes(tell_mod, answers):
 
     ctx = Ctx()
     assert tell_mod.Teller(ctx, [tell_mod.BoardTells(Broken()), Phone()], "default").tick() == 1
+
+
+def test_a_scripts_cli_comment_is_not_an_answer(card, kb, answers, tell_mod):
+    task_id = card()
+    ctx = Ctx()
+    told = teller(tell_mod, answers, ctx)
+    told.tick()
+    with _conn() as conn:
+        kb.add_comment(conn, task_id, "user", "done by a script")  # `hermes kanban comment` with no profile
+        assert kb.unblock_task(conn, task_id)
+    assert told.tick() == 0 and ctx.turns == []
+
+
+def test_an_answer_on_a_deleted_board_is_dropped(card, kb, neo, answers, tell_mod, tmp_path):
+    task_id = card()
+    told = teller(tell_mod, answers, Ctx(takes=False))
+    told.tick()
+    neo(task_id)
+    told.tick()  # found, offered, nobody took it
+    for name in ("kanban.db", "kanban.db-wal", "kanban.db-shm"):
+        (tmp_path / name).unlink(missing_ok=True)
+    answers.clock.now += 30
+    assert told.tick() == 0 and answers.answers()[0]["state"] == "skipped"
