@@ -31,6 +31,14 @@ enum NeoPreviewTheme {
           style.textContent = \(jsString(prelude));
           var head = document.head || document.documentElement;
           head.insertBefore(style, head.firstChild);
+          // Desktop's frame is as wide as the chat; here the page is as wide as the Preview, so a
+          // widget without its own viewport isn't drawn at a desktop page's width on iPhone.
+          if (!document.querySelector('meta[name=viewport]')) {
+            var viewport = document.createElement('meta');
+            viewport.name = 'viewport';
+            viewport.content = 'width=device-width, initial-scale=1';
+            head.appendChild(viewport);
+          }
           // The widget's way back to the chat (`data-hermes-send`, `window.hermes.send`) isn't wired
           // here: it answers as Hermes Desktop's frame does when a prompt can't be delivered.
           if (!window.hermes) {

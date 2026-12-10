@@ -25,7 +25,7 @@ tab for to it, and `PreviewController` adds `NeoPreviewTheme`'s script.
 | `::preview{file="page.html"}` | The page inline in a sandboxed frame with the theme prelude, its height following the content (`inline-preview-directive.tsx`) | A preview card where the line was; Open shows the page in a Preview tab beside the chat, themed as Desktop's frame (§2.1) | The same card; Open shows the page in the Inspector's sheet |
 | A widget's talk-back (`data-hermes-send`, `window.hermes.send`) | A hidden user turn (`prompt.submit`, `display_kind: hidden`) | Not wired: `send` answers `{ok: false, error: "undelivered"}` as Desktop's frame does when it can't deliver | The same |
 | Other `::name{…}` plugin directives | A registry of renderers | Plain text, as before | The same |
-| `desktop_preview` open / close / read, `drive_preview`, `read_terminal`, `close_terminal`, `read_window_below`, `focus_pane` files / terminal / review | Preview pane, terminal, review | Upstream's Inspector, unchanged (`docs/inspector.md` §2.1) | The same; `read_window_below` answers that one app shows at a time |
+| `desktop_preview` open / close / read, `drive_preview`, `read_terminal`, `close_terminal`, `read_window_below`, `focus_pane` files / terminal / review | Preview pane, terminal, review | Upstream's Inspector, unchanged (`docs/inspector.md` §2.1) | The same while the Inspector's sheet is up. A page Hermes opens waits behind the pill, so with the sheet down `desktop_preview` read, `drive_preview` and `read_terminal` decline with 4404 and Hermes tells the Bot no window answered (upstream, left as is: a value would pre-empt another viewer). `read_window_below` answers that one app shows at a time |
 | `focus_pane` chat / sessions | Reveals the chat pane / the sessions sidebar | `sessions` brings out a hidden sidebar beside the chat, in the mode it's in (Bots in a Bot Chat); `chat` needs nothing | `chat` puts the Inspector's sheet away; `sessions` does nothing (a Bot never takes you out of its chat) |
 | `annotate_preview` | Lasting marks in the preview | Answered "not available" (§3) | The same |
 | `gui_tour` | A guided tour of the desktop window | Answered "not available" (§3) | The same |
@@ -48,8 +48,11 @@ only whole lines count, as the hint and the TUI write them.
   glyph, the file's name, "PDF · on the gateway", "Picture · PNG · on the gateway" or "Preview ·
   HTML", and Open ("Showing" while it's the Inspector's tab). While the reply streams, a last line
   that could still become a marker waits.
-- **Copy, Read Aloud, the chat list and notifications** read a marker as "Attachment: name" or
-  "Preview: name", and so does a step's narration.
+- **Copy, Listen, Talk, the chat list and notifications** read a marker as "Attachment: name" or
+  "Preview: name", and so does a step's narration. A reply with a card doesn't light up the
+  sentence Listen is reading.
+- A relative preview path opens once the chat's folder is known (it's the gateway's default folder
+  when nothing else says); until then Open does nothing.
 - **Where Open goes** (`InspectorModel.openReplyFile`, also Library's Open for a file, picture or
   video, `docs/neo-library.md` §3): a page (HTML, SVG) or a PDF in a Preview tab through `hermes-fs`
   and `PreviewFileAccess` (`docs/inspector.md` §2.4); a picture or video as media in a File tab
@@ -65,7 +68,8 @@ background, font or margins. In the Preview, a gateway page whose styles use `va
 `--muted-foreground`, `--accent`, `--border` or `--card` gets Desktop's prelude ahead of its own
 styles: those five in the app's colours for light and dark (primary and secondary text, ink,
 hairline, raised surface), the font, no margins and a clear background. Unlike Desktop's frame, the
-body keeps 16 pt of padding, since the Preview has no chat column around it. Other pages, dev
+body keeps 16 pt of padding, since the Preview has no chat column around it, and a page without a
+viewport of its own gets the device's width, as Desktop's frame gives it the chat's. Other pages, dev
 servers and web pages are left as they are.
 
 ### 2.2 Quick Look and Share
@@ -73,9 +77,11 @@ servers and web pages are left as they are.
 For a file that isn't a page, the card's … menu offers Quick Look and Share…. Only then is the file
 read whole through the gateway (`GET /api/fs/download`, capped at the Inspector's 50 MB for a
 picture, asked with a `HEAD` first) and written to a folder of its own in the app's temporary
-folder, under its own name; the folder goes when the card leaves the screen or another copy
-replaces it. A page never goes to Quick Look or Share: it shows only in the Preview, which reads only
-its own folder. A refusal or a file too big says so in an alert. Without Bot Mode the menu isn't
+folder, under its own name; the folder goes when the card leaves the screen (not while Quick Look
+shows it) or another copy replaces it, and copies an earlier run left go with the first new one. A page never goes to Quick Look or Share: it shows only in the Preview, which reads only
+its own folder. This is the one place a gateway file a reply names reaches the system rather than
+only the Inspector (`GatewayFileLink`), because the person asked for it there; Hermes Desktop's
+Download does the same. A refusal or a file too big says so in an alert. Without Bot Mode the menu isn't
 there; Open still says what's missing in the Inspector.
 
 ## 3. The desktop tools the Inspector doesn't serve
@@ -97,6 +103,11 @@ what Neo can't do at once, in words the Bot can pass on:
   Appearance and answers `{success: true, applied: {mode}}`; `accent` or `layout` beside it are
   listed in `not_applied` with a `note`; alone they answer `{success: false, available: ["mode"],
   error}`. An unknown mode answers Desktop's `Unknown mode "…"` with the modes.
+
+Hermes hands any non-empty value to the Bot as it is (`_tour`, `_theme` and `_preview_action` in
+`gateway/local_desktop_ui.py`), and a tour that got one counts as answered, so it keeps asking. A
+value settles the request for every viewer: these are answered even when the chat isn't on screen,
+so a Hermes Desktop window watching the same Bot Chat wouldn't get them.
 
 Left for a box-side trim, since the app can't answer them honestly:
 
