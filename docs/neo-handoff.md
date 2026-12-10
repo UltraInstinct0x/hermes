@@ -57,6 +57,17 @@ Last updated 2026-12-10.
 3. **Box code into this repo** (`neo-box-move`, in review): `box/` of `hermes-bot-app`@c2862193 copied to `Box/` and `Tools/`, plus the box-only plugins `hermes-bot-fleet` and `hermes-bot-vault-secret` and the Mac plugin `human-input-notify`, with personal values replaced by env placeholders. After it lands, make the next box PRs here, then retire `hermes-bot-app`. Before you deploy from the new paths, read the PR's "Open for Goku" list (the call-hub hotfix `030f27cd` and the clipboard env).
 4. **Fixes from Goku's 2026-12-09 phone test** ([#58](https://github.com/UltraInstinct0x/hermes/pull/58), `neo-cards-compact-phone`, in review): a card's Open Chat opens the chat in the profile that made it, and Inspect opens the card; the chat badge and Needs You share one rule (`BoardCardAttention`: a `transient` or gave-up card is "Stopped", with Retry and Mark Done) and the badge's panel is full width; `/compact` and `/new` go through `session.mutate` on the session authority; the Board pin opens the gateway's default board, then the last one used; a Bot-to-Bot message reads "Waiting for a reply", Stop ends it, and it ends after 30 minutes; a waiting phone change is an Approve/Decline card in Needs You and in the asking Bot's chat. Left for later: the phone plugin records no requester, and the box doesn't route a `message_agent` reply back to the asker.
 
+5. **Chat fixes from Goku's 2026-12-10 phone test** (`neo-chat-fixes-1210`, in review): new Bot Chats are created as the desktop (`gui` on the session authority), so a Bot is told Markdown renders; a `message_agent` delivery is never a Terminal job and its step opens the other Bot's chat; a phone change keeps its state on the asking step (waiting, then Approved, Declined or Applied with the time) and stacks over other requests; the chat list's keyboard goes away with a button, a tap or a drag. Existing Bot Chats filed as `cli` are fixed box-side.
+
+**Decided (2026-12-10)**
+
+These are settled; build to them, don't reopen them.
+
+- **(a) Answers in Needs You reach the asking Bot at once.** An answer Goku gives in Needs You, a phone change's Approve or Decline included, reaches the Bot that asked immediately and starts a turn in its chat; the Bot may answer `[SILENT]`. Built box-side: box PR: phone outcome injection (#___).
+- **(b) A Bot closes what a chat already answered.** When a chat has already answered a pending Needs You item, the Bot closes that item itself. Built box-side with (a): box PR: phone outcome injection (#___).
+- **(c) The phone card stays in the chat with its answer.** The asking step keeps the change's state for good ([Neo phone](neo-phone.md) §2); the app side shipped in `neo-chat-fixes-1210`.
+- **(d) Bot-to-Bot messages are never terminal jobs.** Not in the Terminal, its count or the composer's chip, in any state; their step opens the other Bot's chat ([Background processes](background-processes.md) §4); shipped in `neo-chat-fixes-1210`.
+
 **Next, in order**
 
 1. **Harness rules out of shadow:** from 2026-12-16, count hits (`receipts.sqlite3`, `source='rule'`) and enable in this order: `clarify_unanswered`, `completion_evidence`, `external_action` (#181's runbook).
