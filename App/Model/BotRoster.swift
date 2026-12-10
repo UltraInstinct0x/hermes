@@ -1395,7 +1395,11 @@ final class BotRoster {
             await socket.decline(request.id, code: 4404, message: "This chat isn't open in the Hermes app.")
             return
         }
-        if let approval = GatewayTurnDecoder.approval(from: request) {
+        if let answer = NeoDesktopRequests.answer(request, in: target) {
+            // Neo: desktop tools the app answers as not available here, or carries out
+            // (`docs/neo-desktop-surface.md` §3).
+            await socket.respond(to: request.id, result: answer)
+        } else if let approval = GatewayTurnDecoder.approval(from: request) {
             target.receive(approval)
         } else if let card = HermesRequest.parse(request) {
             target.receive(card)

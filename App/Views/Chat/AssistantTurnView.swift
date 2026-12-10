@@ -242,7 +242,7 @@ struct AssistantTurnView: View, Equatable {
     private var listenReading: ListenPlayer.Reading? {
         guard let listenContext, !turn.answer.isEmpty else { return nil }
         let store = widgetHost?.store
-        let words = SpokenWidgets.words(of: replyText(turn.answer), inlineWidgets: WidgetSettings.rendersInlineBlocks) { store?.payload($0) }
+        let words = SpokenWidgets.words(of: ReplyMarkers.readable(replyText(turn.answer)), inlineWidgets: WidgetSettings.rendersInlineBlocks) { store?.payload($0) }
         return words.text.isEmpty ? nil : ListenPlayer.Reading(id: turn.id, text: words.text, context: listenContext, isPrivate: words.isPrivate)
     }
 
@@ -1300,7 +1300,7 @@ private struct NarrationLine: View {
                     .frame(width: 26)
                     .padding(.bottom, 4)
             }
-            MarkdownView(text: text, tone: .secondary)
+            MarkdownView(text: ReplyMarkers.readable(text), tone: .secondary)
                 .equatable()
                 .environment(\.markdownBodyFont, Theme.Typography.compactMessage)
                 .padding(.bottom, isLast ? 0 : 12)

@@ -19,7 +19,10 @@ struct ReplyBody: View, Equatable {
 
     var body: some View {
         let segments = ReplySplitter.split(text, inlineWidgets: inlineWidgets, streaming: streaming, typedAsText: typedAsText)
-        if segments.count == 1, case .markdown(let markdown) = segments[0] {
+        // Neo: a file or page a Bot hands over gets its card in place (`docs/neo-desktop-surface.md` §2).
+        if ReplyMarkers.hasMarkers(text, streaming: streaming) {
+            NeoReplyMarkersBody(reply: self)
+        } else if segments.count == 1, case .markdown(let markdown) = segments[0] {
             MarkdownView(text: markdown, caches: caches, highlight: highlight, selectsWhole: true)
         } else {
             VStack(alignment: .leading, spacing: 14) {

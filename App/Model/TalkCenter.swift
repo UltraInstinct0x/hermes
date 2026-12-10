@@ -274,7 +274,7 @@ final class TalkCenter {
                 return (true, entry.text)
             case .assistant(let turn):
                 guard let at = turn.startedAt, at >= record.startedAt.addingTimeInterval(-2) else { return nil }
-                return (false, MarkdownDocument(parsing: turn.answer).spokenScript(detail: .skip).text)
+                return (false, MarkdownDocument(parsing: ReplyMarkers.readable(turn.answer)).spokenScript(detail: .skip).text)
             default:
                 return nil
             }

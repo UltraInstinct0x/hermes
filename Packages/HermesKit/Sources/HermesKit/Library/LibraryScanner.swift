@@ -100,8 +100,7 @@ public enum LibraryScanner {
     static func filePaths(in text: String) -> [String] {
         let markdownLink = /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/
         let inlineCode = /`([^`\n]+)`/
-        let mediaLine = /^\s*MEDIA:\s*(\S.*?)\s*$/
-        let preview = /::preview\{[^}]*?\bfile\s*=\s*"?([^"}\s]+)"?[^}]*\}/
+        let preview = /::preview\{[^}]*\}/
         // A path standing in prose: after a space or the line's start (never inside an address).
         let barePath = /(?:^|[\s(\[])((?:~|)\/[A-Za-z0-9_][^\s`'"<>()\[\]{}]*)/
         var found: [String] = []
@@ -110,13 +109,14 @@ public enum LibraryScanner {
             found.append(path)
         }
         for line in proseLines(text) {
-            if let match = line.wholeMatch(of: mediaLine) {
-                add(GatewayFileLink.path(fromCode: String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: "`\"'"))))
+            // A `MEDIA:` or `::preview` line, read as its card reads it (`ReplyMarkers`).
+            if let marker = ReplyMarkers.marker(in: line) {
+                add(marker.file.path)
                 continue
             }
             for match in line.matches(of: markdownLink) { add(GatewayFileLink.path(fromLink: String(match.1))) }
             for match in line.matches(of: inlineCode) { add(GatewayFileLink.path(fromCode: String(match.1))) }
-            for match in line.matches(of: preview) { add(previewPath(String(match.1))) }
+            for match in line.matches(of: preview) { add(ReplyMarkers.previewPath(String(match.0))) }
             let unlinked = line.replacing(markdownLink, with: " ").replacing(inlineCode, with: " ")
             for match in unlinked.matches(of: barePath) {
                 let path = String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?"))
@@ -124,15 +124,6 @@ public enum LibraryScanner {
             }
         }
         return found
-    }
-
-    /// A preview's file: a gateway path, or one relative to the chat's folder (a name with an
-    /// extension, never climbing out of it).
-    private static func previewPath(_ raw: String) -> String? {
-        if let path = GatewayFileLink.path(fromCode: raw) { return path }
-        guard !raw.hasPrefix("/"), !raw.split(separator: "/").contains(".."),
-              let name = raw.split(separator: "/").last, name.wholeMatch(of: /[^.].*\.[A-Za-z0-9]{1,10}/) != nil else { return nil }
-        return raw
     }
 
     // MARK: Links a reply gives

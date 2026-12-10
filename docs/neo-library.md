@@ -103,7 +103,10 @@ the chat shows:
   a response header, no network, links only through `WebLink`), code as read-only text. Open chat
   goes to the chat.
 - **A picture, video or file** with a full gateway path opens its chat with the file in that
-  chat's Inspector, read-only through the gateway as a reply's link opens it. A media card's
+  chat's Inspector, read-only through the gateway, where its card in the reply opens it: a page or
+  PDF in the Preview, a picture or video as media, anything else as text
+  ([neo-desktop-surface.md](neo-desktop-surface.md) §2). A page a reply previews by a path in its
+  chat's folder opens the same way, once that folder is known. A media card's
   picture whose address is relative to its chat's folder, or one on the web, opens its chat, where
   its card is (a web picture loads only after a tap there).
 - Nothing from a chat can open `hermesapp://` or `file://`: Library opens only gateway paths

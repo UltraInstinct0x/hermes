@@ -289,14 +289,15 @@ public struct AssistantTurn: Identifiable, Hashable, Sendable {
     /// Everything a reader would copy: the answer, or the narration if there is no answer.
     public var copyableText: String {
         // A widget copies as its words, never as its directive (`docs/widgets.md` §2).
-        if !answer.isEmpty { return ReplySplitter.readableText(answer) }
-        return ReplySplitter.readableText(narration)
+        // A file or page it hands over copies as its name (`docs/neo-desktop-surface.md` §2).
+        if !answer.isEmpty { return ReplySplitter.readableText(ReplyMarkers.readable(answer)) }
+        return ReplySplitter.readableText(ReplyMarkers.readable(narration))
     }
 
     /// The turn as the chat list, a notification or the Live Activity shows it: its words
     /// without widgets, not even their `alt` (`docs/widgets.md` §8).
     public var previewText: String {
-        let source = answer.isEmpty ? narration : answer
+        let source = ReplyMarkers.readable(answer.isEmpty ? narration : answer)
         let words = WidgetPrivacy.previewText(source)
         if words.isEmpty, WidgetPrivacy.hasWidgets(source) { return String(localized: "Sent a widget") }
         return words
@@ -1192,13 +1193,14 @@ public enum TranscriptBuilder {
         return entry
     }
 
-    /// Replaces raw `MEDIA:/path` tags (unloadable on another device) with a readable note.
+    /// Replaces raw `MEDIA:/path` tags (unloadable on another device) with a readable note. A line
+    /// that names a gateway file stays, for its file card (`ReplyMarkers`, `docs/neo-desktop-surface.md` §2).
     public static func cleanAssistantText(_ text: String) -> String {
         guard text.contains("MEDIA:") else { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
         var output: [String] = []
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("MEDIA:") {
+            if trimmed.hasPrefix("MEDIA:"), ReplyMarkers.mediaPath(trimmed) == nil {
                 let path = trimmed.dropFirst("MEDIA:".count).trimmingCharacters(in: .whitespaces)
                 let file = path.split(separator: "/").last.map(String.init) ?? path
                 output.append("*Attachment on server: \(file)*")

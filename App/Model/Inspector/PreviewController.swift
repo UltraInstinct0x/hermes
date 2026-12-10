@@ -57,6 +57,8 @@ final class PreviewController: NSObject {
         let configuration = WKWebViewConfiguration()
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: PreviewEngine.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // Neo: a Bot's widget page takes the app's colours (`docs/neo-desktop-surface.md` §2.1).
+        controller.addUserScript(NeoPreviewTheme.script)
         let observer = PersonInput { [weak self] in self?.personTouchedPage() }
         controller.add(observer, name: "hermesPerson")
         personObserver = observer

@@ -4392,6 +4392,11 @@ def main():
         library = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(library)
         library.install(globals(), NOW, archive=args.library_archive)
+        # Hermes Neo: MEDIA files, ::preview and the desktop_ui tools in a Bot Chat (docs/neo-desktop-surface.md).
+        spec = importlib.util.spec_from_file_location("mock_desktop_surface", here / "desktop_surface.py")
+        desktop_surface = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(desktop_surface)
+        desktop_surface.install(globals(), inspector)
         spec = importlib.util.spec_from_file_location("mock_onboarding", here / "onboarding.py")
         onboarding = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(onboarding)

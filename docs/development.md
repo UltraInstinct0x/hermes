@@ -1195,7 +1195,10 @@ failed turn. Voice messages: hold Dictate with `-HERMES_VOICE_INPUT` set (the cl
 when recording starts); ask any Bot for something "as audio" (or a "voice note") and it answers
 with a `text_to_speech` voice message (`[[audio_as_voice]]` + `MEDIA:`), served by the mock's
 `/api/files/stream` like the recordings `file.attach` staged (an "audio digest" is 20 s, enough
-to skip through). Voices: GET/PUT `/api/config` keep each
+to skip through). The desktop surface ([neo-desktop-surface.md](neo-desktop-surface.md) §4): in a
+Bot Chat, "desktop files" answers with `MEDIA:` files and a `::preview` widget, and "desktop tools"
+calls every `desktop_ui` tool once, printing each result Hermes would hand the Bot as a
+`[desktop] …` line on the mock's output. Voices: GET/PUT `/api/config` keep each
 Bot's `tts` and `voice` sections; with `{"direct": true}` voice-config points previews at the mock's
 own `/mock-provider/…` (never a real provider), and `GET /api/mock/audio/turns` lists them. Setup:
 `GET /api/env` lists the voice keys per profile; `{"env_refusal": "…"}` makes `PUT /api/env` refuse
