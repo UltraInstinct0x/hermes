@@ -99,3 +99,36 @@ class LibrarySources(MockCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LibraryArchive(MockCase):
+    """`--library-archive`: Research Buddy's past, read a page at a time, without routine runs."""
+    flags = ("--library-archive",)
+
+    def listed(self, offset, exclude="cron"):
+        status, body = self.call("GET", f"/api/sessions?order=recent&limit=30&offset={offset}&exclude_sources={exclude}"
+                                         "&profile=researcher")
+        self.assertEqual(status, 200)
+        return body["sessions"]
+
+    def test_the_list_pages_back_without_routines(self):
+        first, second = self.listed(0), self.listed(30)
+        titles = [row["title"] for row in first + second]
+        self.assertGreater(len(titles), 45)
+        self.assertEqual(len(set(titles)), len(titles), "pages don't overlap")
+        self.assertFalse(any(row["source"] == "cron" for row in first + second))
+        status, body = self.call("GET", "/api/sessions?order=recent&limit=100&profile=researcher")
+        self.assertTrue(any(row["source"] == "cron" for row in body["sessions"]), "without the filter they're listed")
+
+    def test_a_long_chat_pages_back_to_its_first_rows(self):
+        notes = next(row for row in self.listed(0) + self.listed(30) if row["title"] == "Field notes")
+
+        def page(offset):
+            status, body = self.call("GET", f"/api/sessions/{notes['id']}/messages?limit=200&offset={offset}&order=latest"
+                                             "&include_compacted=true&profile=researcher")
+            self.assertEqual(status, 200)
+            return body["messages"]
+        newest, older, oldest = page(0), page(200), page(400)
+        self.assertEqual((len(newest), len(older), len(oldest)), (200, 200, 0))
+        self.assertFalse(any("```csv" in (m.get("content") or "") for m in newest))
+        self.assertTrue(any("```csv" in (m.get("content") or "") for m in older))

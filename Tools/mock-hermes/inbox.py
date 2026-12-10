@@ -68,6 +68,10 @@ def list_sessions(query, body):
                 if archived == "only" and not s.get("archived"):
                     continue
                 rows.append(dashboard_row(s, now))
+    # Source scoping (`_listing_filters`): `exclude_sources=cron` is Hermes Desktop's recents.
+    excluded = {part.strip() for part in (arg("exclude_sources") or "").split(",") if part.strip()}
+    if excluded:
+        rows = [r for r in rows if r.get("source") not in excluded]
     key = "last_active" if arg("order", "created") == "recent" else "started_at"
     rows.sort(key=lambda r: r.get(key) or 0, reverse=True)
     page = rows[offset:offset + limit]

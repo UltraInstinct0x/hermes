@@ -25,35 +25,86 @@ enum LibraryPick {
 
 /// Library (`docs/neo-library.md`): what the chats and Bots made, newest first by section, and a
 /// search over it and the chats. The root of slot 3 on iPhone; a sidebar row on iPad and Mac.
+///
+/// On iPhone it is the design's Library-Home (`docs/neo-library.md` §1): the gateway and Settings
+/// over a large title, the pills and the Any Bot / Any chat menus, Media, Artifacts, Files and Links,
+/// and the search at the bottom, above the nav, with the microphone. iPad and Mac keep the field at
+/// the top of the list.
 struct LibraryScreen: View {
     let workspace: BotWorkspace
 
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.libraryNavigation) private var navigation
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     private var library: LibraryModel { app.library(for: workspace) }
+
+    private var isCompact: Bool {
+        #if os(iOS)
+        sizeClass == .compact
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         @Bindable var library = library
         List {
-            LibrarySearchField(text: $library.query)
-                .modifier(SidebarRowInsets())
+            if !isCompact {
+                LibrarySearchField(text: $library.query)
+                    .modifier(SidebarRowInsets())
+            }
             if library.isSearching {
                 LibraryResults(workspace: workspace, library: library, search: library.search, query: library.query,
-                               scope: $library.scope) { pick in
+                               scope: $library.scope, place: .search) { pick in
                     open(pick)
                 }
             } else {
+                LibraryScopeChips(scope: $library.scope, workspace: workspace, place: .browse,
+                                  counts: [:], chatCount: nil)
+                    .modifier(SidebarRowInsets())
+                LibraryFilterMenus(workspace: workspace, library: library)
+                    .modifier(SidebarRowInsets())
                 browse
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .background(Theme.canvas)
         .environment(\.references, ReferenceContext(workspace: workspace))
         .navigationTitle("Library")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(isCompact && !library.isSearching ? .large : .inline)
+        .toolbar {
+            if isCompact {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        GatewayMenuContent(workspace: workspace)
+                    } label: {
+                        Label(workspace.bot.name, systemImage: "server.rack")
+                    }
+                    .accessibilityLabel(Text("Gateway, \(workspace.bot.name)"))
+                    .accessibilityIdentifier("library.gatewayMenu")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
+                        .accessibilityIdentifier("library.settings")
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isCompact {
+                LibrarySearchPill(text: $library.query)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            }
+        }
+        #endif
         .accessibilityIdentifier("library.screen")
         .refreshable { await library.refresh() }
         .onAppear { library.start() }
@@ -71,6 +122,11 @@ struct LibraryScreen: View {
 
     // MARK: Browse
 
+    /// The pill browse shows: Chats and the chat list's own filters are search's only.
+    private var browseScope: LibraryScope {
+        LibraryScope.offered(.browse).contains(library.scope) ? library.scope : .all
+    }
+
     @ViewBuilder
     private var browse: some View {
         if workspace.roster == nil {
@@ -80,7 +136,7 @@ struct LibraryScreen: View {
             }
             .modifier(SidebarRowInsets())
             .accessibilityIdentifier("library.unlinked")
-            Text("Without Bot Mode, Library has Hermes's own chats only, and files can't be opened.")
+            Text("Without Bot Mode, Library reads Hermes's own chats only, and files can't be opened. What Bots made before stays.")
                 .font(.footnote)
                 .foregroundStyle(Theme.secondaryText)
                 .modifier(SidebarRowInsets())
@@ -92,20 +148,34 @@ struct LibraryScreen: View {
             SkeletonRows(count: 4)
                 .modifier(SidebarRowInsets())
         } else if library.items.isEmpty {
-            LibraryEmptyNote()
+            LibraryEmptyNote(filtered: !library.filter.isAny)
                 .modifier(SidebarRowInsets())
+        } else if let section = browseScope.section {
+            // One pill: that section, all of it.
+            let all = LibraryQuery.section(section, in: library.items)
+            if all.isEmpty {
+                LibraryEmptyNote(filtered: true).modifier(SidebarRowInsets())
+            } else {
+                LibrarySectionItems(workspace: workspace, section: section, items: all) { open(.item($0)) }
+            }
         } else {
-            ForEach([LibrarySection.artifacts, .media, .files], id: \.self) { section in
+            ForEach(LibrarySection.browseOrder, id: \.self) { section in
                 let all = LibraryQuery.section(section, in: library.items)
                 if !all.isEmpty {
-                    LibrarySectionHeader(section: section, count: all.count,
-                                         showsSeeAll: true) {
+                    LibrarySectionHeader(section: section, count: all.count, showsSeeAll: true) {
                         library.seeAll = section
                     }
                     LibrarySectionItems(workspace: workspace, section: section,
-                                 items: Array(all.prefix(LibraryQuery.browseLimit(section)))) { open(.item($0)) }
+                                        items: Array(all.prefix(LibraryQuery.browseLimit(section)))) { open(.item($0)) }
                 }
             }
+        }
+        if library.backlog > 0, library.hasLoaded {
+            // Reading the past: one quiet line, no spinner (AGENTS.md, live and loading indicators).
+            ShimmerText(text: String(localized: "Reading older chats"), font: .footnote, tone: .row)
+                .padding(.vertical, 6)
+                .modifier(SidebarRowInsets())
+                .accessibilityIdentifier("library.readingBack")
         }
         if library.unreadable > 0 {
             Text(library.unreadable == 1 ? String(localized: "Couldn't read 1 chat. Pull to try again.")
@@ -127,9 +197,13 @@ struct LibraryScreen: View {
         case .project(let id):
             workspace.pick(.project(id))
         case .item(let item):
-            if item.kind == .artifact {
+            switch item.kind {
+            case .artifact:
                 library.openedArtifact = item
-            } else {
+            case .link:
+                // A link a reply gave goes to the web only (`WebLink`).
+                if let url = URL(string: item.ref), WebLink.isWeb(url) { openURL(url) }
+            case .picture, .video, .file:
                 navigation?.expectChatOverLibrary()
                 library.openFile(item)
             }
@@ -137,7 +211,153 @@ struct LibraryScreen: View {
     }
 }
 
-/// Library's search field, at the top of its list.
+/// The Any Bot and Any chat menus under the pills: what Library shows narrows to one Bot, one chat,
+/// or both.
+struct LibraryFilterMenus: View {
+    let workspace: BotWorkspace
+    @Bindable var library: LibraryModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Button {
+                    library.filter = LibraryFilter()
+                } label: {
+                    selectable(String(localized: "Any Bot"), selected: library.filter.profile == nil)
+                }
+                ForEach(LibraryFilter.profiles(in: library.allItems), id: \.self) { profile in
+                    Button {
+                        library.filter = LibraryFilter(profile: profile)
+                    } label: {
+                        selectable(LibraryLine.botName(profile, workspace: workspace), selected: library.filter.profile == profile)
+                    }
+                }
+            } label: {
+                chip(library.filter.profile.map { LibraryLine.botName($0, workspace: workspace) } ?? String(localized: "Any Bot"),
+                     on: library.filter.profile != nil)
+            }
+            .accessibilityIdentifier("library.filter.bot")
+            Menu {
+                Button {
+                    library.filter.chatKey = nil
+                } label: {
+                    selectable(String(localized: "Any chat"), selected: library.filter.chatKey == nil)
+                }
+                ForEach(LibraryFilter.chats(in: library.allItems, profile: library.filter.profile), id: \.key) { chat in
+                    Button {
+                        library.filter.chatKey = chat.key
+                    } label: {
+                        selectable(LibraryLine.chatName(chat.title), selected: library.filter.chatKey == chat.key)
+                    }
+                }
+            } label: {
+                chip(chosenChat ?? String(localized: "Any chat"), on: library.filter.chatKey != nil)
+            }
+            .accessibilityIdentifier("library.filter.chat")
+            Spacer(minLength: 0)
+        }
+        .menuIndicator(.hidden)
+        .padding(.bottom, 2)
+    }
+
+    private var chosenChat: String? {
+        guard let key = library.filter.chatKey else { return nil }
+        return LibraryLine.chatName(library.allItems.first { $0.chatKey == key }?.chatTitle)
+    }
+
+    @ViewBuilder
+    private func selectable(_ title: String, selected: Bool) -> some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+
+    private func chip(_ title: String, on: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(title).lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.bold))
+                .accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(on ? .semibold : .medium))
+        .foregroundStyle(on ? Theme.inkForeground : Theme.primaryText)
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(on ? Theme.ink : Theme.controlFill, in: Capsule())
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
+    }
+}
+
+#if os(iOS)
+/// Library's search on iPhone, at the bottom above the nav as the design has it: what's typed
+/// searches as it changes; the microphone dictates into it (`DictationController`, on device), and
+/// the clear button takes over once there's text.
+struct LibrarySearchPill: View {
+    @Binding var text: String
+
+    @State private var dictation = DictationController()
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.secondaryText)
+                .padding(.leading, 16)
+                .accessibilityHidden(true)
+            TextField("Search chats, files and media", text: $text)
+                .focused($focused)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("library.search")
+            if !text.isEmpty, !dictation.isActive {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(Theme.tertiaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Clear search"))
+                .accessibilityIdentifier("library.search.clear")
+            } else {
+                Button {
+                    if dictation.isActive {
+                        Task { text = await dictation.finish() }
+                    } else {
+                        focused = false
+                        Task { await dictation.start() }
+                    }
+                } label: {
+                    Image(systemName: dictation.isActive ? "stop.circle.fill" : "mic")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(dictation.isActive ? Theme.primaryText : Theme.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(dictation.isActive ? String(localized: "Stop dictation") : String(localized: "Dictate"))
+                .accessibilityIdentifier("library.search.dictate")
+                .padding(.trailing, 4)
+            }
+        }
+        .glassEffect(.regular, in: Capsule())
+        .onChange(of: dictation.transcript) { _, words in
+            if dictation.isActive, !words.isEmpty { text = words }
+        }
+        .onDisappear { if dictation.isActive { dictation.cancel() } }
+    }
+}
+#endif
+
+/// Library's search field, at the top of its list on iPad and Mac.
 struct LibrarySearchField: View {
     @Binding var text: String
 
@@ -172,13 +392,16 @@ struct LibrarySearchField: View {
     }
 }
 
-/// Nothing found in the chats yet.
+/// Nothing found in the chats yet, or nothing for the chosen Bot, chat or pill.
 private struct LibraryEmptyNote: View {
+    var filtered = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Nothing here yet", systemImage: "books.vertical")
+            Label(filtered ? "Nothing here for this choice" : "Nothing here yet", systemImage: "books.vertical")
                 .font(.subheadline.weight(.medium))
-            Text("Artifacts, pictures, videos and files from your chats and Bots show here.")
+            Text(filtered ? "Try Any Bot and Any chat, or All."
+                 : "Pictures, videos, artifacts, files and links from your chats and Bots show here.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)
         }
@@ -202,17 +425,17 @@ struct LibrarySectionHeader: View {
         HStack(alignment: .firstTextBaseline) {
             Text(section.title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.secondaryText)
+                .foregroundStyle(Theme.primaryText)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if showsSeeAll {
-                Button("See all", action: seeAll)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.primaryText)
+                Button("See All", action: seeAll)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondaryText)
                     .buttonStyle(.plain)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
-                    .accessibilityLabel(String(localized: "See all \(section.title), \(count)"))
+                    .accessibilityLabel(String(localized: "See All \(section.title), \(count)"))
                     .accessibilityIdentifier("library.seeAll.\(section.rawValue)")
             }
         }
@@ -229,6 +452,7 @@ extension LibrarySection {
         case .artifacts: String(localized: "Artifacts")
         case .media: String(localized: "Media")
         case .files: String(localized: "Files")
+        case .links: String(localized: "Links")
         }
     }
 }
@@ -244,6 +468,7 @@ extension LibraryScope {
         case .artifacts: String(localized: "Artifacts")
         case .media: String(localized: "Media")
         case .files: String(localized: "Files")
+        case .links: String(localized: "Links")
         }
     }
 }
@@ -257,7 +482,8 @@ struct LibrarySectionItems: View {
 
     var body: some View {
         if section == .media {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 180), spacing: 6)], spacing: 6) {
+            // Three across, as the design has them.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(items) { item in
                     LibraryMediaTile(workspace: workspace, item: item) { open(item) }
                 }
@@ -272,22 +498,49 @@ struct LibrarySectionItems: View {
     }
 }
 
-/// Where an item came from and when: "HTML · v2 · Pricing · 2h".
+/// Where an item came from (`docs/neo-library.md` §1): "HTML · v2 · Weekly summary · Hermes" for an
+/// artifact, "Research Buddy · Reading list" for a file, "From you · Trip" for one the person attached.
 enum LibraryLine {
     static func detail(_ item: LibraryEntry, workspace: BotWorkspace) -> String {
         var parts: [String] = []
-        if !item.format.isEmpty { parts.append(item.kind == .artifact ? item.format.uppercased() : item.format) }
-        if item.versions > 1 { parts.append(String(localized: "v\(item.versions)")) }
-        parts.append(place(item, workspace: workspace))
+        switch item.kind {
+        case .artifact:
+            parts.append(LibraryFormat.name(item.format))
+            parts.append(String(localized: "v\(item.versions)"))
+            if let chat = chatPart(item, workspace: workspace) { parts.append(chat) }
+            parts.append(botName(item.profile, workspace: workspace))
+        case .link:
+            parts.append(item.format)
+            parts.append(place(item, workspace: workspace))
+        case .picture, .video, .file:
+            parts.append(place(item, workspace: workspace))
+        }
         return parts.joined(separator: " · ")
     }
 
-    /// The chat's title, with its Bot's name when a Bot keeps it.
+    /// Who it's from, then the chat: the Bot (Hermes for Hermes's own chats) or "From you".
     static func place(_ item: LibraryEntry, workspace: BotWorkspace) -> String {
-        let chat = item.chatTitle.map { VisibleText.of($0) }.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Untitled chat")
-        guard item.profile != LibraryModel.hermesProfile else { return chat }
-        let bot = VisibleText.of(workspace.roster?.bot(named: item.profile)?.title ?? item.profile)
-        return "\(bot) · \(chat)"
+        let from = item.fromPerson ? String(localized: "From you") : botName(item.profile, workspace: workspace)
+        return [from, chatPart(item, workspace: workspace)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The chat's title; none for a Bot's own Bot Chat, which the Bot's name already says.
+    private static func chatPart(_ item: LibraryEntry, workspace: BotWorkspace) -> String? {
+        if item.profile != LibraryModel.hermesProfile,
+           let chat = workspace.roster?.bot(named: item.profile)?.canonicalSession,
+           chat.id == item.sessionID || chat.resolvedID == item.sessionID {
+            return nil
+        }
+        return chatName(item.chatTitle)
+    }
+
+    static func chatName(_ title: String?) -> String {
+        title.map { VisibleText.of($0) }.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Untitled chat")
+    }
+
+    static func botName(_ profile: String, workspace: BotWorkspace) -> String {
+        guard profile != LibraryModel.hermesProfile else { return String(localized: "Hermes") }
+        return VisibleText.of(workspace.roster?.bot(named: profile)?.title ?? profile)
     }
 
     static func kindName(_ item: LibraryEntry) -> String {
@@ -296,24 +549,40 @@ enum LibraryLine {
         case .picture: String(localized: "Picture")
         case .video: String(localized: "Video")
         case .file: String(localized: "File")
+        case .link: String(localized: "Link")
         }
     }
 
     static func symbol(_ item: LibraryEntry) -> String {
         switch item.kind {
-        case .artifact: item.format == "html" || item.format == "svg" ? "sparkles.rectangle.stack" : "chevron.left.forwardslash.chevron.right"
+        case .artifact:
+            switch item.format {
+            case "html", "svg": "chevron.left.forwardslash.chevron.right"
+            case "table": "tablecells"
+            case "markdown": "doc.text"
+            default: "curlybraces"
+            }
         case .picture: "photo"
         case .video: "play.rectangle"
         case .file: "doc"
+        case .link: "link"
         }
     }
 }
 
-/// An artifact or a file: its glyph, its name, where it came from and when.
+/// An artifact, a file or a link: its glyph, its name, where it came from and when.
 struct LibraryEntryRow: View {
     let workspace: BotWorkspace
     let item: LibraryEntry
     let action: () -> Void
+
+    private var hint: String {
+        switch item.kind {
+        case .artifact: String(localized: "Opens the artifact.")
+        case .link: String(localized: "Opens the page in your browser.")
+        case .picture, .video, .file: String(localized: "Opens it in its chat.")
+        }
+    }
 
     var body: some View {
         let title = VisibleText.of(item.title)
@@ -329,17 +598,17 @@ struct LibraryEntryRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if let at = item.at {
-                            Text(Formatting.shortRelative(at))
-                                .font(.caption)
-                                .foregroundStyle(Theme.tertiaryText)
+                            Text(LibraryFormat.stamp(at))
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondaryText)
                         }
                     }
                     Text(detail)
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(1)
                 }
@@ -349,7 +618,7 @@ struct LibraryEntryRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(LibraryLine.kindName(item)), \(title), \(detail)\(item.at.map { ", " + Formatting.relativePhrase($0) } ?? "")")
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(item.kind == .artifact ? String(localized: "Opens the artifact.") : String(localized: "Opens it in its chat."))
+        .accessibilityHint(hint)
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
     }
 }
@@ -428,22 +697,30 @@ struct LibraryResults: View {
     let search: ChatSearch
     let query: String
     @Binding var scope: LibraryScope
+    /// Library's own search, or the chat list's (which keeps its filters, and ignores Library's
+    /// Bot and chat menus).
+    var place: LibraryScope.Place = .search
     let open: (LibraryPick) -> Void
 
-    private var found: [LibraryEntry] { LibraryQuery.matches(query, in: library.items) }
+    private var found: [LibraryEntry] {
+        LibraryQuery.matches(query, in: place == .chatList ? library.allItems : library.items)
+    }
+
+    /// Search's order: Chats, then Artifacts, Files, Media and Links, as its pills.
+    private static let order: [LibrarySection] = [.artifacts, .files, .media, .links]
 
     var body: some View {
         let found = found
         let counts = LibraryQuery.counts(found)
         let chatCount = search.hits.count + search.projects.count
-        LibraryScopeChips(scope: $scope, workspace: workspace, counts: counts, chatCount: search.isLoading ? nil : chatCount)
+        LibraryScopeChips(scope: $scope, workspace: workspace, place: place, counts: counts, chatCount: search.isLoading ? nil : chatCount)
             .modifier(SidebarRowInsets())
             .onAppear { search.filter = LibraryModel.chatFilter(scope) }
             .onChange(of: scope) { search.filter = LibraryModel.chatFilter(scope) }
         if scope.shows(.chats) {
             chats
         }
-        ForEach([LibrarySection.artifacts, .media, .files], id: \.self) { section in
+        ForEach(Self.order, id: \.self) { section in
             let items = LibraryQuery.section(section, in: found)
             if scope.shows(section), !items.isEmpty {
                 LibrarySectionHeader(section: section, count: items.count, showsSeeAll: scope == .all) {
@@ -551,10 +828,12 @@ struct LibraryResults: View {
     }
 }
 
-/// The filter pills: today's search filters, then Library's kinds, each with its count.
+/// The pills (`docs/neo-library.md` §1): browse's kinds, or search's Chats and kinds with their
+/// counts, or the chat list's filters before the kinds. The one on is filled with ink.
 struct LibraryScopeChips: View {
     @Binding var scope: LibraryScope
     let workspace: BotWorkspace
+    var place: LibraryScope.Place = .search
     let counts: [LibrarySection: Int]
     /// Chats found, once the search has answered.
     let chatCount: Int?
@@ -562,7 +841,7 @@ struct LibraryScopeChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(LibraryScope.offered(hasProjects: workspace.projects.isAvailable, hasBotMode: workspace.roster != nil), id: \.self) { option in
+                ForEach(options, id: \.self) { option in
                     let selected = scope == option
                     let count = count(for: option)
                     Button {
@@ -571,15 +850,14 @@ struct LibraryScopeChips: View {
                         HStack(spacing: 4) {
                             Text(option.title)
                             if let count, count > 0 {
-                                Text("\(count)").monospacedDigit().foregroundStyle(Theme.secondaryText)
+                                Text("\(count)").monospacedDigit().opacity(0.6)
                             }
                         }
-                        .font(.footnote.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(Theme.primaryText)
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(selected ? Theme.controlFill : Color.clear, in: Capsule())
-                        .overlay { Capsule().strokeBorder(selected ? Color.clear : Theme.hairline, lineWidth: 1) }
+                        .font(.subheadline.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? Theme.inkForeground : Theme.primaryText)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(selected ? Theme.ink : Theme.controlFill, in: Capsule())
                         .frame(minHeight: 44)
                         .contentShape(Capsule())
                     }
@@ -594,12 +872,20 @@ struct LibraryScopeChips: View {
         .scrollClipDisabled()
     }
 
+    /// The place's pills; one handed over from the chat list that Library's search doesn't offer
+    /// stays on the end while it's on.
+    private var options: [LibraryScope] {
+        let offered = LibraryScope.offered(place, hasProjects: workspace.projects.isAvailable, hasBotMode: workspace.roster != nil)
+        return offered.contains(scope) || place == .browse ? offered : offered + [scope]
+    }
+
     private func count(for option: LibraryScope) -> Int? {
         switch option {
         case .chats: chatCount
         case .artifacts: counts[.artifacts]
         case .media: counts[.media]
         case .files: counts[.files]
+        case .links: counts[.links]
         case .all, .projects, .bots, .routines: nil
         }
     }

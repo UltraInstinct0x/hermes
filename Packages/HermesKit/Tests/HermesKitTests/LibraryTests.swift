@@ -52,7 +52,7 @@ struct LibraryScannerTests {
         ```
         """
         let items = LibraryScanner.items(in: [reply(text, id: 1, at: 50)], sessionID: "s", profile: "ada", chatTitle: nil)
-        let byRef = Dictionary(uniqueKeysWithValues: items.map { ($0.ref, $0) })
+        let byRef = Dictionary(uniqueKeysWithValues: items.filter { $0.kind != .link }.map { ($0.ref, $0) })
         #expect(byRef.count == 3)
         #expect(byRef["/Users/demo/site/plan.pdf"]?.kind == .file)
         #expect(byRef["/Users/demo/site/plan.pdf"]?.format == "pdf")
@@ -92,6 +92,59 @@ struct LibraryScannerTests {
         #expect(LibraryScanner.mediaCardItems("{\"payload\": \(mediaPayload(src: "hermes-file:../up.png", alt: "A"))}").isEmpty)
     }
 
+    @Test func theDesktopsWaysOfHandingOverAFile() {
+        let text = """
+        Here's the chart.
+
+        MEDIA:/Users/demo/charts/kv-cache.png
+        I made a page: ::preview{file="/Users/demo/pages/summary.html"} and one beside the chat ::preview{file=report.html}.
+        Saved the notes to /Users/demo/notes/kv.md for later, and ~/notes/plan.txt too.
+        Not files: https://example.com/a/b, `npm run dev`, ::preview{file="../../etc/passwd.txt"}.
+        """
+        let items = LibraryScanner.items(in: [reply(text, id: 1, at: 5)], sessionID: "s", profile: "ada", chatTitle: nil)
+        let refs = Set(items.filter { $0.kind != .link }.map(\.ref))
+        #expect(refs == ["/Users/demo/charts/kv-cache.png", "/Users/demo/pages/summary.html", "report.html",
+                         "/Users/demo/notes/kv.md", "~/notes/plan.txt"])
+        #expect(items.first { $0.ref == "/Users/demo/charts/kv-cache.png" }?.kind == .picture)
+        #expect(items.first { $0.ref == "report.html" }?.isAbsolutePath == false)
+    }
+
+    @Test func linksAReplyGives() {
+        let text = """
+        The best write-up is [KV caches explained](https://example.com/kv/1), also https://example.org/paper.
+        Same again: https://example.com/kv/1. Not links: `https://example.com/in-code`, mailto:a@example.com, file:///etc/hosts.
+        """
+        let links = LibraryScanner.items(in: [reply(text, id: 1, at: 5)], sessionID: "s", profile: "default", chatTitle: "Reading")
+            .filter { $0.kind == .link }
+        #expect(links.map(\.ref).sorted() == ["https://example.com/kv/1", "https://example.org/paper"])
+        let named = try! #require(links.first { $0.ref == "https://example.com/kv/1" })
+        #expect(named.title == "KV caches explained")
+        #expect(named.format == "example.com")
+        #expect(named.section == .links)
+        #expect(links.first { $0.ref == "https://example.org/paper" }?.title == "example.org/paper")
+    }
+
+    @Test func whatThePersonAttachedIsFromThem() {
+        let pdf = SessionMessage(id: 1, role: "user", content: .text("@file:/Users/demo/inbox/paper.pdf what's in it?"),
+                                 timestamp: Date(timeIntervalSince1970: 3))
+        let inline = SessionMessage(id: 2, role: "user", content: .text("<file name=\"notes.txt\">hello</file>\nRead this"),
+                                    timestamp: Date(timeIntervalSince1970: 4))
+        let items = LibraryScanner.items(in: [pdf, inline], sessionID: "s", profile: "default", chatTitle: nil)
+        #expect(items.allSatisfy { $0.fromPerson })
+        #expect(Set(items.map(\.ref)) == ["/Users/demo/inbox/paper.pdf", "attached:notes.txt"])
+        #expect(items.first { $0.ref == "attached:notes.txt" }?.isAbsolutePath == false)
+        // A reply naming a file is not from the person.
+        let named = LibraryScanner.items(in: [reply("`/Users/demo/a.pdf`", id: 3, at: 1)], sessionID: "s", profile: "default", chatTitle: nil)
+        #expect(named.first?.fromPerson == false)
+    }
+
+    @Test func aTableOrDocumentArtifactIsNamedForWhatItIs() {
+        let csv = (["paper,year"] + (0..<60).map { "Study \($0),2024" }).joined(separator: "\n")
+        let items = LibraryScanner.items(in: [reply("```csv\n\(csv)\n```", id: 1, at: 1)], sessionID: "s", profile: "default", chatTitle: nil)
+        #expect(items.first?.kind == .artifact)
+        #expect(items.first?.format == "table")
+    }
+
     @Test func hiddenRowsAndThePersonsMessagesAreNotScanned() {
         var hidden = reply("See `/Users/demo/hidden.pdf`", id: 1, at: 1)
         hidden.displayKind = "hidden"
@@ -115,18 +168,83 @@ struct LibraryIndexTests {
                     at: Date(timeIntervalSince1970: seconds))
     }
 
-    @Test func aChatReadAgainReplacesItsItems() {
+    @Test func aChatReadAgainKeepsWhatItsOlderPagesFound() {
         var index = LibraryIndex()
-        index.apply([item("/a.pdf"), item("/b.pdf")], chat: "default|s", lastActive: Date(timeIntervalSince1970: 10))
-        index.apply([item("/x.pdf", chat: "t")], chat: "default|t", lastActive: Date(timeIntervalSince1970: 11))
-        index.apply([item("/c.pdf")], chat: "default|s", lastActive: Date(timeIntervalSince1970: 20))
-        #expect(Set(index.items.map(\.ref)) == ["/c.pdf", "/x.pdf"])
+        index.apply([item("/a.pdf", at: 1), item("/b.pdf", at: 2)], chat: "default|s", lastActive: Date(timeIntervalSince1970: 10),
+                    rows: 60, reachedStart: false)
+        index.apply([item("/x.pdf", chat: "t")], chat: "default|t", lastActive: Date(timeIntervalSince1970: 11), rows: 3, reachedStart: true)
+        index.apply([item("/c.pdf", at: 20), item("/b.pdf", at: 19)], chat: "default|s", lastActive: Date(timeIntervalSince1970: 20),
+                    rows: 60, reachedStart: false)
+        #expect(Set(index.items.map(\.ref)) == ["/a.pdf", "/b.pdf", "/c.pdf", "/x.pdf"])
+        #expect(index.items.first { $0.ref == "/b.pdf" }?.at == Date(timeIntervalSince1970: 19))
         #expect(index.marks["default|s"] == 20)
+        // Where the past starts is set by the first read, not moved by later ones.
+        #expect(index.depths["default|s"] == LibraryIndex.Depth(rows: 60, complete: false))
+        #expect(index.depths["default|t"] == LibraryIndex.Depth(rows: 3, complete: true))
+    }
+
+    @Test func olderPagesFillInThePastUntilTheStart() {
+        var index = LibraryIndex()
+        let chat = LibraryIndex.Chat(profile: "ada", sessionID: "long", title: "Field notes", lastActive: Date(timeIntervalSince1970: 50))
+        let short = LibraryIndex.Chat(profile: "ada", sessionID: "short", lastActive: Date(timeIntervalSince1970: 40))
+        index.know([chat, short])
+        // Known but never read: nothing to page back through yet.
+        #expect(LibraryBackfill.next(index).isEmpty)
+        index.apply([], chat: chat.key, lastActive: chat.lastActive, rows: 60, reachedStart: false)
+        index.apply([], chat: short.key, lastActive: short.lastActive, rows: 8, reachedStart: true)
+        #expect(LibraryBackfill.next(index).map(\.sessionID) == ["long"])
+        index.applyOlder([item("/old.csv", chat: "long", profile: "ada", at: 1)], chat: chat.key, rows: 200, reachedStart: false)
+        #expect(index.depths[chat.key] == LibraryIndex.Depth(rows: 260, complete: false))
+        index.applyOlder([], chat: chat.key, rows: 140, reachedStart: true)
+        #expect(LibraryBackfill.next(index).isEmpty)
+        #expect(index.items.map(\.ref) == ["/old.csv"])
+    }
+
+    @Test func thePastStopsAtItsBound() {
+        var index = LibraryIndex()
+        index.know([LibraryIndex.Chat(profile: "ada", sessionID: "huge")])
+        index.apply([], chat: "ada|huge", lastActive: nil, rows: 60, reachedStart: false)
+        var pages = 0
+        while !LibraryBackfill.next(index).isEmpty, pages < 100 {
+            index.applyOlder([], chat: "ada|huge", rows: LibraryBackfill.pageRows, reachedStart: false)
+            pages += 1
+        }
+        #expect(pages * LibraryBackfill.pageRows + 60 >= LibraryBackfill.maxRowsPerChat)
+        #expect(pages < 100)
+    }
+
+    @Test func aBotsChatListIsReadBackAPageAtATime() {
+        var index = LibraryIndex()
+        index.listed(profile: "ada", offset: 0, count: 30, pageSize: 30)
+        index.listed(profile: "hal", offset: 0, count: 4, pageSize: 30)
+        let next = LibraryBackfill.nextLists(index, profiles: ["ada", "hal", "new"])
+        #expect(next.map(\.profile) == ["ada"])
+        #expect(next.first?.offset == 30)
+        index.listed(profile: "ada", offset: 30, count: 17, pageSize: 30)
+        #expect(LibraryBackfill.nextLists(index, profiles: ["ada", "hal"]).isEmpty)
+    }
+
+    @Test func aChatThatIsGoneLeavesNothing() {
+        var index = LibraryIndex()
+        index.know([LibraryIndex.Chat(profile: "default", sessionID: "s")])
+        index.apply([item("/a.pdf")], chat: "default|s", lastActive: nil, rows: 1, reachedStart: true)
+        index.forget(chat: "default|s")
+        #expect(index.items.isEmpty && index.marks.isEmpty && index.depths.isEmpty && index.chats.isEmpty)
+    }
+
+    @Test func routinesAndToolSessionsAreNotLibrarysChats() {
+        #expect(!LibraryRefresh.lists(source: "cron"))
+        #expect(!LibraryRefresh.lists(source: "kanban"))
+        #expect(!LibraryRefresh.lists(source: "subagent"))
+        #expect(!LibraryRefresh.lists(source: "tool"))
+        #expect(LibraryRefresh.lists(source: "tui"))
+        #expect(LibraryRefresh.lists(source: "telegram"))
+        #expect(LibraryRefresh.lists(source: nil))
     }
 
     @Test func onlyChatsThatMovedAreReadAgain() {
         var index = LibraryIndex()
-        index.apply([], chat: "default|s", lastActive: Date(timeIntervalSince1970: 100))
+        index.apply([], chat: "default|s", lastActive: Date(timeIntervalSince1970: 100), rows: 0, reachedStart: true)
         #expect(!index.needsRead("default|s", lastActive: Date(timeIntervalSince1970: 100)))
         #expect(index.needsRead("default|s", lastActive: Date(timeIntervalSince1970: 160)))
         #expect(index.needsRead("ada|s", lastActive: nil))
@@ -135,7 +253,7 @@ struct LibraryIndexTests {
 
     @Test func aRefreshReadsTheNewestChangedChatsWithinItsBound() {
         var index = LibraryIndex()
-        index.apply([], chat: "default|old", lastActive: Date(timeIntervalSince1970: 5))
+        index.apply([], chat: "default|old", lastActive: Date(timeIntervalSince1970: 5), rows: 0, reachedStart: true)
         let candidates = (0..<20).map {
             LibraryRefresh.Candidate(profile: "default", sessionID: "c\($0)", lastActive: Date(timeIntervalSince1970: Double($0)))
         } + [LibraryRefresh.Candidate(profile: "default", sessionID: "old", lastActive: Date(timeIntervalSince1970: 5))]
@@ -148,7 +266,7 @@ struct LibraryIndexTests {
         var index = LibraryIndex()
         for chat in 0..<(LibraryIndex.maxItems + 50) {
             index.apply([item("/f\(chat).pdf", chat: "c\(chat)", at: Double(chat))], chat: "default|c\(chat)",
-                        lastActive: Date(timeIntervalSince1970: Double(chat)))
+                        lastActive: Date(timeIntervalSince1970: Double(chat)), rows: 1, reachedStart: true)
         }
         #expect(index.items.count == LibraryIndex.maxItems)
         #expect(index.marks.count <= LibraryIndex.maxChats)
@@ -158,11 +276,11 @@ struct LibraryIndexTests {
 
     @Test func itSurvivesARelaunchAndADamagedFileStartsEmpty() throws {
         var index = LibraryIndex()
-        index.apply([item("/a.pdf")], chat: "default|s", lastActive: Date(timeIntervalSince1970: 3))
+        index.apply([item("/a.pdf")], chat: "default|s", lastActive: Date(timeIntervalSince1970: 3), rows: 1, reachedStart: true)
         let data = try #require(index.encoded())
         #expect(LibraryIndex.decode(data) == index)
         #expect(LibraryIndex.decode(Data("nope".utf8)).isEmpty)
-        let older = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\"version\":1", with: "\"version\":0").utf8)
+        let older = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\"version\":2", with: "\"version\":1").utf8)
         #expect(LibraryIndex.decode(older).isEmpty)
     }
 
@@ -171,7 +289,7 @@ struct LibraryIndexTests {
         let reply = SessionMessage(role: "assistant", content: .text("\(secret): [notes](/Users/demo/notes.md)"))
         var index = LibraryIndex()
         index.apply(LibraryScanner.items(in: [reply], sessionID: "s", profile: "default", chatTitle: "Launch"),
-                    chat: "default|s", lastActive: nil)
+                    chat: "default|s", lastActive: nil, rows: 1, reachedStart: true)
         let saved = String(decoding: try #require(index.encoded()), as: UTF8.self)
         #expect(!saved.contains("14th"))
         #expect(saved.contains("notes.md"))
@@ -209,8 +327,53 @@ struct LibraryQueryTests {
         #expect(LibraryScope.bots.shows(.chats))
         #expect(!LibraryScope.bots.shows(.files))
         #expect(LibraryScope.files.section == .files)
-        #expect(LibraryScope.offered(hasProjects: false, hasBotMode: false) == [.all, .chats, .routines, .artifacts, .media, .files])
-        #expect(LibraryScope.offered(hasProjects: true, hasBotMode: true) == LibraryScope.allCases)
+        #expect(LibraryScope.links.section == .links)
+        // Library's browse and search, as the design has them.
+        #expect(LibraryScope.offered(.browse) == [.all, .media, .artifacts, .files, .links])
+        #expect(LibraryScope.offered(.search) == [.all, .chats, .artifacts, .files, .media, .links])
+        // The chat list's search keeps its own filters first.
+        #expect(LibraryScope.offered(.chatList) == [.all, .chats, .routines, .artifacts, .media, .files, .links])
+        #expect(LibraryScope.offered(.chatList, hasProjects: true, hasBotMode: true)
+            == [.all, .chats, .projects, .bots, .routines, .artifacts, .media, .files, .links])
+    }
+
+    @Test func theBotAndChatMenusNarrowWhatShows() {
+        let byAda = LibraryFilter(profile: "ada")
+        #expect(items.filter(byAda.keeps).map(\.ref) == ["/site/pricing.png"])
+        let oneChat = LibraryFilter(chatKey: "default|c")
+        #expect(items.filter(oneChat.keeps).map(\.title) == ["trip-plan.pdf"])
+        let any = LibraryFilter()
+        #expect(any.isAny)
+        #expect(items.allSatisfy { any.keeps($0) })
+        #expect(LibraryFilter.profiles(in: items) == ["default", "ada"])
+        #expect(LibraryFilter.chats(in: items, profile: "default").map(\.key) == ["default|a", "default|c"])
+    }
+
+    @Test func aRowsTimeIsTodaysTimeYesterdayAWeekdayOrADate() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let locale = Locale(identifier: "en_GB")
+        // Thursday 10 December 2026, 15:00.
+        let now = Date(timeIntervalSince1970: 1_796_914_800)
+        func stamp(_ hoursAgo: Double) -> String {
+            LibraryFormat.stamp(now.addingTimeInterval(-hoursAgo * 3600), now: now, calendar: calendar, locale: locale)
+        }
+        #expect(stamp(4) == "11:00")
+        #expect(stamp(20) == "Yesterday")
+        #expect(stamp(24 * 3) == "Mon")
+        #expect(stamp(24 * 20) == "20 Nov")
+        #expect(stamp(24 * 400).hasSuffix("2025"))
+    }
+
+    @Test func formatsAreNamedAsTheDesignNamesThem() {
+        #expect(LibraryFormat.artifactFormat(language: "csv") == "table")
+        #expect(LibraryFormat.artifactFormat(language: "MD") == "markdown")
+        #expect(LibraryFormat.artifactFormat(language: "") == "code")
+        #expect(LibraryFormat.name("table") == "Table")
+        #expect(LibraryFormat.name("markdown") == "Markdown")
+        #expect(LibraryFormat.name("html") == "HTML")
+        #expect(LibraryFormat.name("py") == "Python")
+        #expect(LibraryFormat.name("swift") == "Swift")
     }
 }
 

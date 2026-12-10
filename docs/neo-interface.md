@@ -159,12 +159,12 @@ Deviations from the navigation rules board (drawn → this build → what unlock
 | ~~Library in slot 3, its default~~ | Fixed: Library, Board, Projects and Skills; Library is the default | — |
 | ~~No Chats \| Bots switch; filters as chips~~ | Fixed: slot 1's pin is the switch, the filters are pills | — |
 | ~~Search in Library~~ | Fixed: Library's search; the chat list's composer shows its results and hands them over on a tap | — |
-| Library's pills: All, Media, Artifacts, Files, Links; Any Bot and Any chat menus | Today's search filters (All, Chats, Projects, Bots, Routines) then Artifacts, Media, Files; no Links, no Bot or chat menus | Links and the menus in a later Library ([Neo library](neo-library.md) §6) |
-| Library's search in a composer at the bottom | A search field at the top of Library's list | Reusing the nav's composer on Library's root |
+| ~~Library's pills: All, Media, Artifacts, Files, Links; Any Bot and Any chat menus~~ | Fixed ([Neo library](neo-library.md) §1); the chat list's search keeps its own filters before the kinds | — |
+| ~~Library's search in a composer at the bottom~~ | Fixed: Library's own search pill above the nav, with the microphone | — |
 | ~~Each slot keeps its own stack~~ | Fixed: one stack per slot (`NeoNavStacks`) | — |
 | Stacks restored with `SceneStorage` | Kept while the app runs; a relaunch opens the window's last screen in its slot | Per-slot `SceneStorage` |
 | Tap the lit slot at its root: scroll to the top | Nothing | Scroll targets per screen |
-| Gateway switcher and Settings on every slot's root | Only on the chat list, as before | A later PR (left out of Library v1) |
+| Gateway switcher and Settings on every slot's root | On the chat list and Library's root | The other slots' roots in a later PR |
 | AX sizes: the row opens when the finger lifts | The hold shows the Large Content Viewer and lifting opens the place; the row is the Show options action | A press recogniser that works beside the viewer |
 | ~~The list shows no Needs You, Routines or Tasks rows~~ | Fixed: the rows are gone on iPhone | — |
 | Bots' grid and + in the top bar | Bots keep search and New in the bottom bar; All Bots is in the gateway menu | PR 3 (Bots) |

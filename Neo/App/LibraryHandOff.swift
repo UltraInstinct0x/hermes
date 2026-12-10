@@ -11,11 +11,12 @@ struct LibraryHandOffResults: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.libraryNavigation) private var navigation
+    @Environment(\.openURL) private var openURL
     @State private var scope = LibraryScope.all
 
     var body: some View {
         LibraryResults(workspace: workspace, library: app.library(for: workspace), search: workspace.search,
-                       query: workspace.searchText, scope: $scope) { pick in
+                       query: workspace.searchText, scope: $scope, place: .chatList) { pick in
             handOff(pick)
         }
     }
@@ -36,6 +37,9 @@ struct LibraryHandOffResults: View {
         case .item(let item) where item.kind == .artifact:
             library.openedArtifact = item
             workspace.pick(.library)
+        case .item(let item) where item.kind == .link:
+            // A link goes to the web (`WebLink`); Library stays where the search moved.
+            if let url = URL(string: item.ref), WebLink.isWeb(url) { openURL(url) }
         case .item(let item):
             navigation?.expectChatOverLibrary()
             library.openFile(item)
