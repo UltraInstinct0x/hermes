@@ -166,7 +166,9 @@ struct NeoNavStacksView: View {
     @ViewBuilder
     private func root(for slot: NeoNavSlot) -> some View {
         if slot == .one {
+            // Dragging the chat list, or the search results that take its place, puts the keyboard away.
             SidebarView(workspace: workspace)
+                .scrollDismissesKeyboard(.immediately)
         } else {
             NeoPlaceRoot(workspace: workspace, selection: model.root(slot, in: workspace))
                 .sheet(item: fileShown(at: slot)) { file in

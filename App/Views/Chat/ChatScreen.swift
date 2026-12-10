@@ -361,7 +361,10 @@ struct ChatScreen: View {
     private var fittedRequestDock: some View {
         ScrollView(.vertical) {
             GlassEffectContainer(spacing: 10) {
-                requestDock
+                VStack(spacing: 10) {
+                    LedgerPhoneChangeDock(conversation: conversation, askerName: askerName)
+                    requestDock
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockContentHeight = $0 }
         }
@@ -394,7 +397,7 @@ struct ChatScreen: View {
 
     @ViewBuilder
     private var requestDock: some View {
-        if conversation.hasLedgerCards {
+        if conversation.hasLedgerRequests {
             LedgerRequestDock(conversation: conversation, app: app, askerName: askerName)
                 .modifier(DockSlot(id: "approval", glass: bottomGlass))
         } else if docksRequest {

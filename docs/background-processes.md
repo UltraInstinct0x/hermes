@@ -39,7 +39,7 @@ tab closing (`terminal.close`) read as the process ending.
 | Hermes closed the Terminal tab | `terminal.close {process_id}` | **Not an exit.** The `close_terminal` tool only drops the tab; the process keeps running, in the list and the chip. If the Terminal shows that process's page, it goes back to the list |
 | Stop one | `process.kill {session_id, process_id, profile}` | `status`: `killed`, `already_exited`, or `error` (an ok result, not an RPC error); 4044 when it isn't this chat's, 4012 without an id. "Stopping…" until the list says exited; the app asks the list again at once. On the session authority a process the chat no longer owns is 4001 `process_not_found`: the app takes it as ended (`ProcessTracker.gone`) |
 | The profile | Both calls name the chat's profile (the Bot's for a Bot Chat) | The session authority finds a chat only on its own profile and answers 4001 `not_found` without it (`gateway/session_ancillary.py`): a Bot Chat's list never came and Stop never took, so a message to another Bot read "Running" for good (2026-12-09) |
-| A message to a Bot waits | `message_agent`'s runner waits for a live reply at most 30 min (`_LIVE_WAIT_MAX_SECONDS`, `bots/dm_delivery.py`) | While it runs it reads "Waiting for a reply · 3 min" in the Terminal, not "Running", and isn't counted in "Terminal · N" or the composer's chip: its step in the turn ("Waiting · 3 min") is where it shows, and a tap there opens the Terminal with Stop. 32 min after it started with no list to say otherwise it reads as ended (`ProcessTracker.endReplyWaits`); a later list that still has it running brings it back. Where the reply lands is the box's routing, not the app's |
+| A message to a Bot waits | `message_agent`'s runner waits for a live reply at most 30 min (`_LIVE_WAIT_MAX_SECONDS`, `bots/dm_delivery.py`) | It never shows as a Terminal job: not in the Terminal's list, "Terminal · N" or the composer's chip, running, finished or failed (`BackgroundProcess.isMessageToBot`). Its step in the turn ("Waiting · 3 min", "Replied", "Not delivered") is where it shows; a tap there opens the other Bot's chat, and its long-press has Stop. 32 min after it started with no list to say otherwise it reads as ended (`ProcessTracker.endReplyWaits`); a later list that still has it running brings it back. Where the reply lands is the box's routing, not the app's |
 | Never | `process.stop` | It stops every process on the gateway, every chat's. Never wired to anything (the mock refuses it) |
 | A delivery to another Bot outlives the sender's chat | `process.list` lists `persist_on_release: true` (only when set) on `message_agent`'s runner (`… bot_mode_dm.py --run-delivery …`) | Hermes 0.22 starts it without the flag, so closing the sender's chat stops the receiving Bot's turn (upstream #134898, #136220). Each look at the list records what this Hermes version does (`DeliveryProtection`, per gateway, dropped on a new version), for Settings → Setup ([setup.md](setup.md)) |
 | Which turn started it | `terminal` with `background: true`: `tool.complete`'s `result` is `{output: "Background process started", session_id, pid, exit_code: 0, error: null}`. `message_agent`: `{status: "queued", to, process_id, …}` | The app finds the id in the result (`ToolActivity.startedProcessID`), live and in stored chats. A failed start has no id and stays an ordinary failed step. A process with no matching call (started before the app connected, or by a task) shows only in the Terminal and the chip |
@@ -126,8 +126,10 @@ turn ends ([chat.md](chat.md) §2).
 | Stopped | `completion_reason: killed` (exit −15) | Grey stop square |
 | Ended | no longer listed, and nobody here saw how it ended | "Ended", no time |
 
-- Tap: the Terminal on this process (its page). Long-press: Copy Command, Copy Output, Stop (while
-  it runs).
+- Tap: the Terminal on this process (its page); a `message_agent` step opens the chat of the Bot it
+  went to instead (Open Chat for VoiceOver). Long-press: Copy Command, Copy Output, Stop (while it
+  runs). A Bot running `hermes -p <bot> chat -q …` itself is a Terminal job, and its step opens the
+  Terminal.
 - **Old chats:** the steps show their last known state from `process.list`, asked once the chat is
   attached. Once the gateway no longer lists one, it says "Ended".
 
@@ -144,6 +146,7 @@ composer's glass. In a Bot Chat, which has no Think, it sits next to +.
 | One just finished (exit 0) | Green check + its name, for 4 s, then what still runs, or hidden |
 | One or more failed | Red triangle + "1 failed", until the Terminal has shown it |
 
+- Messages to other Bots never count here, in any state: their steps say how they went.
 - **Tap:** the Terminal tab (iPhone: the Inspector sheet at medium height). **Long-press:** Stop
   for each running process, and Show Terminal.
 - It's the first thing in the row to shrink: the label truncates at the end and never pushes the

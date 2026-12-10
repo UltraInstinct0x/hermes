@@ -31,6 +31,8 @@ final class NeoPhone {
     private(set) var isSyncing = false
     /// The last few changes Neo made or turned down, for Settings.
     private(set) var recent: [(summary: String, outcome: PhoneOutcome.Result, at: Date)] = []
+    /// Every change this phone answered, by id, kept across launches: the asking Bot's step shows it (docs/neo-phone.md §2).
+    private(set) var outcomes: PhoneChangeOutcomes
     /// Phone change alerts: the change's words, or only its kind (docs/neo-phone.md §4). Kept in the App Group, where
     /// the notification service reads it; Neo's own phone notifications follow it too.
     var alertDetail: PhoneNotice.AlertDetail = PhoneNotice.alertDetail(in: PushShared.current.defaults) {
@@ -51,6 +53,7 @@ final class NeoPhone {
     static let sharingKey = "neo.phone.sharing.v1"
     static let shortcutsKey = "neo.phone.shortcuts.v1"
     static let handledKey = "neo.phone.handled.v1"
+    static let outcomesKey = "neo.phone.outcomes.v1"
     static let deviceKey = "neo.phone.device.v1"
     /// Foreground syncs closer together than this are skipped: switching apps shouldn't send the calendar each time.
     static let foregroundInterval: TimeInterval = 60
@@ -62,6 +65,7 @@ final class NeoPhone {
         shortcuts = defaults.data(forKey: Self.shortcutsKey).flatMap { try? JSONDecoder().decode([PhoneSnapshot.Shortcut].self, from: $0) } ?? []
         handled = defaults.data(forKey: Self.handledKey).flatMap { try? JSONDecoder().decode(PhoneHandledChanges.self, from: $0) }
             ?? PhoneHandledChanges()
+        outcomes = PhoneChangeOutcomes.decode(defaults.data(forKey: Self.outcomesKey))
         alarms = NeoPhoneAlarmSources.system(defaults: defaults)
     }
 
@@ -284,9 +288,9 @@ final class NeoPhone {
                 continue
             case .refuse(let note):
                 claim(change.id)
-                await report(change, .failed, note: note, via: link)
+                await report(change, .failed, note: note, via: link, byPerson: false)
             case .apply:
-                await perform(change, via: link, announce: true)
+                await perform(change, via: link, announce: true, byPerson: false)
             case .ask:
                 asking.append(change)
             }
@@ -302,7 +306,8 @@ final class NeoPhone {
     /// A chat names a change Neo hasn't heard of: nothing woke this phone for it (no push on a simulator or with
     /// notifications off), so the box's changes are read once for it, and its card shows when it's waiting.
     func lookUp(_ id: String) {
-        guard !waiting.contains(where: { $0.id == id }), !handled.contains(id), lookedUp.insert(id).inserted else { return }
+        guard !waiting.contains(where: { $0.id == id }), !handled.contains(id), outcomes[id] == nil,
+              lookedUp.insert(id).inserted else { return }
         Task { await refreshWaiting() }
     }
 
@@ -316,14 +321,14 @@ final class NeoPhone {
     /// Approve, for the change the person saw.
     func approve(_ id: String) async {
         guard let (change, link) = await find(id) else { return }
-        await perform(change, via: link, announce: false)
+        await perform(change, via: link, announce: false, byPerson: true)
     }
 
     /// Decline, for the change the person saw.
     func decline(_ id: String) async {
         guard let (change, link) = await find(id) else { return }
         claim(change.id)
-        await report(change, .dismissed, note: nil, via: link)
+        await report(change, .dismissed, note: nil, via: link, byPerson: true)
     }
 
     /// Opens the answer for a change in the app (a notification's tap).
@@ -346,7 +351,7 @@ final class NeoPhone {
         }
         if case .refuse(let note) = PhoneGate.decide(change, sharing: sharing, listedShortcuts: shortcuts.map(\.name), handled: false) {
             claim(id)
-            await report(change, .failed, note: note, via: link)
+            await report(change, .failed, note: note, via: link, byPerson: false)
             return nil
         }
         return (change, link)
@@ -360,16 +365,16 @@ final class NeoPhone {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [NeoPhoneNotifications.identifier(id)])
     }
 
-    private func perform(_ change: PhoneChange, via link: PhoneLink, announce: Bool) async {
+    private func perform(_ change: PhoneChange, via link: PhoneLink, announce: Bool, byPerson: Bool) async {
         // Claimed first: a second wake while this one runs must not apply it again.
         claim(change.id)
         do {
             let result = try await run(change)
-            await report(change, .applied, note: nil, result: result.output, itemID: result.itemID, via: link)
+            await report(change, .applied, note: nil, result: result.output, itemID: result.itemID, via: link, byPerson: byPerson)
             if announce { await NeoPhoneNotifications.announce(change) }
         } catch {
             let note = (error as? any LocalizedError)?.errorDescription ?? "Neo couldn't make that change."
-            await report(change, .failed, note: note, via: link)
+            await report(change, .failed, note: note, via: link, byPerson: byPerson)
             await NeoPhoneNotifications.announceFailure(change, note: note)
         }
     }
@@ -387,15 +392,35 @@ final class NeoPhone {
     }
 
     private func report(_ change: PhoneChange, _ outcome: PhoneOutcome.Result, note: String?, result: String? = nil, itemID: String? = nil,
-                        via link: PhoneLink) async {
+                        via link: PhoneLink, byPerson: Bool) async {
         recent.insert((change.summary, outcome, .now), at: 0)
         if recent.count > 10 { recent.removeLast(recent.count - 10) }
+        record(change, outcome, note: note, byPerson: byPerson)
         do {
             try await link.report(PhoneOutcome(deviceID: deviceID, changeID: change.id, outcome: outcome, note: note, result: result, itemID: itemID))
         } catch {
             // The box keeps it waiting; the next sync hands it over again and `handled` answers it once more as done.
             log.error("outcome not sent: \((error as? PhoneLinkError)?.detail ?? "error", privacy: .public)")
             handledUnsent.append(PhoneOutcome(deviceID: deviceID, changeID: change.id, outcome: outcome, note: note, result: result, itemID: itemID))
+        }
+    }
+
+    /// Keeps the answer by the change's id, for the asking Bot's step, and when the person answered, leaves a receipt in
+    /// that Bot's chat as an answered request does (docs/neo-phone.md §2). Once per change: a resent outcome is the same.
+    private func record(_ change: PhoneChange, _ outcome: PhoneOutcome.Result, note: String?, byPerson: Bool) {
+        let answer: PhoneChangeOutcomes.Entry.Answer = switch outcome {
+        case .applied: .applied
+        case .dismissed: .declined
+        case .failed: .failed
+        }
+        let isNew = outcomes[change.id] == nil
+        let entry = PhoneChangeOutcomes.Entry(id: change.id, answer: answer, approvedByPerson: byPerson && answer != .declined,
+                                              at: .now, summary: change.summary, kind: change.kind, note: note)
+        outcomes.record(entry)
+        if let data = outcomes.encoded() { defaults.set(data, forKey: Self.outcomesKey) }
+        guard isNew, byPerson, let app else { return }
+        for conversation in app.phoneChangeChats(change.id) {
+            conversation.addReceipt("\(entry.line): \(VisibleText.of(entry.summary))", symbol: entry.symbol)
         }
     }
 

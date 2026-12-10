@@ -2654,8 +2654,10 @@ final class ConversationModel: Identifiable {
         let endings = tracker.apply(list: rows, ignoring: clearedProcesses, botName: { self.botTitle($0) }) + tracker.endReplyWaits()
         processTracker = tracker
         workspace?.noteDeliveries(tracker.processes)
-        for ending in endings where ending.state == .finished { showJustFinished(ending.id) }
-        if endings.contains(where: { $0.state == .failed }) { failureFeedback() }
+        // A message to another Bot ending is its step's news, not the Terminal's (`isMessageToBot`).
+        let jobEndings = endings.filter { tracker[$0.id]?.isMessageToBot != true }
+        for ending in jobEndings where ending.state == .finished { showJustFinished(ending.id) }
+        if jobEndings.contains(where: { $0.state == .failed }) { failureFeedback() }
         publishProcesses(force: true)
     }
 
@@ -2776,7 +2778,7 @@ final class ConversationModel: Identifiable {
     private func updateProcessChip() {
         let chip = ProcessChip(processes: processes, justFinished: justFinishedProcess)
         if chip != processChip { processChip = chip }
-        let stoppable = processes.filter(\.isRunning).map { StoppableProcess(id: $0.id, name: $0.name, isStopping: $0.isStopping) }
+        let stoppable = processes.filter { $0.isRunning && !$0.isMessageToBot }.map { StoppableProcess(id: $0.id, name: $0.name, isStopping: $0.isStopping) }
         if stoppable != stoppableProcesses { stoppableProcesses = stoppable }
     }
 
@@ -2797,7 +2799,7 @@ final class ConversationModel: Identifiable {
 
     /// Clear (the Terminal's Finished): gone from this device; the gateway forgets them by itself.
     func clearFinishedProcesses() {
-        let finished = Set(processTracker.processes.filter { !$0.isRunning }.map(\.id))
+        let finished = Set(processTracker.jobs.filter { !$0.isRunning }.map(\.id))
         guard !finished.isEmpty else { return }
         clearedProcesses.formUnion(finished)
         processTracker.remove(finished)
@@ -5346,10 +5348,7 @@ extension ConversationModel {
         if sessionID != nil {
             return try await attachForSend()
         }
-        let created = try await roster.request("session.create", [
-            "profile": .string(botName), "title": .string(botChatTitle),
-            "hidden": .bool(true), "follow_profile_config": .bool(true),
-        ])
+        let created = try await roster.createBotChat(profile: botName, title: botChatTitle)
         guard let runtime = created["session_id"]?.stringValue else {
             throw HermesError.invalidResponse("session.create")
         }
@@ -5981,7 +5980,7 @@ extension ConversationModel {
         }
         // Hermes tells no one else when a device answers a request: while a card is up and the
         // chat moves on, ask which requests it still waits on (`RequestSync`).
-        if (!shownRequestCards.isEmpty || hasLedgerCards),
+        if (!shownRequestCards.isEmpty || hasLedgerRequests),
            !["request.cancel", "connection.request", "connection.update"].contains(event.type) {
             scheduleRequestSync()
         }
@@ -6550,7 +6549,7 @@ extension ConversationModel {
         requestSyncTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard let self else { return }
-            if self.hasLedgerCards {
+            if self.hasLedgerRequests {
                 await self.syncLedgerCards()
             } else if let open = await self.openRequestIDs() {
                 self.takeDownEndedRequests(open: open)

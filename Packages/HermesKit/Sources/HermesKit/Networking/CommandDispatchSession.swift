@@ -74,9 +74,9 @@ public enum CommandDispatchSession {
             guard let runtime = resumed["session_id"]?.stringValue else { throw HermesError.invalidResponse("session.resume") }
             return runtime
         }
-        let created = try await request("session.create", scope.merging([
-            "title": .string(botChatTitle), "hidden": .bool(true), "follow_profile_config": .bool(true),
-        ]) { $1 })
+        // Only a session authority asks for this chat (`needsSession`), so it is created as one takes it.
+        let created = try await request("session.create", BotChatCreate.params(profile: profile, title: botChatTitle,
+                                                                               sessionAuthority: true))
         guard let runtime = created["session_id"]?.stringValue else { throw HermesError.invalidResponse("session.create") }
         return runtime
     }

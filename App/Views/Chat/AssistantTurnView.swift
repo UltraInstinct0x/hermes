@@ -620,6 +620,7 @@ struct WorkSummaryView: View, Equatable {
                 ForEach(turn.foldedAttachmentGroups[0]) { tool in
                     ToolAttachments(tool: tool)
                 }
+                NeoFoldedToolSteps(turn: turn)
                 // The processes it started stay on their rail, folded or not (`processStep`).
                 let started = processSteps
                 if !started.isEmpty {
@@ -985,9 +986,9 @@ private struct StepTimeline: View {
             case .tool(let tool) where tool.startedProcessID != nil:
                 flush()
                 entries.append(.process(tool, id: tool.startedProcessID ?? ""))
-            case .tool(let tool) where tool.name == "browser_vault":
+            case .tool(let tool) where tool.name == "browser_vault" || NeoToolSteps.standsAlone(tool):
                 // Signing in, a code, a card: each says what happened, never folded into a run
-                // (`docs/web.md` §4).
+                // (`docs/web.md` §4). So does a phone change a Bot asked for (`docs/neo-phone.md` §2).
                 flush()
                 entries.append(.step(step))
             case .tool(let tool):
@@ -1358,6 +1359,7 @@ private struct ToolStepLine: View {
             if let risk = tool.risk {
                 RiskNote(risk: risk)
             }
+            NeoToolStepFooter(tool: tool)
         } details: {
             ToolDetails(tool: tool)
         }
@@ -1398,6 +1400,17 @@ private struct ProcessStepLine: View {
 
     /// A message to another Bot: the step shows what it said and what came back, not a command.
     private var message: BotMessageStep? { BotMessageStep(tool) }
+
+    /// The Bot a `message_agent` delivery went to: the step opens its chat, never the Terminal.
+    private var toBot: String? { tool.name == "message_agent" ? message?.target : nil }
+
+    private func open() {
+        if let toBot {
+            conversation?.openMessagedBot(toBot)
+        } else {
+            inspector?.openTerminal(processID)
+        }
+    }
 
     /// The answer to a message: the reply Hermes carried back when its delivery finished, else the
     /// Bot's own message in this chat after it.
@@ -1449,13 +1462,13 @@ private struct ProcessStepLine: View {
             .padding(.bottom, 14)
         }
         .contentShape(Rectangle())
-        .onTapGesture { inspector?.openTerminal(processID) }
+        .onTapGesture { open() }
         .contextMenu { menu }
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: state)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(spoken))
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: Text("Show Output")) { inspector?.openTerminal(processID) }
+        .accessibilityAction(named: toBot != nil ? Text("Open Chat") : Text("Show Output")) { open() }
         .accessibilityAction(named: Text("Copy Command")) { Pasteboard.copy(command) }
         .accessibilityActions {
             if process?.isRunning == true {

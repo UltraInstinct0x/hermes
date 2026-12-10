@@ -36,13 +36,22 @@ struct LedgerRequestDock: View {
                 }
             }
             .id(card.reference)
-        } else if conversation.showsPhoneChange {
-            #if os(iOS)
-            if let change = conversation.waitingPhoneChange {
-                NeoPhoneChangeCard(change: change, asker: askerName)
-                    .id(change.id)
-            }
-            #endif
         }
+    }
+}
+
+/// The phone change this Bot asked for, docked above the composer while it waits, over any request (docs/neo-phone.md §2).
+struct LedgerPhoneChangeDock: View {
+    let conversation: ConversationModel
+    let askerName: String
+
+    var body: some View {
+        #if os(iOS)
+        if let change = conversation.waitingPhoneChange {
+            NeoPhoneChangeCard(change: change, asker: askerName)
+                .id(change.id)
+                .transition(.blurReplace)
+        }
+        #endif
     }
 }

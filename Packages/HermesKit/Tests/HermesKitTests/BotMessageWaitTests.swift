@@ -32,6 +32,23 @@ struct BotMessageWaitTests {
         #expect(ProcessChip(processes: onlyMessage.processes, justFinished: nil) == .hidden)
     }
 
+    @Test func aDeliveryThatEndedIsNoJobEither() {
+        // `message_agent`'s runner, as `bots/dm_delivery.py` starts it, failed: its step says "Not delivered".
+        var tracker = ProcessTracker()
+        let delivery = "python3 /opt/hermes/bot_mode_dm.py --run-delivery /tmp/hermes-dm/abc.json"
+        _ = tracker.apply(list: [.object([
+            "session_id": "proc_dm", "command": .string(delivery), "status": "exited", "exit_code": 1, "uptime_seconds": 4,
+        ]), .object([
+            "session_id": "proc_done", "command": .string(delivery), "status": "exited", "exit_code": 0, "uptime_seconds": 4,
+        ])], now: start)
+        #expect(tracker["proc_dm"]?.state == .failed)
+        #expect(tracker["proc_dm"]?.isMessageToBot == true)
+        #expect(ProcessChip(processes: tracker.processes, justFinished: "proc_done") == .hidden)
+        #expect(tracker.jobs.isEmpty, "the Terminal lists jobs only")
+        tracker.link("proc_build", turnID: "t", toolCallID: "d", name: nil, command: "make release", started: true, now: start)
+        #expect(tracker.jobs.map(\.id) == ["proc_build"])
+    }
+
     @Test func itEndsWhenHermessOwnWaitDoes() {
         var tracker = tracker()
         #expect(tracker.endReplyWaits(now: start.addingTimeInterval(29 * 60)).isEmpty)

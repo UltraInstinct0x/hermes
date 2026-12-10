@@ -503,7 +503,7 @@ final class InspectorModel {
         if let key = conversation.latestChangesKey, let changes = conversation.changes(forTurn: key) {
             offers.append(Offer(kind: .turnChanges, detail: String(localized: "\(changes.title) · latest turn")))
         }
-        let processes = conversation.processes
+        let processes = conversation.processes.filter { !$0.isMessageToBot }
         if !processes.isEmpty {
             let running = processes.filter(\.isRunning)
             let detail = switch running.count {
@@ -617,15 +617,15 @@ final class InspectorModel {
     /// The process the Terminal shows: its page, else the running row whose output is open.
     var selectedProcessID: String? {
         guard isPresented, selected?.kind == .terminal else { return nil }
-        let running = (conversation?.processes ?? []).filter(\.isRunning)
+        let running = (conversation?.processes ?? []).filter { $0.isRunning && !$0.isMessageToBot }
         if let terminalPage { return running.contains { $0.id == terminalPage } ? terminalPage : nil }
         if let row = terminalOpenRow, running.contains(where: { $0.id == row }) { return row }
         return running.max { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }?.id
     }
 
-    /// "Terminal · 2" while two run. A message to a Bot waiting for its reply isn't a Terminal job.
+    /// "Terminal · 2" while two run. A message to a Bot isn't a Terminal job.
     var terminalRunningCount: Int {
-        conversation?.processes.filter { $0.isRunning && !$0.awaitsReply }.count ?? 0
+        conversation?.processes.filter { $0.isRunning && !$0.isMessageToBot }.count ?? 0
     }
 
     /// Hermes closed a Terminal tab (`terminal.close`): its page goes back to the list; the
