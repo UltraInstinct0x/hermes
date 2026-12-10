@@ -269,8 +269,8 @@ def tools_turn(sid, text):
         ("show_tip", {"text": "Your launch pack is here", "selector": "[data-tour=library]"}, "library",
          event("tip.show", {"selector": "[data-tour=library]", "text": "Your launch pack is here"},
                {"success": True, "selector": "[data-tour=library]"})),
-        ("set_theme", {"accent": "violet", "mode": "system"}, "violet, system",
-         lambda: theme_result(sid, {"accent": "violet", "mode": "system"})),
+        ("set_theme", {"accent": "violet", "mode": "dark"}, "violet, dark",
+         lambda: theme_result(sid, {"accent": "violet", "mode": "dark"})),
         ("set_theme", {"picker": "accent"}, "accent picker", lambda: theme_result(sid, {"picker": "accent"})),
     ]
     for name, args, context, act in steps:
