@@ -76,7 +76,10 @@ session_key=<route>)`. In Hermes Agent `eb729a56` that is `hermes_cli/plugins_in
 `gateway/run_plugin_injection.py:154-233` (`_schedule_plugin_message_injection`) → `:359-371`
 (`_dispatch_plugin_local_injection`; `:295-309` takes only a live local session of the plugin's own profile) →
 `:489-518` (`_admit_plugin_injection`: the session's durable FIFO, behind a running turn, as an internal event).
-The route key is the session's admission identity, which compaction keeps (`gateway/session_authority.py:308-315`).
+A Bot Chat's route key is `agent:<profile>:local:dm:<the id it was created with>` (`gateway/session_local.py:407-413`)
+and its live session is registered under the root of its compression lineage (`gateway/session_authority.py:308-341`),
+so a compacted chat should still be found by the key recorded before compaction. That is read in the source, not
+tried on a live gateway.
 Core needs `plugins.entries.hermes-bot-phone.allow_gateway_injection: true` in that profile's `config.yaml`
 (`hermes_cli/plugins_context.py:507-515`).
 

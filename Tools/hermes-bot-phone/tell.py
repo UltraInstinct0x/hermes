@@ -45,15 +45,13 @@ def note(change: dict[str, Any]) -> str:
 
 
 def can_inject(ctx: Any) -> bool:
-    """Whether a host in this process takes plugin turns: a live gateway (or a TUI host). ``hermes serve`` and
-    one-off commands load the plugin too and must leave the tells to the gateway. A context that doesn't say
-    (a plugin host process) is let through: ``inject_message`` answers for itself."""
+    """Whether this process runs the live gateway, which owns the chats and admits a plugin turn as an internal
+    event. ``hermes serve`` (whose desktop chat host is a TUI host: it would queue the note as an ordinary prompt,
+    where ``[SILENT]`` is not a quiet reply) and one-off commands load the plugin too and leave the tells to the
+    gateway. A context that doesn't say (a plugin host process) is let through: ``inject_message`` answers."""
     manager = getattr(ctx, "_manager", None)
     gateway = getattr(manager, "has_gateway_message_injector", None)
-    tui = getattr(manager, "has_tui_message_injector", None)
-    if gateway is None and tui is None:
-        return True
-    return bool(gateway) or bool(tui)
+    return True if gateway is None else bool(gateway)
 
 
 class Teller:

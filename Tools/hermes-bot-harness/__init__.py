@@ -209,8 +209,10 @@ def register(ctx):
     home = get_hermes_home().absolute()
     if home.parent.name != "profiles" or home.name != PILOT_PROFILE:
         return
-    if hasattr(ctx, "register_system_prompt_section"):
+    try:  # guidance only: a Hermes that refuses it must not take the shadow hooks down with it
         ctx.register_system_prompt_section(OPEN_ITEMS_SECTION, OPEN_ITEMS)
+    except Exception:  # noqa: BLE001
+        LOGGER.warning("open-items section not registered", exc_info=True)
     allowlist = ctx.get_config("profiles", [PILOT_PROFILE])
     if not isinstance(allowlist, list) or PILOT_PROFILE not in allowlist:
         return

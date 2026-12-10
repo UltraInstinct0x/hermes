@@ -154,6 +154,10 @@ def test_a_process_without_a_gateway_leaves_the_tell(tell_mod, shared):
     serve = Ctx()
     serve._manager = Manager()
     assert teller(tell_mod, shared, serve).tick() == 0 and serve.turns == []
+    desktop_host = Ctx()  # hermes serve's desktop chat host: a TUI host, not the gateway
+    desktop_host._manager = Manager()
+    desktop_host._manager.has_tui_message_injector = True
+    assert teller(tell_mod, shared, desktop_host).tick() == 0 and desktop_host.turns == []
     gateway = Ctx()
     gateway._manager = Manager()
     gateway._manager.has_gateway_message_injector = True

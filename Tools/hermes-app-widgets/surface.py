@@ -2,10 +2,12 @@
 
 Hermes files a chat the app opens through ``hermes serve`` (a Bot Chat) as a local session, so its turns get Hermes's
 CLI platform hint, which says Markdown does NOT render. That's wrong in the app, and the widgets section never
-says otherwise. This section is the same kind of prompt block as the widgets section (frozen into a new session's
-prompt, rendered again at each compaction), for the same sessions (``Widgets.session(...).app``: marked by the app,
-or one of the configured app platforms), so a chat keeps it rather than hearing it once. It lives apart from the
-widgets section, which is already at its 4,000-character limit.
+says otherwise. This section is the same kind of prompt block as the widgets section, for the same sessions
+(``Widgets.session(...).app``: marked by the app, or one of the configured app platforms), so a chat keeps it rather
+than hearing it once. Hermes freezes it into a session's prompt when the session starts and renders it again at each
+compaction (with the id the chat had before compacting, which the app marks), so a chat already running gets it at
+its next compaction or ``/new``. It lives apart from the widgets section, which is already at its 4,000-character
+limit.
 """
 from __future__ import annotations
 
