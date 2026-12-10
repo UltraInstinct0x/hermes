@@ -91,6 +91,11 @@ there is no second inbox and nothing about them is kept on the device.
   gateway's reason in the Board's words.
 - **After answering.** The card moves to Earlier with your answer and where the card went.
   Those receipts last for this app run; the answer itself stays on the card as its comment.
+- **The chat that raised it hears it.** The chat whose `kanban_create` made the card (or, for a
+  card a worker made, the chat behind its `creator_task_id`) gets one note with the first 200
+  characters of your answer and starts a turn; it may answer `[SILENT]`. The note says the
+  card's worker carries on, so that Bot doesn't redo the work. Cards made before box PR #65
+  have no recorded chat and wake nothing (`Tools/hermes-bot-phone`, `board.py`).
 - **Each block is its own question.** A card that blocks again, or is moved to Blocked on the
   Board, asks a new question: it comes back with an empty answer field, and the earlier answer
   keeps its own receipt.
