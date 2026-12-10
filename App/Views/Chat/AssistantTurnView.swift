@@ -620,6 +620,7 @@ struct WorkSummaryView: View, Equatable {
                 ForEach(turn.foldedAttachmentGroups[0]) { tool in
                     ToolAttachments(tool: tool)
                 }
+                NeoFoldedToolSteps(turn: turn)
                 // The processes it started stay on their rail, folded or not (`processStep`).
                 let started = processSteps
                 if !started.isEmpty {
@@ -985,9 +986,9 @@ private struct StepTimeline: View {
             case .tool(let tool) where tool.startedProcessID != nil:
                 flush()
                 entries.append(.process(tool, id: tool.startedProcessID ?? ""))
-            case .tool(let tool) where tool.name == "browser_vault":
+            case .tool(let tool) where tool.name == "browser_vault" || NeoToolSteps.standsAlone(tool):
                 // Signing in, a code, a card: each says what happened, never folded into a run
-                // (`docs/web.md` §4).
+                // (`docs/web.md` §4). So does a phone change a Bot asked for (`docs/neo-phone.md` §2).
                 flush()
                 entries.append(.step(step))
             case .tool(let tool):
@@ -1358,6 +1359,7 @@ private struct ToolStepLine: View {
             if let risk = tool.risk {
                 RiskNote(risk: risk)
             }
+            NeoToolStepFooter(tool: tool)
         } details: {
             ToolDetails(tool: tool)
         }

@@ -60,12 +60,32 @@ removes its notification:
 - the notification (sealed as §4 says, following "Phone change alerts");
 - Needs You, as an approval card (`NeoPhoneChangeCard`) counted in "Waiting for you" and the nav's
   badge; the hub reads `GET /changes` again as it refreshes (`refreshWaiting`), posting nothing;
-- the chat of the Bot that asked, docked above the composer after any request of the chat's own.
+- the chat of the Bot that asked, docked above the composer and stacked over any request of the
+  chat's own, never hidden behind one (`LedgerPhoneChangeDock`), and on the step itself (below).
   The plugin's changes don't record which Bot asked: the chat knows from its own `neo_calendar` or
   `neo_phone` step, whose result names the change (`{change_id, status: "waiting_for_approval"}`,
   `PhoneChangeMention`). The card shows only while `NeoPhone` has that change waiting: the words on
   it are the box's change, never the tool's text. A change the chat names that `NeoPhone` hasn't heard
   of (nothing woke the phone for it) makes it read `GET /changes` once (`lookUp`).
+
+**The change stays in the chat with its answer.** The `neo_calendar` / `neo_phone` step that asked
+keeps the change's state for good (`NeoPhoneChangeStep`, `PhoneChangeStepState`), as an answered
+request leaves its receipt. The step is never folded into a run of like calls, and a folded turn
+keeps it in view (`NeoToolSteps`):
+
+| The phone knows | The step shows |
+|---|---|
+| it waits for the person | the box's summary, Approve (Run) and Decline, "Waiting for you" |
+| it was answered here | "Approved", "Applied" (made by itself), "Declined" or "Couldn't make it" (red, with why), with the time, and the summary |
+| it was queued to apply by itself, not made yet | "Waiting for this iPhone to make it" |
+| nothing (another phone, past its time) | "Sent to your iPhone"; it reads `GET /changes` once (`lookUp`) |
+
+Every answer is kept by the change's id (the last 300) in `neo.phone.outcomes.v1`
+(`PhoneChangeOutcomes`, HermesBox), beside `neo.phone.handled.v1`, so the step reads the same after the
+chat reloads or Neo relaunches. Only the box's summary and the answer are kept, never the tool's text.
+When the person answered (Approve or Decline, wherever), each open chat of the Bot that asked gets one
+receipt line ("Approved: Move “Dentist” to Friday 10:00"), as an answered request does. Telling the
+Bot itself is the box's (`docs/neo-handoff.md`, decision a).
 
 - Calendar and reminders: `NeoPhoneCalendar` (EventKit). An event's id names one occurrence; an update
   or delete of a repeating event changes that one, or it and the ones after (`span: future`). A

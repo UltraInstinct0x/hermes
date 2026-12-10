@@ -5980,7 +5980,7 @@ extension ConversationModel {
         }
         // Hermes tells no one else when a device answers a request: while a card is up and the
         // chat moves on, ask which requests it still waits on (`RequestSync`).
-        if (!shownRequestCards.isEmpty || hasLedgerCards),
+        if (!shownRequestCards.isEmpty || hasLedgerRequests),
            !["request.cancel", "connection.request", "connection.update"].contains(event.type) {
             scheduleRequestSync()
         }
@@ -6549,7 +6549,7 @@ extension ConversationModel {
         requestSyncTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard let self else { return }
-            if self.hasLedgerCards {
+            if self.hasLedgerRequests {
                 await self.syncLedgerCards()
             } else if let open = await self.openRequestIDs() {
                 self.takeDownEndedRequests(open: open)

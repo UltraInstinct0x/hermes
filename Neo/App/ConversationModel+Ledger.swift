@@ -2,13 +2,17 @@ import HermesActivityKit
 import HermesKit
 
 extension ConversationModel {
-    var hasLedgerCards: Bool { ledgerApproval != nil || ledgerClarification != nil || showsPhoneChange }
+    /// A Needs You request opened in this chat (an approval or a question): the ones a sync with Hermes takes down.
+    var hasLedgerRequests: Bool { ledgerApproval != nil || ledgerClarification != nil }
 
-    /// A phone change this Bot asked for waits (`waitingPhoneChange`): its card docks above the composer, after any
-    /// request of the chat's own.
+    /// Something of Neo's docks above the composer: a Needs You request, or a phone change this Bot asked for.
+    var hasLedgerCards: Bool { hasLedgerRequests || showsPhoneChange }
+
+    /// A phone change this Bot asked for waits (`waitingPhoneChange`): its card docks above the composer, stacked over
+    /// any request of the chat's own, never hidden by one (docs/neo-phone.md §2).
     var showsPhoneChange: Bool {
         #if os(iOS)
-        pendingApproval == nil && requests.isEmpty && waitingPhoneChange != nil
+        waitingPhoneChange != nil
         #else
         false
         #endif
