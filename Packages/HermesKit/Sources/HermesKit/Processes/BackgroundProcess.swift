@@ -64,8 +64,12 @@ public struct BackgroundProcess: Identifiable, Equatable, Sendable {
     /// or not its command is known yet.
     public internal(set) var isBotMessage = false
 
+    /// A message to another Bot, running or done. It reads as a message, never as a Terminal job:
+    /// it stays out of the chip, the Terminal and their counts, and its step opens that Bot's chat.
+    public var isMessageToBot: Bool { isBotMessage || isBotDelivery }
+
     /// A message to another Bot, waiting for its reply: it reads as one, never as a Terminal job.
-    public var awaitsReply: Bool { isRunning && (isBotMessage || isBotDelivery) }
+    public var awaitsReply: Bool { isRunning && isMessageToBot }
 
     /// How long Hermes's delivery waits for a live reply before it lets go (`_LIVE_WAIT_MAX_SECONDS`
     /// in `bots/dm_delivery.py` at `eb729a56`), and the grace after it before the app calls the
@@ -172,6 +176,9 @@ public struct ProcessTracker: Equatable, Sendable {
     }
 
     public var running: [BackgroundProcess] { processes.filter(\.isRunning) }
+
+    /// The Terminal's processes: every one but the messages to other Bots (`isMessageToBot`).
+    public var jobs: [BackgroundProcess] { processes.filter { !$0.isMessageToBot } }
 
     /// Output for a process; one not seen before joins as running. Returns whether it's new.
     @discardableResult
@@ -385,6 +392,9 @@ public enum ProcessChip: Equatable, Sendable {
 
     /// - Parameter justFinished: a process that finished (exit 0) in the last 4 s.
     public init(processes: [BackgroundProcess], justFinished: String?) {
+        // A message to another Bot isn't a job: its step in the turn says how it went and opens
+        // that Bot's chat, where it can be stopped too. It never counts here, running, finished or failed.
+        let processes = processes.filter { !$0.isMessageToBot }
         let failed = processes.filter { $0.state == .failed && !$0.seenFailure }
         if !failed.isEmpty {
             self = .failed(count: failed.count)
@@ -394,9 +404,7 @@ public enum ProcessChip: Equatable, Sendable {
             self = .finished(id: process.id, name: process.name)
             return
         }
-        // A message waiting for its reply isn't a job: its step in the turn says "Waiting" and opens
-        // the Terminal, where it can be stopped.
-        let running = processes.filter { $0.isRunning && !$0.awaitsReply }
+        let running = processes.filter(\.isRunning)
         switch running.count {
         case 0: self = .hidden
         case 1: self = .one(id: running[0].id, name: running[0].name, startedAt: running[0].startedAt)

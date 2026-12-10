@@ -46,7 +46,8 @@ private struct ProcessList: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private var processes: [BackgroundProcess] { conversation.processTracker.processes }
+    /// Messages to other Bots aren't Terminal jobs: their steps open those Bots' chats.
+    private var processes: [BackgroundProcess] { conversation.processTracker.jobs }
 
     private var running: [BackgroundProcess] {
         processes.filter(\.isRunning).sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }
@@ -213,8 +214,6 @@ private struct ProcessRow: View {
         case .running:
             if process.isStopping {
                 parts.append(String(localized: "Stopping…"))
-            } else if process.awaitsReply {
-                parts.append(process.stateLabel(now: now))
             } else if let time = process.duration(now: now) {
                 parts.append(String(localized: "Running \(BackgroundProcess.durationText(time))"))
             } else {
