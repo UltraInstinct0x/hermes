@@ -5346,10 +5346,7 @@ extension ConversationModel {
         if sessionID != nil {
             return try await attachForSend()
         }
-        let created = try await roster.request("session.create", [
-            "profile": .string(botName), "title": .string(botChatTitle),
-            "hidden": .bool(true), "follow_profile_config": .bool(true),
-        ])
+        let created = try await roster.createBotChat(profile: botName, title: botChatTitle)
         guard let runtime = created["session_id"]?.stringValue else {
             throw HermesError.invalidResponse("session.create")
         }

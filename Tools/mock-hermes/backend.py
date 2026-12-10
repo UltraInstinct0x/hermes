@@ -1234,7 +1234,7 @@ def ensure_row(sid):
     stored = runtime["stored"]
     if stored not in STORED:
         add_session(runtime["profile"], runtime["pending_title"] or "Untitled", hidden=runtime["pending_hidden"],
-                    source="desktop", sid=stored)
+                    source=runtime.get("source", "desktop"), sid=stored)
     return stored
 
 
@@ -2443,11 +2443,18 @@ def method_profiles_create(params):
             "model_set": False, "mirrored": {"env": True, "auth": "shared", "model_inherited": True, "voice": False}}
 
 
-def new_runtime(stored, profile, *, title=None, hidden=False):
+# A create's `source` -> the platform the session runs as (gateway/session_policy.py `SURFACES`): a create without
+# one is filed as `cli`, whose hint tells the model Markdown doesn't render; `gui` is the desktop. The legacy
+# dispatcher's own platform names (`desktop`) are kept as they are.
+SURFACES = {"cli": "cli", "tui": "tui", "gui": "desktop", "acp": "acp", "tool": "cli", "oneshot": "cli"}
+
+
+def new_runtime(stored, profile, *, title=None, hidden=False, source="desktop"):
     sid = uuid.uuid4().hex[:8]
     # `epoch`: the session's replay epoch (gateway/session_events.py@v0.23.4 `SessionEvents.epoch`).
     RUNTIME[sid] = {"stored": stored, "profile": profile, "running": False, "interrupt": False, "seq": 0, "ring": [],
-                    "epoch": uuid.uuid4().hex, "pending_title": title, "pending_hidden": hidden, "peers": set()}
+                    "epoch": uuid.uuid4().hex, "pending_title": title, "pending_hidden": hidden, "peers": set(),
+                    "source": source}
     return sid
 
 
@@ -2558,7 +2565,9 @@ def method_session_create(params):
             return {"session_id": sid, "stored_session_id": stored, "message_count": len(messages), "messages": [],
                     "info": {"model": PROFILES[profile]["model"], "running": RUNTIME[sid]["running"]}}
         stored = new_id()
-        sid = new_runtime(stored, profile, title=params.get("title") or None, hidden=bool(params.get("hidden")))
+        asked = params.get("source") or "cli"
+        sid = new_runtime(stored, profile, title=params.get("title") or None, hidden=bool(params.get("hidden")),
+                          source=SURFACES.get(asked, asked))
         if key:
             CREATED[key] = (sid, now)
     return {"session_id": sid, "stored_session_id": stored, "message_count": 0, "messages": [],
@@ -3562,6 +3571,7 @@ class Handler(BaseHTTPRequestHandler):
                 if session is None:
                     return self.send_json(404, {"detail": "Session not found"})
                 return self.send_json(200, {"id": sid, "title": session["title"], "profile": profile,
+                                            "source": session["source"],
                                             "started_at": session["started_at"], "last_activity_at": session["last_active"],
                                             "last_read_at": session.get("last_read_at"),
                                             "runtime_revision": session.get("revision", 0), "runtime_generation": 0})
@@ -4065,7 +4075,8 @@ class Handler(BaseHTTPRequestHandler):
         if method in ("session.list", "session.create") and CONFIG.get("session_authority"):
             asked = frame.get("params") or {}
             print(f"[backend] {method} profile={asked.get('profile') or '(own)'} title={asked.get('title')!r} "
-                  f"hidden={bool(asked.get('hidden') or asked.get('include_hidden'))}", flush=True)
+                  f"hidden={bool(asked.get('hidden') or asked.get('include_hidden'))} source={asked.get('source')!r}",
+                  flush=True)
         # /api/mock/lose-answer: this request's answer never comes, the socket dies instead, with the
         # request taken (it ran) or not (it never got here).
         with LOCK:

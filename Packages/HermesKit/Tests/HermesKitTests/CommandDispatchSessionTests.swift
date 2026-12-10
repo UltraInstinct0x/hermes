@@ -129,7 +129,7 @@ struct CommandDispatchSessionTests {
         #expect(calls.map(\.0) == ["session.list", "session.create"], "no session.title: the authority has none")
         #expect(calls[0].1["profile"] == nil, "the gateway's own profile goes without one")
         #expect(calls[1].1 == [
-            "title": .string(botChatTitle), "hidden": true, "follow_profile_config": true,
+            "title": .string(botChatTitle), "hidden": true, "follow_profile_config": true, "source": "gui",
         ])
     }
 

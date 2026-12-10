@@ -1465,6 +1465,14 @@ final class BotRoster {
         try await liveSocket().request(method, params, timeout: timeout)
     }
 
+    /// A Bot's Bot Chat (`session.create`), with the `source` the socket carrying it takes
+    /// (`BotChatCreate`): read from that socket, since a reconnect may reach another Hermes.
+    func createBotChat(profile: String, title: String) async throws -> JSONValue {
+        let socket = try await liveSocket()
+        let params = BotChatCreate.params(profile: profile, title: title, sessionAuthority: await socket.sessionAuthority)
+        return try await socket.request("session.create", params)
+    }
+
     /// One message's `prompt.submit`, with the params the socket carrying it takes
     /// (`PromptSubmitContract`): read from that socket, since a reconnect may reach another Hermes.
     func submitPrompt(_ submit: PromptSubmitContract, timeout: Duration = .seconds(60)) async throws -> JSONValue {
