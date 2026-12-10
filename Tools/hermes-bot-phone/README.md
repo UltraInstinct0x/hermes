@@ -22,6 +22,7 @@ phone status are not part of this first slice.
 | Neo's routes | `dashboard/plugin_api.py`, `/api/plugins/hermes-bot-phone/*` | `hermes serve` |
 | the wake | `wake.py`, through `hermes-bot-push`'s intake | the Bot's process, a daemon thread |
 | telling the asking chat | `tell.py`, a poller started by `register()` | the gateway (each profile's copy) |
+| telling the chat that raised a Board card | `board.py`, `<hermes root>/hermes-bot-phone/board.sqlite3` (0600), read by the same poller | the gateway (each profile's copy) |
 | the push | `Box/bff/push-planner.mjs`, event `phone.changes` | the BFF |
 
 ### Tools
@@ -92,6 +93,41 @@ A tell no host took (the chat isn't a live session, the permission is off, the g
 after 30 s, 2 min, 10 min and 30 min, then left to `pending` and the next write's `earlier_changes`. A Bot that read
 the outcome in `pending` before the poll isn't told again.
 
+### Telling the chat that raised a Board card
+
+The same rule for Board cards (decision (a), S35 §4.3's fallback): when the person answers a card in Needs You, the
+chat that made the card hears it at once. Neo answers with a comment (author `dashboard`) and then moves the card to
+Ready, which unblocks it; the dispatcher starts a worker, and core's notifier never wakes the origin chat for
+`unblocked` (`gateway/kanban_watchers_notifier.py:47-50`). `board.py` fills that gap. The worker run is unchanged.
+
+- **Where the chat comes from.** A `post_tool_call` hook records, for each successful `kanban_create`, the route key
+  bound for the turn that called it (`bound_session_key()`, as a phone change records it) and the profile. Core emits
+  that hook from the agent's tool executor on the turn's thread (`agent/tool_executor.py:304-317` →
+  `agent/inline_tool_executors.py:35-52`) and runs the callback in a copy of that context
+  (`hermes_cli/plugins_dispatch.py:388`), through the plugin manager of the turn's profile
+  (`hermes_cli/plugins.py:924-943`, `:1125-1152`). Only the gateway records (the process
+  that can tell the chat later; `hermes serve`'s desktop host records nothing). A dispatcher worker
+  (`HERMES_KANBAN_TASK`) records nothing either; its cards are traced back through the `created` event's `creator_task_id`
+  while the session stays the same, at most 6 cards up, as Neo's `BoardCardChatOwner` does.
+- **What counts as an answer.** An `unblocked` event whose cycle, from the latest move into Blocked before it, was a
+  block waiting on the person (`needs_input`, `capability`, or untyped, as Needs You counts them) and holds a
+  comment from the person: author `dashboard` (Neo, the web Board) or `desktop` (the desktop app). A Bot's comment carries its profile name and never counts. The answer is keyed on its
+  `unblocked` event: two comments before one move are one answer (the latest is quoted), a card that blocks and is
+  answered again is a new one.
+- **Reading the boards.** Each tick (3 s) reads every board's `kanban.db` read-only (the paths core's notifier uses)
+  for `unblocked` events after this profile's cursor. A board seen for the first time is only marked, so answers
+  from before the plugin looked are never told.
+- **Telling.** Each profile's copy claims only its own chats' answers. Claiming marks the answer told before the turn
+  is asked for. A card that is done, archived or gone by then is skipped: its worker finished, and core's notifier
+  tells the chat that. A note no host took is tried again after 30 s, 2 min, 10 min and 30 min, then given up
+  quietly.
+- **The note.** `[Board card t_… answered: "<the first 200 characters of the answer>"]`, then that it is automatic,
+  that the card's worker carries on with the answer, so the Bot must not redo that work or comment on, unblock or
+  complete the card, and that it may reply with exactly `[SILENT]`. The answer text is read from the card when the
+  note is made; `board.sqlite3` keeps no answer text.
+- **Not told.** A card made outside a chat's turn (the CLI, the dashboard, cron), one made before this version, and
+  answers in a profile without this plugin.
+
 ### The wake
 
 After queueing, the tool posts `{type: "phone.changes", changeId, kind, auto, title, summary, deviceId, expiresAt,
@@ -121,6 +157,9 @@ the random sharing id, and the sealed part's length. If the extension can't open
 wrong key), the notification keeps the kind-level text, and Approve / Decline still answer the change by id.
 
 ## Deploy (for Goku; nothing here has been deployed)
+
+Upgrading from 0.2.0: nothing to migrate. `board.sqlite3` is created on the gateway's first tick, and only cards made
+after the restart are told. The gateway flag is the same one as 0.2.0's.
 
 Upgrading from 0.1.0: the store moves to schema 2 by itself on first open (new columns, no data change). Add
 `plugins.entries.hermes-bot-phone.allow_gateway_injection: true` to every profile config that enables the plugin

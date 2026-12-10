@@ -164,3 +164,78 @@ def test_without_the_permission_core_starts_no_turn(gateway):
         assert teller.tick() == 0 and host.turns == []
     finally:
         (HOME / "config.yaml").write_text(CONFIG.format(grant=GRANT))
+
+
+def _card_from_chat(hermes, key: str, *, worker: bool = False) -> str:
+    """A card made by kanban_create in a chat's turn: core's post_tool_call reaches the plugin with the turn's key."""
+    import os
+
+    from gateway.session_context import scoped_session_key
+    from hermes_cli import kanban_db, kanban_db_connect
+
+    kanban_db.init_db()
+    with kanban_db_connect.connect_closing() as conn:
+        task_id = kanban_db.create_task(conn, title="Pick a venue", assignee="hermesbot", created_by="default",
+                                        session_id="sess-live")
+    if worker:
+        os.environ["HERMES_KANBAN_TASK"] = "t_worker"
+    try:
+        with scoped_session_key(key):
+            hermes.invoke_hook("post_tool_call", tool_name="kanban_create", args={"title": "Pick a venue"},
+                               result=json.dumps({"ok": True, "task_id": task_id}), session_id="sess-live",
+                               task_id="", tool_call_id="call-1", turn_id="turn-1", duration_ms=3, status="ok")
+    finally:
+        os.environ.pop("HERMES_KANBAN_TASK", None)
+    with kanban_db_connect.connect_closing() as conn:
+        assert kanban_db.block_task(conn, task_id, kind="needs_input", reason="Which venue?")
+    return task_id
+
+
+def _answer_in_needs_you(task_id: str, author: str = "dashboard") -> None:
+    from hermes_cli import kanban_db, kanban_db_connect
+
+    with kanban_db_connect.connect_closing() as conn:
+        kanban_db.add_comment(conn, task_id, author, "The second venue")
+        assert kanban_db.unblock_task(conn, task_id)
+
+
+def test_a_board_answer_starts_one_turn_through_core(hermes, gateway):
+    host, teller = gateway
+    task_id = _card_from_chat(hermes, "agent:main:local:dm:sess-live")
+    teller.tick()  # the first look marks where the board is
+    _answer_in_needs_you(task_id)
+    assert teller.tick() == 1 and teller.tick() == 0
+    [turn] = host.turns
+    assert turn["session_key"] == "agent:main:local:dm:sess-live" and turn["plugin_id"] == "hermes-bot-phone"
+    assert turn["content"].startswith(f'[Board card {task_id} answered: "The second venue"]')
+
+
+def test_a_board_answer_for_a_chat_that_is_gone_gets_no_turn(hermes, gateway):
+    host, teller = gateway
+    task_id = _card_from_chat(hermes, "agent:main:local:dm:sess-deleted")
+    teller.tick()
+    _answer_in_needs_you(task_id)
+    assert teller.tick() == 0 and host.turns == []
+
+
+def test_a_bots_comment_and_a_workers_card_start_no_turn(hermes, gateway):
+    host, teller = gateway
+    bot = _card_from_chat(hermes, "agent:main:local:dm:sess-live")
+    worker = _card_from_chat(hermes, "agent:main:local:dm:sess-live", worker=True)
+    teller.tick()
+    _answer_in_needs_you(bot, author="default")  # kanban_comment from the root profile's Bot
+    _answer_in_needs_you(worker)  # a card a dispatcher worker made records no chat of its own
+    assert teller.tick() == 0 and host.turns == []
+
+
+def test_a_card_made_outside_the_gateway_records_no_chat(hermes):
+    """``hermes serve`` (no gateway plugin-turn host) loads the plugin too; it records nothing it couldn't tell."""
+    import sqlite3
+
+    _card_from_chat(hermes, "agent:main:local:dm:sess-serve")
+    path = HOME / "hermes-bot-phone" / "board.sqlite3"
+    keys = []
+    if path.exists():
+        with sqlite3.connect(path) as db:
+            keys = [row[0] for row in db.execute("SELECT session_key FROM origins")]
+    assert "agent:main:local:dm:sess-serve" not in keys
