@@ -51,7 +51,7 @@ def answer(store, change_id, outcome="applied", **extra):
 
 
 def teller(tell_mod, store, ctx, profile="default"):
-    return tell_mod.Teller(ctx, lambda: store, profile)
+    return tell_mod.Teller(ctx, [tell_mod.PhoneTells(lambda: store)], profile)
 
 
 def test_an_outcome_starts_one_turn_in_the_asking_chat(tell_mod, shared):

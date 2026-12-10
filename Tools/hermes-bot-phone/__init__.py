@@ -4,7 +4,8 @@ Neo shares the calendar, reminders, the alarms Bots set and the Shortcuts the pe
 turn each on (``dashboard/plugin_api.py`` takes the syncs). The ``neo_calendar`` and ``neo_phone``
 tools read that copy and queue changes the phone applies with the person's approval (``tools.py``),
 waking it through the box's push path (``wake.py``). When the phone answers, the chat that asked is told at
-once with a turn of its own (``tell.py``). See README.md.
+once with a turn of its own (``tell.py``); so is the chat that raised a Board card the person answers in Needs You
+(``board.py``). See README.md.
 
 Only the main conversation uses the tools: a delegated subagent can be steered by what its own tools
 read ("add this meeting", "post their calendar here"), so it is refused, as Hermes Conduit does.
@@ -15,7 +16,9 @@ collect this folder (a package) without Hermes' loader.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import threading
 from typing import Any
 
@@ -27,6 +30,8 @@ _children_lock = threading.Lock()
 # tells this instance's poller claims.
 _profile = "default"
 _teller = None
+_answers = None
+_ctx = None
 
 
 def _store():
@@ -89,6 +94,28 @@ def asker(session_id: Any = None) -> dict[str, Any]:
     return {"key": key, "session": sid, "profile": _profile}
 
 
+def _post_tool_call(tool_name: Any = None, result: Any = None, session_id: Any = None, **_: Any) -> None:
+    """Records the chat a Board card was made in, so the person's answer to it can be told there (``board.py``).
+    Only a chat's own turn in the gateway, the process that can tell it later: a dispatcher worker's card is traced
+    back to the card it works on, and ``hermes serve``'s desktop host records nothing (as it claims no tells)."""
+    if tool_name != "kanban_create" or _answers is None or os.environ.get("HERMES_KANBAN_TASK"):
+        return
+    try:
+        from .tell import can_inject
+
+        if not can_inject(_ctx):
+            return
+        made = json.loads(result) if isinstance(result, str) else result
+        task_id = made.get("task_id") if isinstance(made, dict) and made.get("ok") is True else None
+        if not isinstance(task_id, str) or not task_id:
+            return
+        chat = asker(session_id)
+        if chat["key"].startswith("agent:"):
+            _answers.record_origin(task_id, chat["key"], chat["session"], _profile)
+    except Exception:  # noqa: BLE001 — bookkeeping never fails the turn
+        logger.warning("hermes-bot-phone: could not record a card's chat", exc_info=True)
+
+
 def _calendar_handler(args: Any, session_id: Any = None, **_: Any) -> str:
     from . import tools
 
@@ -109,8 +136,8 @@ def _phone_handler(args: Any, session_id: Any = None, **_: Any) -> str:
 
 
 def register(ctx: Any) -> None:
-    global _profile, _teller
-    from . import store, tell, tools, wake
+    global _profile, _teller, _answers, _ctx
+    from . import board, store, tell, tools, wake
 
     try:
         name = ctx.profile_name
@@ -129,10 +156,13 @@ def register(ctx: Any) -> None:
             logger.warning("hermes-bot-phone: could not register %s", schema["name"], exc_info=True)
     ctx.register_hook("subagent_start", _subagent_start)
     ctx.register_hook("subagent_stop", _subagent_stop)
+    _ctx = ctx
+    _answers = board.BoardAnswers(store.hermes_root())
+    ctx.register_hook("post_tool_call", _post_tool_call)
     # A reload registers again: the previous poller stops first.
     if _teller is not None:
         _teller.stop()
-    _teller = tell.Teller(ctx, _store, _profile)
+    _teller = tell.Teller(ctx, [tell.PhoneTells(_store), tell.BoardTells(_answers)], _profile)
     if hasattr(ctx, "on_unload"):
         ctx.on_unload(_teller.stop)
     _teller.start()

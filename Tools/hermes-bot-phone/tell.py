@@ -14,13 +14,16 @@ A tell is claimed (marked told) before the turn is asked for, so it never runs t
 after a crash. One no host took is tried again a few times (the chat may be opened later), then left to ``pending``
 and ``earlier_changes``. The turn is a machinery turn (an internal event), so a bare ``[SILENT]`` reply stays out of
 the chat, as for any notification turn.
+
+The same poller tells the chat that raised a Board card when the person answers the card in Needs You
+(``board.py``): each source hands it claimed notes, and a note no host took goes back to its source.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 from .store import CALENDAR_CHANGE_KINDS, PhoneStore
 
@@ -54,36 +57,103 @@ def can_inject(ctx: Any) -> bool:
     return True if gateway is None else bool(gateway)
 
 
-class Teller:
-    def __init__(self, ctx: Any, store: Callable[[], PhoneStore], profile: str, *, interval: float = POLL_S) -> None:
-        self.ctx = ctx
+class Source(Protocol):
+    """What the teller tells: ``due`` is a cheap check, ``claim`` marks items told and answers
+    ``(ref, session_key, note, what)`` for each, and ``release`` puts back one no host took."""
+
+    name: str
+    given_up: str
+
+    def due(self, profile: str) -> bool: ...
+
+    def claim(self, profile: str) -> list[tuple[Any, str, str, str]]: ...
+
+    def release(self, ref: Any) -> str: ...
+
+
+class PhoneTells:
+    """The phone's outcomes (``store.py``)."""
+
+    name = "phone outcome"
+    given_up = "left to pending"
+
+    def __init__(self, store: Callable[[], PhoneStore]) -> None:
         self.store = store
+
+    def due(self, profile: str) -> bool:
+        return self.store().tells_due(profile)
+
+    def claim(self, profile: str) -> list[tuple[Any, str, str, str]]:
+        return [(c["change_id"], c["session_key"], note(c), f"the outcome of {c['change_id']}")
+                for c in self.store().claim_tells(profile)]
+
+    def release(self, ref: Any) -> str:
+        return self.store().release_tell(ref)
+
+
+class BoardTells:
+    """The person's answers to Board cards (``board.py``)."""
+
+    name = "board answer"
+    given_up = "given up"
+
+    def __init__(self, answers: Any) -> None:
+        self.answers = answers
+
+    def due(self, profile: str) -> bool:
+        return self.answers.tells_due(profile)
+
+    def claim(self, profile: str) -> list[tuple[Any, str, str, str]]:
+        return [(a["ref"], a["session_key"], a["note"], f"the answer to {a['task_id']}")
+                for a in self.answers.claim_tells(profile)]
+
+    def release(self, ref: Any) -> str:
+        return self.answers.release_tell(ref)
+
+
+class Teller:
+    def __init__(self, ctx: Any, sources: list[Source], profile: str, *, interval: float = POLL_S) -> None:
+        self.ctx = ctx
+        self.sources = list(sources)
         self.profile = profile
         self.interval = interval
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_error = ""
+        self._source_errors: dict[str, str] = {}
 
     def tick(self) -> int:
         """One pass: tells what is due for this profile. Answers how many turns a host took."""
         if not can_inject(self.ctx):
             return 0
-        store = self.store()
-        if not store.tells_due(self.profile):
+        told = 0
+        for source in self.sources:
+            try:
+                told += self._tell(source)
+                self._source_errors.pop(source.name, None)
+            except Exception as error:  # noqa: BLE001 — one source failing never stops the other
+                name = type(error).__name__
+                if self._source_errors.get(source.name) != name:
+                    logger.warning("hermes-bot-phone: telling %ss failed (%s)", source.name, name)
+                self._source_errors[source.name] = name
+        return told
+
+    def _tell(self, source: Source) -> int:
+        if not source.due(self.profile):
             return 0
         told = 0
-        for change in store.claim_tells(self.profile):
+        for ref, session_key, text, what in source.claim(self.profile):
             try:
-                taken = bool(self.ctx.inject_message(note(change), session_key=change["session_key"]))
+                taken = bool(self.ctx.inject_message(text, session_key=session_key))
             except Exception as error:  # noqa: BLE001 — a host that raises took nothing
                 logger.warning("hermes-bot-phone: telling the chat failed (%s)", type(error).__name__)
                 taken = False
             if taken:
                 told += 1
                 continue
-            state = store.release_tell(change["change_id"])
-            logger.info("hermes-bot-phone: no host took the outcome of %s; %s", change["change_id"],
-                        "trying again later" if state == "due" else "left to pending")
+            state = source.release(ref)
+            logger.info("hermes-bot-phone: no host took %s; %s", what,
+                        "trying again later" if state == "due" else source.given_up)
         return told
 
     def _run(self) -> None:

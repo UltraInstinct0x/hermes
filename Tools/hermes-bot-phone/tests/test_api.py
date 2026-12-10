@@ -59,5 +59,5 @@ def test_forget_and_info(client):
     client.post(f"{PREFIX}/sync", json=snapshot())
     assert client.post(f"{PREFIX}/forget", json={"device_id": "dev-0123456789"}).json() == {"ok": True, "forgotten": True}
     info = client.get(f"{PREFIX}/info").json()
-    assert info["ok"] is True and info["version"] == "0.2.0"
+    assert info["ok"] is True and info["version"] == "0.3.0"
     assert info["wake"] in ("no_push_plugin", "no_secret", "ready")
