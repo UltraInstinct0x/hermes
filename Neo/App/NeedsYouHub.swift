@@ -60,11 +60,11 @@ struct NeedsYouHub: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if let snapshot = feed.snapshot {
-                    ForEach(items(open: snapshot.open)) { item in
+                if feed.snapshot != nil || !boards.requests.isEmpty || !boards.unreadGateways.isEmpty {
+                    ForEach(items(open: feed.snapshot?.open ?? [])) { item in
                         content(for: item)
                     }
-                    if feed.moreHistory, !(snapshot.sources ?? []).isEmpty {
+                    if feed.moreHistory, !(feed.snapshot?.sources ?? []).isEmpty {
                         Button("Load earlier", systemImage: "clock") {
                             Task { await feed.loadEarlier(workspaces) }
                         }
@@ -151,20 +151,22 @@ struct NeedsYouHub: View {
         items += unlinked.map(Item.unlinked)
         items += pending
         items += cards
-        if pending.isEmpty, cards.isEmpty, chats.isEmpty, unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards {
+        if feed.snapshot != nil, boards.hasLoaded, pending.isEmpty, cards.isEmpty, chats.isEmpty,
+           unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards {
             items.append(.caughtUp)
         }
         if !chats.isEmpty { items += [.waiting] + chats }
         items.append(.history)
-        items += boards.receipts.map(Item.boardReceipt)
         let now = Date.now
-        let byDay = Dictionary(grouping: feed.hubHistory) {
+        let history = feed.hubHistory.map { (date: $0.date, item: Item.card($0.row, date: $0.date, pending: false)) }
+            + boards.receipts.map { (date: $0.date, item: Item.boardReceipt($0)) }
+        let byDay = Dictionary(grouping: history) {
             RequestHistory.Day(date: $0.date, now: now, calendar: calendar)
         }
         for day in RequestHistory.Day.allCases {
             guard let entries = byDay[day] else { continue }
             items.append(.day(day))
-            items += entries.map { .card($0.row, date: $0.date, pending: false) }
+            items += entries.sorted { $0.date > $1.date }.map(\.item)
         }
         return items
     }
@@ -192,7 +194,7 @@ struct NeedsYouHub: View {
             let status = SetupStatus.unknown(id: "needs-you.coverage", title: String(localized: "Request sources"),
                                              reason: String(localized: "Couldn't check everything. \(reason)"))
             SetupNote(status: status, actionTitle: feed.isChecking ? String(localized: "Checking…") : String(localized: "Check again")) {
-                Task { await app.refreshLedger() }
+                Task { await feed.refresh(workspaces) }
             }
             .disabled(feed.isChecking)
             .accessibilityIdentifier("needsYou.uncheckedSources")
@@ -200,10 +202,10 @@ struct NeedsYouHub: View {
             let names = boards.unreadGateways.map(VisibleText.of).joined(separator: ", ")
             let status = SetupStatus.unknown(id: "needs-you.boards", title: String(localized: "Board"),
                                              reason: String(localized: "Couldn't read the Board on \(names). Cards waiting there may be missing."))
-            SetupNote(status: status, actionTitle: feed.isChecking ? String(localized: "Checking…") : String(localized: "Check again")) {
-                Task { await app.refreshLedger() }
+            SetupNote(status: status, actionTitle: boards.isChecking ? String(localized: "Checking…") : String(localized: "Check again")) {
+                Task { await boards.refresh(workspaces) }
             }
-            .disabled(feed.isChecking)
+            .disabled(boards.isChecking)
             .accessibilityIdentifier("needsYou.unreadBoards")
         case .unlinked(let workspace):
             let status = GatewaySetup.needsBotMode(id: "needs-you.\(workspace.id)", title: String(localized: "Needs You"),
@@ -292,7 +294,7 @@ struct NeedsYouHub: View {
         switch day {
         case .today: "Today"
         case .yesterday: "Yesterday"
-        case .earlier: "Earlier"
+        case .earlier: "Older"
         }
     }
 }

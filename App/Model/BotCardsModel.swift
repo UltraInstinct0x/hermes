@@ -65,7 +65,6 @@ final class BotCardsModel {
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var sources: [String: BotTaskStrip.Source] = [:]
     @ObservationIgnored private var failedSlugs: Set<String> = []
-    @ObservationIgnored private var workflow: BoardWorkflow?
     @ObservationIgnored private var hasLoaded = false
     @ObservationIgnored private var viewers = 0
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -195,10 +194,12 @@ final class BotCardsModel {
         guard let client else { return }
         let first = !hasLoaded
         do {
-            async let workflowCall = client.boardWorkflow()
+            async let workflowCall = try? client.boardWorkflow()
             let boards = try await client.boards()
-            let workflow = try await workflowCall
-            self.workflow = workflow
+            // The move rules aren't needed to read cards. Without them, show the cards
+            // without offering any moves.
+            let workflow = await workflowCall ?? BoardWorkflow(columns: [], manual: [:])
+            try Task.checkCancellation()
             order = boards.map(\.slug)
             sources = sources.filter { order.contains($0.key) }
             if first { pendingBoards = boards.count }
@@ -223,6 +224,8 @@ final class BotCardsModel {
                     } else if sources[board.slug] == nil {
                         // A later read that fails keeps the last cards and says nothing.
                         failedSlugs.insert(board.slug)
+                    } else {
+                        sources[board.slug]?.workflow = workflow
                     }
                     if first { pendingBoards = max(0, pendingBoards - 1) }
                     now = .now

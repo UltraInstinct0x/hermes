@@ -143,7 +143,7 @@ struct NeedsYouCard: View {
             workspace?.session(forKey: workspace?.unreadKey(forStoredSession: id) ?? id)?.displayTitle
         }
         let isExpanded = pending && expanded
-        let summary = VStack(alignment: .leading, spacing: 5) {
+        let summary = VStack(alignment: .leading, spacing: hubDate == nil ? 5 : 8) {
             if hubDate == nil {
                 HStack(spacing: 6) {
                     if let bot, let roster = workspace?.roster {
@@ -164,9 +164,8 @@ struct NeedsYouCard: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("needsYou.request")
             } else {
-                Label(title(row), systemImage: row.kind == "approval" ? "exclamationmark.shield" : "questionmark.bubble")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(pending ? (row.kind == "approval" ? Theme.warning : Theme.primaryText) : Theme.secondaryText)
+                TagLabel(title: title(row), symbol: row.kind == "approval" ? "exclamationmark.shield" : "questionmark.bubble",
+                         style: pending ? .warning : .neutral)
                     .accessibilityIdentifier("needsYou.request")
             }
             if isExpanded, let command = names?.approval?.command {
@@ -184,7 +183,8 @@ struct NeedsYouCard: View {
             } else if let prompt = names?.clarification?.question.question ?? row.prompt, !prompt.isEmpty {
                 if hubDate == nil || !isExpanded || row.kind == "approval" {
                     Text(VisibleText.of(prompt))
-                        .font(.footnote)
+                        .font(hubDate == nil ? .footnote : .subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
                         .lineLimit(isExpanded && row.kind != "approval" ? nil : 3)
                 }
                 if isExpanded, row.kind == "approval", hubDate == nil {
@@ -205,7 +205,7 @@ struct NeedsYouCard: View {
                 }
             }
         }
-        return VStack(alignment: .leading, spacing: 12) {
+        let card = VStack(alignment: .leading, spacing: 12) {
             if pending {
                 Button {
                     withAnimation(hubDate != nil && !reduceMotion ? Theme.cardMotion : nil) { expanded.toggle() }
@@ -234,14 +234,21 @@ struct NeedsYouCard: View {
                 sourceLine(asker: asker, chat: chat, workspace: workspace, date: hubDate)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: hubDate == nil ? SidebarMetrics.rowRadius : Theme.Radius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: hubDate == nil ? SidebarMetrics.rowRadius : Theme.Radius.card)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
+        return Group {
+            if hubDate != nil {
+                card.frame(maxWidth: .infinity, alignment: .leading)
+                    .boardCardSurface()
+            } else {
+                card.padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: SidebarMetrics.rowRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: SidebarMetrics.rowRadius)
+                            .strokeBorder(Theme.hairline, lineWidth: 1)
+                    }
+                    .padding(.vertical, 4)
+            }
         }
-        .padding(.vertical, 4)
         .listRowInsets(EdgeInsets(top: 0, leading: SidebarMetrics.listInset, bottom: 0, trailing: SidebarMetrics.listInset))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
