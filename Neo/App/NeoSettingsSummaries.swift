@@ -22,7 +22,7 @@ extension MemoryModel {
 
 extension PasswordsModel {
     var settingsSummary: String {
-        guard hasLoaded, isOnline, !needsBotMode, !needsNewerHermes, loadError == nil else { return summary }
+        guard hasLoaded, isOnline, !needsBotMode, !needsNewerHermes, loadFailure == nil else { return summary }
         return String(localized: "Manage logins and password managers")
     }
 }

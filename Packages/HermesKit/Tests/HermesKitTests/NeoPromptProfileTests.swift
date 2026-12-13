@@ -92,12 +92,12 @@ struct NeoNotificationAnswerTests {
     @Test func aSecondaryBotNotificationAnswerCarriesItsProfile() throws {
         let approvalSnapshot = Self.snapshot(prompts: [Self.approvalPrompt("apr_1")])
         let approvalCall = try call(NotificationAnswer.approval(requestID: "apr_1", choice: .once, sessionID: Self.stored,
-                                                                profile: "writer", snapshot: approvalSnapshot))
+                                                                snapshot: approvalSnapshot, profile: "writer"))
         #expect(approvalCall.params["profile"] == .string("writer"))
 
         let questionSnapshot = Self.snapshot(prompts: [Self.clarifyPrompt("clr_a", question: "Ship it?", choices: ["Yes", "No"])])
         let questionCall = try call(NotificationAnswer.question(wanted: "Ship it?", answer: "Yes", sessionID: Self.stored,
-                                                                profile: "writer", snapshot: questionSnapshot))
+                                                                snapshot: questionSnapshot, profile: "writer"))
         #expect(questionCall.params["profile"] == .string("writer"))
     }
 }

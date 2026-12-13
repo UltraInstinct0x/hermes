@@ -374,6 +374,7 @@ public final class AudioGraph: @unchecked Sendable {
         try engine.start()
     }
 }
+#endif
 
 public enum AudioGraphError: LocalizedError, Equatable {
     /// There's no microphone input (no permission, or the role doesn't record).
@@ -384,12 +385,13 @@ public enum AudioGraphError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .noInput: "The microphone isn't available."
-        case .inputChanging: "The microphone is switching to another device. Try again in a moment."
+        case .noInput: String(localized: "The microphone isn't available.")
+        case .inputChanging: String(localized: "The microphone is switching to another device. Try again in a moment.")
         }
     }
 }
 
+#if !os(watchOS)
 /// A player node and its time-pitch unit, with the level of what it's playing.
 public final class AudioPlayerChain: @unchecked Sendable {
     public let id = UUID()

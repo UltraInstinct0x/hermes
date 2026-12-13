@@ -110,6 +110,7 @@ final class NeoTalkCall: TalkDisplay {
 
     var hint: String? { nil }
     var notice: String? { calls.session?.notice }
+    var problem: Problem? { nil }
     var isLoudRoom: Bool { false }
     var setupNote: SetupStatus? { nil }
     var isMuted: Bool { calls.isMuted }
