@@ -36,7 +36,7 @@ The same cards appear in Bots → Needs You for the selected gateway's visible, 
 profiles, without repeating the represented Bot row. Groups and unrepresented waiting Bots
 keep their existing rows. Responses recheck the exact request and use its owning profile;
 stale requests settle without sending. Earlier entries are receipts, not expandable controls.
-Earlier groups settlements into Today, Yesterday, and Earlier and can load older box entries.
+Earlier groups chat and Board receipts into Today, Yesterday, and Older and can load older box entries.
 The hub keeps Earlier visible next to an "All caught up" message when all sources were checked
 and nothing is pending. A gateway without Bot Mode offers a setup link instead. If a source
 couldn't be checked, the hub's note names it and why, using the names Setup uses: a gateway that
@@ -52,7 +52,8 @@ named: the box lists every profile under the Hermes root and reports the gateway
 refused Bot the app asks the gateway itself, through the box, and leaves the Bot out when it says
 `profile_mismatch` (`ProfileServing`). Any other refusal stays "refused access". One unreadable chat keeps its
 source unchecked, so the note stays until that chat opens again or leaves the list. Check Again
-reads every source again and reads "Checking…" until that read is published.
+reads chat request sources again and reads "Checking…" until that read is published,
+independently of the Boards.
 The box doesn't report outcomes or answerers. "Answer
 sent from this device" means the app wrote the answer, not that the gateway confirmed it won.
 Per-profile connection diagnostics stay out of this feed; setup details live in Settings.
@@ -102,8 +103,8 @@ there is no second inbox and nothing about them is kept on the device.
 - **Fixed choices.** Cards carry no machine-readable options yet (the S35 card contract has
   `type` and `subject_ref` only), so every answer is typed.
 - **Can't read a Board.** A gateway without the Board (no kanban plugin, or it's turned off) has
-  nothing to check. A Board that answers with an error is named in a note with Check Again,
-  separately from request sources.
+  nothing to check. A Board or card detail that answers with an error is named by gateway in a
+  note with its own Check Again. Other readable questions still count, even on the same board.
 
 ## Request Sources in Setup
 

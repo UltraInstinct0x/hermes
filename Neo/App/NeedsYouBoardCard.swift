@@ -40,23 +40,24 @@ struct NeedsYouBoardCard: View {
             if expanded { reply }
             NeedsYouBoardSource(app: app, request: request, date: request.askedAt)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.hairline, lineWidth: 1)
-        }
-        .padding(.vertical, 4)
+        .boardCardSurface()
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label(VisibleText.of(request.card.title), systemImage: "rectangle.stack")
+        VStack(alignment: .leading, spacing: 8) {
+            if let badge = BoardCopy.badge(for: .needsYou, checks: nil, now: .now) {
+                TagLabel(title: badge.title, symbol: badge.symbol, style: badge.style)
+            }
+            Text(VisibleText.of(request.card.title))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.primaryText)
+                .multilineTextAlignment(.leading)
                 .accessibilityIdentifier("needsYou.boardCard")
             Text(VisibleText.of(request.question))
                 .font(.footnote)
+                .foregroundStyle(Theme.secondaryText)
+                .multilineTextAlignment(.leading)
                 .lineLimit(expanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: expanded)
             if let error = feed.errors[request.id] {
@@ -126,12 +127,14 @@ struct NeedsYouBoardReceipt: View {
     let receipt: NeedsYouBoardFeed.Receipt
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label(VisibleText.of(receipt.request.card.title), systemImage: "rectangle.stack")
+        VStack(alignment: .leading, spacing: 8) {
+            TagLabel(title: String(localized: "Resolved"), symbol: "checkmark", style: .neutral)
+            Text(VisibleText.of(receipt.request.card.title))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
             Text(VisibleText.of(receipt.request.question))
                 .font(.footnote)
+                .foregroundStyle(Theme.secondaryText)
                 .lineLimit(3)
             if let answer = receipt.answer {
                 Text("You answered: \(VisibleText.of(answer))")
@@ -143,13 +146,8 @@ struct NeedsYouBoardReceipt: View {
                 .foregroundStyle(Theme.secondaryText)
             NeedsYouBoardSource(app: app, request: receipt.request, date: receipt.date)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.hairline, lineWidth: 1)
-        }
-        .padding(.vertical, 4)
+        .boardCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("needsYou.boardReceipt")
     }

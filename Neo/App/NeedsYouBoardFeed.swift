@@ -28,6 +28,7 @@ final class NeedsYouBoardFeed {
     /// Gateways whose Board couldn't be read on the last check, by name.
     private(set) var unreadGateways: [String] = []
     private(set) var hasLoaded = false
+    private(set) var isChecking = false
 
     #if os(iOS)
     @ObservationIgnored var requestsDidChange: (() -> Void)?
@@ -46,8 +47,10 @@ final class NeedsYouBoardFeed {
             await reading.value
             return
         }
+        isChecking = true
         let task = Task { [weak self] in
             guard let self else { return }
+            defer { isChecking = false }
             repeat {
                 needsRefresh = false
                 await read(latestWorkspaces)
@@ -242,21 +245,28 @@ final class NeedsYouBoardFeed {
         var requests: [BoardRequest] = []
         var failed = false
         for board in boards {
+            let snapshot: BoardSnapshot
             do {
-                let snapshot = try await client.board(board.slug)
-                for card in snapshot.lanes.flatMap(\.cards) where BoardRequest.isWaiting(card) {
-                    do {
-                        let detail = try await client.boardCard(card.id, board: board.slug)
-                        if let request = BoardRequest(gateway: gateway, board: board, detail: detail) { requests.append(request) }
-                    } catch BackendClient.Failure.http(404, _) {
-                        continue
-                    }
-                }
+                snapshot = try await client.board(board.slug)
             } catch is CancellationError {
                 return .cancelled
             } catch {
                 log.notice("board read: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
                 failed = true
+                continue
+            }
+            for card in snapshot.cards where BoardRequest.isWaiting(card) {
+                do {
+                    let detail = try await client.boardCard(card.id, board: board.slug)
+                    if let request = BoardRequest(gateway: gateway, board: board, detail: detail) { requests.append(request) }
+                } catch BackendClient.Failure.http(404, _) {
+                    continue
+                } catch is CancellationError {
+                    return .cancelled
+                } catch {
+                    log.notice("board card read: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
+                    failed = true
+                }
             }
         }
         return failed && requests.isEmpty ? .failed : .read(requests, complete: !failed)

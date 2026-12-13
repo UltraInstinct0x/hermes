@@ -81,6 +81,49 @@ final class NeoRequestCardUITests: XCTestCase {
         XCTAssertFalse(settled.buttons["needsYou.expand"].exists)
     }
 
+    @MainActor
+    func testBoardDetailFailureKeepsOtherQuestionsAndCheckAgainRecovers() async throws {
+        addTeardownBlock { @MainActor [self] in
+            _ = try await mock("fail", [:])
+            _ = try await mock("kanban/reset", [:])
+        }
+        let reset = try await mock("kanban/reset", [:])
+        XCTAssertEqual(reset, 200)
+        let blocked = try await mock("kanban/act", ["card": "t_2b6d8c3e", "action": "needs_input",
+                                                    "reason": "Which device should we show?"])
+        XCTAssertEqual(blocked, 200)
+        let failure = try await mock("fail", ["status": 500, "path": "/api/plugins/kanban/tasks/t_2b6d8c3e"])
+        XCTAssertEqual(failure, 200)
+
+        let app = try await launch([])
+        app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
+        let note = app.descendants(matching: .any)["needsYou.unreadBoards"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 60))
+        let video = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.boardExpand' AND label CONTAINS 'Record the 1.3 preview video'")).firstMatch
+        let listing = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.boardExpand' AND label CONTAINS 'Write the App Store listing'")).firstMatch
+        XCTAssertTrue(listing.waitForExistence(timeout: 10))
+        XCTAssertFalse(video.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.boardExpand' AND label CONTAINS 'Migrate settings to SwiftData'")).firstMatch.exists)
+
+        let restored = try await mock("fail", [:])
+        XCTAssertEqual(restored, 200)
+        note.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(video.waitForExistence(timeout: 10))
+        XCTAssertTrue(listing.exists)
+    }
+
+    @MainActor
+    func testBotChatStillShowsCardsWhenWorkflowReadFails() async throws {
+        addTeardownBlock { @MainActor [self] in _ = try await mock("fail", [:]) }
+        let failed = try await mock("fail", ["status": 500, "path": "/api/plugins/kanban/workflow"])
+        XCTAssertEqual(failed, 200)
+        let app = try await launch(["-HERMES_OPEN", "bot:writer"])
+        let cards = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cards,'")).firstMatch
+        XCTAssertTrue(cards.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't load cards")).firstMatch.exists)
+    }
+
     /// A Board card blocked on a question is a Needs You request: Reply and Continue adds the
     /// answer as a comment and moves the card to Ready (docs/neo-requests.md, Board questions).
     @MainActor
@@ -111,6 +154,7 @@ final class NeoRequestCardUITests: XCTestCase {
             let receipt = app.descendants(matching: .any)["needsYou.boardReceipt"].firstMatch
             for _ in 0..<4 where !receipt.isHittable { app.swipeUp() }
             XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Today"].exists)
             XCTAssertTrue(receipt.staticTexts["You answered: \(answer)"].exists)
             XCTAssertTrue(receipt.staticTexts["Answer sent. The card is back in Ready."].exists)
             attachScreenshot("needs-you-board-receipt-\(appearance)")

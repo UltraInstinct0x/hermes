@@ -4,6 +4,16 @@ import SwiftUI
 // The Board's blocks (`blocks/kanban.elyx`). Content, never glass: cards sit on surface fills;
 // only the bottom action bars and menus are glass. Ink is the only action tint.
 
+extension View {
+    func boardCardSurface(outline: Color = Theme.hairline, width: CGFloat = 0.5) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .background(Theme.surface, in: shape)
+            .overlay { shape.strokeBorder(outline, lineWidth: width) }
+    }
+}
+
 /// A Bot's face on the board, or a plain disc for a profile the roster doesn't know.
 struct BoardFace: View {
     let model: BoardModel
@@ -90,13 +100,7 @@ struct BoardCardView: View {
             }
             footer
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(outline.color, lineWidth: outline.width)
-        }
+        .boardCardSurface(outline: outline.color, width: outline.width)
         // Hover lifts the card with a stronger edge and a soft shadow; it never moves, so it
         // holds under Reduce Motion too (`docs/board.md` §6).
         .shadow(color: .black.opacity(isHovered && !isDimmed ? 0.08 : 0), radius: 6, y: 2)
