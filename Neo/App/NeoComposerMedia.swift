@@ -24,7 +24,6 @@ final class NeoComposerMedia {
     struct Presentation: ViewModifier {
         @Bindable var media: NeoComposerMedia
         let conversation: ConversationModel
-        @Binding var error: String?
 
         func body(content: Content) -> some View {
             content
@@ -55,7 +54,7 @@ final class NeoComposerMedia {
                     }
                 }
                 if failures, target.id == conversation.id {
-                    error = String(localized: "A photo couldn't be opened. Try picking it again.")
+                    target.attachProblems.append(.attachPicture(name: nil))
                 }
             }
         }
