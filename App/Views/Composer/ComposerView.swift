@@ -157,7 +157,7 @@ struct ComposerView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop.update($0) }
         }
         #if os(iOS) && HERMES_NEO
-        .modifier(NeoComposerMedia.Presentation(media: inlineMedia, conversation: conversation, error: $attachError))
+        .modifier(NeoComposerMedia.Presentation(media: inlineMedia, conversation: conversation))
         #else
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoSelection, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoSelection) { _, items in
