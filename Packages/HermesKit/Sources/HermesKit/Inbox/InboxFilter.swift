@@ -1,6 +1,7 @@
 import Foundation
 
-/// The same status choices for chats, Bots and group chats (`docs/inbox.md` §5).
+/// The status filters over the sidebar's list, the same for chats, Bots and group chats
+/// (`docs/inbox.md` §5). A waiting request belongs to Needs You, never to Running.
 public enum InboxFilter: String, CaseIterable, Sendable {
     case all, unread, needsYou, running
 
@@ -13,9 +14,11 @@ public enum InboxFilter: String, CaseIterable, Sendable {
         }
     }
 
-    public func matches(unread: Bool, activity: ActivityLine?) -> Bool {
+    /// A row's filter from its activity line. `runningElsewhere` is work the line doesn't show,
+    /// such as a Bot's background worker.
+    public func matches(unread: Bool, activity: ActivityLine?, runningElsewhere: Bool = false) -> Bool {
         let waiting: Bool
         if case .waiting? = activity { waiting = true } else { waiting = false }
-        return matches(unread: unread, needsYou: waiting, running: activity?.isLive == true)
+        return matches(unread: unread, needsYou: waiting, running: runningElsewhere || activity?.isLive == true)
     }
 }

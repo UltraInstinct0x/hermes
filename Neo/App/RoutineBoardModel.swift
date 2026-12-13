@@ -65,10 +65,10 @@ final class RoutineBoardModel {
     }
 
     /// The first change the gateway refused, said once: the gateway's own job's, else a Bot's.
-    var refusal: RoutineRefusal? {
-        if let change = tasks.refusal { return RoutineRefusal(bot: nil, change: change) }
+    var refusal: RoutineBoardRefusal? {
+        if let change = tasks.refusal { return RoutineBoardRefusal(bot: nil, change: change) }
         for bot in bots.map(\.name) {
-            if let change = models[bot]?.refusal { return RoutineRefusal(bot: bot, change: change) }
+            if let change = models[bot]?.refusal { return RoutineBoardRefusal(bot: bot, change: change) }
         }
         return nil
     }
@@ -106,7 +106,7 @@ final class RoutineBoardModel {
     /// The gateway's jobs only, while one runs or a Run Now waits (`TasksModel.refreshInterval`).
     func refreshGatewayJobs() async {
         await tasks.load(client: workspace?.client)
-        if tasks.loadError == nil { gaps.remove(.init(.routines, bot: nil)) }
+        if tasks.loadFailure == nil { gaps.remove(.init(.routines, bot: nil)) }
     }
 
     func tearDown() {
@@ -120,7 +120,7 @@ final class RoutineBoardModel {
         // Offline, a read only says why the list is empty: a list already shown stays.
         if workspace.connection.isOnline || tasks.jobs.isEmpty {
             await tasks.load(client: workspace.client)
-            if tasks.loadError != nil { gaps.insert(.init(.routines, bot: nil)) }
+            if tasks.loadFailure != nil { gaps.insert(.init(.routines, bot: nil)) }
         }
         guard let roster = workspace.roster, roster.isConnected else {
             self.gaps = gaps
@@ -153,7 +153,7 @@ final class RoutineBoardModel {
 }
 
 /// A change the gateway refused: to one of its own jobs (`bot` nil) or to a Bot's.
-struct RoutineRefusal: Identifiable {
+struct RoutineBoardRefusal: Identifiable {
     let bot: String?
     let change: RefusedChange
 

@@ -1,5 +1,18 @@
 # Neo drift (S36 §6.1)
 
+## Upstream sync to `555a389cf263`
+
+| Snapshot | Modified upstream files | High-churn files | Changed lines |
+| --- | ---: | ---: | ---: |
+| Before merge, Neo `2b3af9ff8612` | 96 | 31 | 2,493 |
+| After merge | 94 | 30 | 2,380 |
+
+Both rows use the command below against `upstream/main` at `555a389cf263` on 2026-12-13 UTC.
+The before comparison uses the old merge base, `5cf0a5435c65`; the after comparison uses the
+new upstream parent. The counts are lower after the sync but still above all three S36 targets.
+
+## S36 cleanup baseline
+
 | Snapshot | Modified upstream files | High-churn files | Changed lines |
 | --- | ---: | ---: | ---: |
 | S36 published baseline | 101 | 27 | 3,134 |
@@ -50,7 +63,7 @@ scheme. For iOS simulator test builds, use the HermesUITests scheme and
 `-destination 'generic/platform=iOS Simulator' build-for-testing`. The checked-in
 `Hermes.xcodeproj` and `project.yml` match upstream; do not regenerate them for Neo.
 
-## Remaining per-file drift
+## Per-file drift at the S36 cleanup baseline
 
 Additions and deletions come from the same `git diff --diff-filter=M --numstat
 $U...$N` comparison. The separate `Neo.xcodeproj` is new, not a modification to

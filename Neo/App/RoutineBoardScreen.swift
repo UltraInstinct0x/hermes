@@ -342,7 +342,7 @@ struct RoutineBoardScreen: View {
     }
 
     @ViewBuilder
-    private func refusalButtons(_ refusal: RoutineRefusal, model: RoutineBoardModel) -> some View {
+    private func refusalButtons(_ refusal: RoutineBoardRefusal, model: RoutineBoardModel) -> some View {
         if let bot = refusal.bot, let draft = model.model(for: bot)?.refusedDraft {
             Button("Edit Routine") {
                 model.model(for: bot)?.refusedDraft = nil

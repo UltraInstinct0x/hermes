@@ -818,8 +818,9 @@ struct LibraryResults: View {
         case .savedTitles: return String(localized: "Showing saved chats only. Connect to search everything.")
         case .titlesOnly:
             switch workspace.setup.facts.botMode {
-            case .signInNeeded, .refused: return String(localized: "Searching titles only. Sign in to Bot Mode to search what was said.")
-            case .connecting, .unreachable, .wrongServer: return String(localized: "Searching titles only until Bot Mode answers.")
+            case .stopped(let problem) where SetupFix(problem)?.action == .signIn:
+                return String(localized: "Searching titles only. Sign in to Bot Mode to search what was said.")
+            case .connecting, .stopped: return String(localized: "Searching titles only until Bot Mode answers.")
             case .notLinked, .online: return String(localized: "Searching titles only. Bot Mode searches what was said.")
             }
         case .titlesFirst: return String(localized: "Titles that match · searching what was said")

@@ -28,8 +28,8 @@ public enum SendFailure: Equatable, Sendable {
             if refusal.code == 5035 { .notSent }
             else if SendRefusal(refusal)?.action == .checkTheChat { .mayHaveArrived }
             else { .refused }
-        // Hermes refused a file on the way, or a compaction: nothing was submitted, so the message goes back.
-        case is FileRefusal, is CancellationError, is SessionCompaction.Refused:
+        // Hermes refused a file on the way: nothing was submitted, so the message goes back.
+        case is FileRefusal, is CancellationError:
             .refused
         default:
             .mayHaveArrived
@@ -47,7 +47,7 @@ public enum SendFailure: Equatable, Sendable {
             switch error {
             // A setting on this device, or a certificate: the person fixes it, waiting won't.
             case .unreachable(_, .localNetworkDenied), .unreachable(_, .mobileDataOff), .unreachable(_, .wifiOff),
-                 .unreachable(_, .tls), .unreachable(_, .insecure):
+                 .unreachable(_, .tls), .unreachable(_, .certificate), .unreachable(_, .insecure):
                 return .refused
             case .unreachable, .rateLimited, .gatewayRestarting:
                 return .sendAgain

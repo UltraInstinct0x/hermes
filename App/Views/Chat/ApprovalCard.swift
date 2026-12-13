@@ -106,6 +106,22 @@ struct ApprovalCard: View {
         "\(asker) · \(approval.toolName ?? (hasCommand ? "terminal" : "tool"))"
     }
 
+    /// Says why the command shows `⟨U+…⟩` codes (`docs/errors.md` §8.4 approve.hiddenMarks).
+    @ViewBuilder
+    private func hiddenMarksLine(_ command: String) -> some View {
+        if let marks = Problem.hiddenMarks(in: command) {
+            Label {
+                Text(ProblemRow.text(marks))
+            } icon: {
+                Image(systemName: marks.symbol).foregroundStyle(marks.emphasis.tint)
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     private var single: some View {
         VStack(alignment: .leading, spacing: 14) {
             RequestHeader(
@@ -116,6 +132,7 @@ struct ApprovalCard: View {
             )
             if hasCommand, let command = approval.command {
                 CodeBox(text: command, risk: approval.description)
+                hiddenMarksLine(command)
             } else if let description = approval.description {
                 Text(description)
                     .font(.subheadline)
@@ -200,6 +217,7 @@ struct ApprovalCard: View {
             )
             if let command = approval.command {
                 CodeBox(text: command, risk: approval.description)
+                hiddenMarksLine(command)
             }
             Text("You can still run it once if you trust it.")
                 .font(.subheadline)

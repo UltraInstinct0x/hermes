@@ -1,7 +1,7 @@
-#if !os(watchOS)
 import Foundation
 import os
 
+#if !os(watchOS)
 /// The one owner of the app's audio (`docs/voice.md` §7): the audio session and the engine.
 /// Talk, recording, dictation, Listen and playback ask it for a role and get a lease; nothing else
 /// configures the session. A higher role pauses or stops a lower one, and the lower one carries
@@ -272,14 +272,53 @@ public actor AudioCoordinator {
         return "\(error.domain) \(error.code)"
     }
 }
+#endif
 
-public enum AudioCoordinatorError: Error, Equatable, Sendable {
+public enum AudioCoordinatorError: LocalizedError, Equatable, Sendable {
     /// A role with the microphone holds the audio.
     case busy(AudioRole)
     /// The system refused the audio session ("domain code").
     case sessionFailed(String)
+
+    /// Names who holds the microphone, so the person knows what to end (`docs/errors.md` §9.1
+    /// `voice.audioBusy`). The domain and code stay in the log, never in the words.
+    public var errorDescription: String? {
+        switch self {
+        case .busy(let holder):
+            String(localized: "\(holder.holderName) is using the microphone. End it, then try again.")
+        case .sessionFailed:
+            String(localized: "The microphone didn't start. Try again.")
+        }
+    }
 }
 
+extension AudioRole {
+    /// Who holds the audio, as the start of a sentence: "A call is using the microphone."
+    public var holderName: String {
+        switch self {
+        case .talk, .call: String(localized: "A call")
+        case .recording: String(localized: "A voice message recording")
+        case .dictation: String(localized: "Dictation")
+        case .wake: String(localized: "“Hey Hermes”")
+        case .listen: String(localized: "A reply read aloud")
+        case .playback: String(localized: "A voice message playing")
+        }
+    }
+
+    /// Who holds the audio, inside a sentence: "Paused while a call uses the microphone."
+    public var holderPhrase: String {
+        switch self {
+        case .talk, .call: String(localized: "a call")
+        case .recording: String(localized: "a voice message recording")
+        case .dictation: String(localized: "dictation")
+        case .wake: String(localized: "“Hey Hermes”")
+        case .listen: String(localized: "a reply read aloud")
+        case .playback: String(localized: "a voice message playing")
+        }
+    }
+}
+
+#if !os(watchOS)
 /// A role's hold on the audio. Its events say when to pause, carry on or stop; it ends when the
 /// holder releases it or a higher role stops it.
 public final class AudioLease: Sendable, Identifiable {

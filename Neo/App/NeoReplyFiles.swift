@@ -201,7 +201,8 @@ final class NeoReplyFileExport {
         if let error = error as? MediaTooBig {
             return String(localized: "It's \(ByteCountFormatter.string(fromByteCount: error.bytes, countStyle: .file)), more than the app reads at once.")
         }
-        return FileEditorModel.describe(error)
+        let problem = Problem.fileOpen(error, in: .init())
+        return problem.cause ?? problem.headline
     }
 }
 

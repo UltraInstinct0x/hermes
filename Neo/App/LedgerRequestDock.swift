@@ -16,7 +16,7 @@ struct LedgerRequestDock: View {
                     if let outcome {
                         conversation.finishLedgerRequest(card.reference, outcome: outcome)
                     } else {
-                        conversation.banner = .invalidResponse(String(localized: "Couldn't answer. Check again."))
+                        conversation.banner = .answerNotSent(gateway: conversation.gatewayName)
                     }
                 }
             }
@@ -31,7 +31,7 @@ struct LedgerRequestDock: View {
                     if let outcome {
                         conversation.finishLedgerRequest(card.reference, outcome: outcome)
                     } else {
-                        conversation.banner = .invalidResponse(String(localized: "Couldn't answer. Check again."))
+                        conversation.banner = .answerNotSent(gateway: conversation.gatewayName)
                     }
                 }
             }

@@ -50,6 +50,7 @@ struct SidebarOverChat: View {
     private var topRow: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
+            // Both tabs filter (`docs/inbox.md` §5a).
             InboxFilterButton(workspace: workspace)
                 .labelStyle(.iconOnly)
                 .menuStyle(.button)

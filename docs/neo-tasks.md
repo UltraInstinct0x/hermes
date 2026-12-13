@@ -225,7 +225,7 @@ Routines one row in; iPad and Mac show it in the detail column. A row pushes its
 
 ## 7. Setup states
 
-- No Bot Mode: the hub's unlinked note (Edit Gateway), no rows ([setup.md](setup.md) §4.25).
+- No Bot Mode: the hub's unlinked note (Edit Gateway), no rows ([setup.md](setup.md) §4.26).
 - A read that failed keeps the rows it had and shows one line: "Couldn't check: routines for
   Scout, the Board. Rows from there may be missing.", with Check again. Each failed read is kept
   with its Bot (`TaskFeedCoverage`), so the line names only the Bots the chips show, plus the

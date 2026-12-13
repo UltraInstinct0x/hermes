@@ -82,7 +82,7 @@ class NativeRequestAnswers(MockCase):
         params = dict(session_id=session, execution_generation=prompt["execution_generation"],
                       prompt_id=prompt["prompt_id"], answer="Other device")
         self.assertEqual(self.rpc(chat, "clarify.respond", params)["result"]["status"], "resolved")
-        self.assertEqual(self.rpc(chat, "session.resume", {"session_id": runtime})["error"]["message"], "session not found")
+        self.assertEqual(self.rpc(chat, "session.resume", {"session_id": runtime})["result"]["resumed"], session)
         snapshot = self.rpc(chat, "session.resume", {"session_id": session, "omit_messages": True})["result"]
         self.assertEqual(snapshot["session_id"], runtime)
         self.assertEqual(snapshot["resumed"], session)
