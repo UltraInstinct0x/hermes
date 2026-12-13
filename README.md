@@ -1,3 +1,5 @@
+> **Hermes Neo fork:** [See what Neo adds and how to build it](NEO.md).
+
 <div align="center">
 
 <img src=".github/images/app-icon.png" width="120" height="120" alt="The Hermes app icon: a white wing on black">
