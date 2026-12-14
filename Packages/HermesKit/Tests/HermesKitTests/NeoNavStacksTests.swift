@@ -286,4 +286,29 @@ struct NeoListTests {
         #expect(NeoListPills.toggled(.unread, tapping: .running) == .running)
         #expect(NeoListPills.toggled(.running, tapping: .running) == .all)
     }
+
+    @Test func defaultBotOverrideWinsWhileTheProfileExists() {
+        let apollo = BotProfile(json: .object(["name": .string("default"), "display_name": .string("Apollo")]))
+        let ops = BotProfile(json: .object(["name": .string("ops")]))
+        let bots = [apollo, ops]
+        #expect(NeoDefaultBot.selected(in: bots, override: nil) == apollo)
+        #expect(NeoDefaultBot.selected(in: bots, override: "ops") == ops)
+        #expect(NeoDefaultBot.selected(in: [apollo], override: "ops") == apollo)
+        #expect(NeoDefaultBot.selected(in: [ops], override: nil) == nil)
+        #expect(NeoDefaultBot.selected(in: [], override: "ops") == nil)
+    }
+
+    @Test func defaultBotOverridePersistsPerGateway() throws {
+        let suite = "neo-default-bot-tests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = UUID()
+        let second = UUID()
+        #expect(NeoDefaultBot.load(for: first, from: defaults) == nil)
+        NeoDefaultBot.save("ops", for: first, to: defaults)
+        NeoDefaultBot.save("researcher", for: second, to: defaults)
+        let reopened = try #require(UserDefaults(suiteName: suite))
+        #expect(NeoDefaultBot.load(for: first, from: reopened) == "ops")
+        #expect(NeoDefaultBot.load(for: second, from: reopened) == "researcher")
+    }
 }

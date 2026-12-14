@@ -663,7 +663,7 @@ struct NeoSearchOrAskPill: View {
     var focused: FocusState<Bool>.Binding
 
     private var searchesBots: Bool { workspace.filtersBots }
-    private var defaultBot: BotProfile? { workspace.roster?.profiles.first(where: \.isDefault) }
+    private var defaultBot: BotProfile? { workspace.roster?.defaultBot }
     private var hasText: Bool { NeoSearchOrAsk.message(workspace.searchText) != nil }
     private var prompt: LocalizedStringKey {
         if searchesBots, let defaultBot { return "Search or ask \(defaultBot.title)" }
@@ -760,11 +760,9 @@ struct NeoSearchOrAskPill: View {
     private func send() {
         guard let message = NeoSearchOrAsk.message(workspace.searchText) else { return }
         if searchesBots {
-            guard let roster = workspace.roster, let defaultBot else { return }
-            workspace.searchText = ""
+            guard let chat = workspace.openDefaultBotChat() else { return }
             focused.wrappedValue = false
-            workspace.pick(.bot(defaultBot.name))
-            roster.conversation(for: defaultBot.name).sendComposerText(message)
+            chat.sendComposerText(message)
             return
         }
         workspace.searchText = ""
@@ -777,8 +775,7 @@ struct NeoSearchOrAskPill: View {
     private func talk() {
         focused.wrappedValue = false
         if searchesBots {
-            guard let defaultBot else { return }
-            workspace.pick(.bot(defaultBot.name))
+            guard workspace.openDefaultBotChat() != nil else { return }
         } else {
             workspace.startNewChat()
         }

@@ -366,7 +366,18 @@ struct SidebarView: View {
             if workspace.roster != nil {
                 SidebarModeSwitcher(mode: $workspace.sidebarMode, unread: workspace.unread)
             }
+            #if HERMES_NEO
+            if let bot = botRoster?.defaultBot {
+                SearchField(
+                    text: $workspace.searchText, prompt: String(localized: "Search or ask \(bot.title)"),
+                    focusRequest: router?.sidebarSearchFocus ?? 0, onSubmit: askDefaultBot
+                )
+            } else {
+                SearchField(text: $workspace.searchText, prompt: searchPrompt, focusRequest: router?.sidebarSearchFocus ?? 0)
+            }
+            #else
             SearchField(text: $workspace.searchText, prompt: searchPrompt, focusRequest: router?.sidebarSearchFocus ?? 0)
+            #endif
         }
         #if os(macOS)
         .padding(.horizontal, 12)
@@ -377,6 +388,14 @@ struct SidebarView: View {
         #endif
         .padding(.bottom, 8)
     }
+
+    #if HERMES_NEO
+    private func askDefaultBot() {
+        guard let message = NeoSearchOrAsk.message(workspace.searchText),
+              let chat = workspace.openDefaultBotChat() else { return }
+        chat.sendComposerText(message)
+    }
+    #endif
 
     // MARK: Navigation rows
 
@@ -1356,6 +1375,7 @@ struct SearchField: View {
     var prompt = String(localized: "Search chats")
     /// Bumped to put the field in focus (⌥⌘F, Show All Results).
     var focusRequest = 0
+    var onSubmit: (() -> Void)?
 
     #if !os(macOS)
     @FocusState private var focused: Bool
@@ -1366,12 +1386,18 @@ struct SearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Theme.tertiaryText)
             #if os(macOS)
-            MacSearchField(text: $text, prompt: prompt, focusRequest: focusRequest)
+            MacSearchField(text: $text, prompt: prompt, focusRequest: focusRequest) { key in
+                guard case .open(newWindow: false) = key, let onSubmit,
+                      NeoSearchOrAsk.message(text) != nil else { return false }
+                onSubmit()
+                return true
+            }
             #else
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .focused($focused)
+                .onSubmit { onSubmit?() }
                 .onChange(of: focusRequest) { focused = true }
                 .onKeyPress(.escape) {
                     guard !text.isEmpty else { return .ignored }
@@ -1388,6 +1414,14 @@ struct SearchField: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
+            }
+            if let onSubmit, NeoSearchOrAsk.message(text) != nil {
+                Button(action: onSubmit) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .foregroundStyle(Theme.primaryText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send to default Bot")
             }
         }
         #if os(macOS)

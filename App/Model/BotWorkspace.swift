@@ -294,6 +294,15 @@ final class BotWorkspace: Identifiable {
         navigation.showPickedItem()
     }
 
+    #if HERMES_NEO
+    func openDefaultBotChat() -> ConversationModel? {
+        guard let roster, let bot = roster.defaultBot else { return nil }
+        searchText = ""
+        pick(.bot(bot.name))
+        return roster.conversation(for: bot.name)
+    }
+    #endif
+
     /// "Message <Bot>" from the Home Screen (`docs/bots-groups-skills.md` §1.1): the Bot's chat,
     /// ready to type in.
     func messageBot(_ profile: String) {

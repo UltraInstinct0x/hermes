@@ -470,6 +470,12 @@ public actor BackendClient {
             || detail.contains("web ui disabled")
     }
 
+    /// Sets the backend's sticky profile, the equivalent of `hermes profile use`.
+    /// This does not retarget a running gateway or change the roster's root profile.
+    public func setActiveProfile(_ name: String) async throws {
+        _ = try await send(path: "api/profiles/active", method: "POST", body: .object(["name": .string(name)]))
+    }
+
     // MARK: - Routines
 
     /// Runs a routine now (REST only; there is no RPC for it).

@@ -129,8 +129,13 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   list beside the composer. Scroll back up or tap the active icon to bring back the row. The
   composer stays available. With a linked roster, the plus menu offers New Bot and, where
   supported, New Group Chat. On Bots, "Search or ask <Bot>" filters Bots and group chats as you
-  type. Send opens the default profile's Bot Chat and sends the text there; with an empty field,
+  type. Send opens the default Bot's chat and sends the text there; with an empty field,
   Talk opens that same Bot Chat. Each side keeps its own text while switching in compact width.
+  The Bots sidebar on Mac and iPad likewise shows the default Bot and sends to it on Return or Send.
+  **Edit Bot → Set as default** changes the target immediately and saves the choice for this gateway
+  on the device. If that Bot is no longer listed, Neo falls back to the gateway's default profile.
+  Neo also updates the backend's sticky active profile via `POST /api/profiles/active` where supported.
+  This affects future CLI invocations; it does not change the running gateway's root profile.
 - **Search or ask:** on Chats the field reads "Search or ask Hermes". Typing searches as it
   changes: the list shows Library's results for it (`LibraryHandOffResults`: today's filters plus
   Artifacts, Media and Files; Chats, Artifacts, Media and Files sections) and comes back when the
