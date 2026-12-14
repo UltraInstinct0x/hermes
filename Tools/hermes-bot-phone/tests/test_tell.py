@@ -265,3 +265,12 @@ def test_a_version_1_store_gains_the_asker_columns(store_mod, tmp_path):
         assert db.execute("PRAGMA user_version").fetchone()[0] == store_mod.SCHEMA_VERSION == 2
         assert db.execute("SELECT state, tell FROM changes").fetchone() == ("applied", None), \
             "a change from before has no chat to tell"
+
+
+def test_the_phone_is_told_which_bot_asked(shared):
+    # Neo shows a waiting change under the Bot that asked, in Bots → Needs You (docs/neo-phone.md §2).
+    asked = queue(shared)
+    untold = queue(shared, asker=None)
+    wire = {c["id"]: c for c in shared.pending_for(DEVICE)}
+    assert wire[asked]["profile"] == ASKER["profile"]
+    assert "profile" not in wire[untold]

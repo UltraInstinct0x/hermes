@@ -601,15 +601,18 @@ public enum TranscriptBuilder {
                 // Words beside only widget calls are the reply, not narration: a widget call is a
                 // card, never a step, and a reply written in the same message as its widget would
                 // otherwise be dimmed narration, its directive raw text (`docs/widgets.md` §2).
-                let onlyCards = message.toolCalls.allSatisfy { WidgetToolResult.toolNames.contains($0.name) }
-                if !message.toolCalls.isEmpty {
+                // Hermes's bridge lookups (`tool_search`, `tool_describe`) aren't steps (`ToolBridge`).
+                let calls = message.toolCalls.filter { !ToolBridge.isLookup($0.name) }
+                for call in message.toolCalls where ToolBridge.isLookup(call.name) { planCallIDs.insert(call.id ?? "") }
+                let onlyCards = calls.allSatisfy { WidgetToolResult.toolNames.contains($0.name) }
+                if !calls.isEmpty {
                     if !onlyCards { flushText(asAnswer: false) }
-                    let names = message.toolCalls.map(\.name)
+                    let names = calls.map(\.name)
                     if !names.allSatisfy(housekeepingTools.contains) { replyLine = nil }
                     if !text.isEmpty, case .narration = turn?.steps.last {
                         replyLine = names.allSatisfy(lineIsReplyTools.contains) ? (turn?.steps.count).map { $0 - 1 } : nil
                     }
-                    for (callIndex, call) in message.toolCalls.enumerated() {
+                    for (callIndex, call) in calls.enumerated() {
                         let arguments = call.parsedArguments
                         if ToolDescriptor.isPlanTool(call.name) {
                             // The plan is a card above the steps, not a step.
@@ -643,7 +646,8 @@ public enum TranscriptBuilder {
             case "tool":
                 guard var current = turn else { continue }
                 if let callID = message.toolCallID, planCallIDs.contains(callID) { continue }
-                if ToolDescriptor.isPlanTool(message.toolName ?? "") || WidgetToolResult.toolNames.contains(message.toolName ?? "") { continue }
+                if ToolDescriptor.isPlanTool(message.toolName ?? "") || WidgetToolResult.toolNames.contains(message.toolName ?? "")
+                    || ToolBridge.isLookup(message.toolName ?? "") { continue }
                 let output = cleanToolOutput(message.content.text)
                 let failed = ToolDescriptor.looksLikeFailure(output)
                 // Pair by call id among calls still without a result, else by tool name.
@@ -764,6 +768,10 @@ public enum TranscriptBuilder {
         let kind = message.displayKind
         let text = message.content.text
         if kind == "hidden" { return .nothing }
+        // Our plugins' notes to the Bot are the answer's receipt line (`PluginNote`).
+        if kind == "internal_notification" || kind == nil, let note = PluginNote.parse(text) {
+            return .notice(note.notice(id: id, timestamp: message.timestamp))
+        }
         if kind == nil, HermesScaffold.isHidden(text) { return .nothing }
         let noticeKind = finishedWorkKind(text) ?? kind ?? untaggedNoticeKind(text)
         if let noticeKind, noticeKinds.contains(noticeKind), !isDelivered(kind: noticeKind, text: text) {
@@ -1106,7 +1114,8 @@ public enum TranscriptBuilder {
             switch message.role {
             case "user":
                 settle()
-                notification = message.displayKind == "internal_notification" ? index : nil
+                // A plugin's note stays as its receipt line when the Bot keeps quiet (`PluginNote`).
+                notification = message.displayKind == "internal_notification" && PluginNote.parse(message.content.text) == nil ? index : nil
                 replyIsSilent = false
             case "assistant":
                 let text = message.content.text

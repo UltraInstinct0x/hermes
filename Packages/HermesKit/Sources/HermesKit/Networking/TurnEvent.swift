@@ -99,12 +99,12 @@ public enum RunEventDecoder {
             let text = payload["text"]?.stringValue ?? ""
             events = text.isEmpty ? [] : [.commentary(text, alreadyStreamed: payload["already_streamed"]?.boolValue ?? false)]
         case "tool.started":
-            let tool = payload["tool"]?.stringValue ?? "tool"
+            let tool = ToolBridge.liveName(payload["tool"]?.stringValue ?? "tool", arguments: payload["args"])
             // Hermes's preview of typing into a page carries the text (`docs/web.md` §4).
             let preview = WebStep.hidesArguments(tool) ? nil : nonEmpty(payload["preview"]?.stringValue)
             events = tool.hasPrefix("_") ? [] : [.toolStarted(id: nil, name: tool, preview: preview, at: at)]
         case "tool.completed":
-            let tool = payload["tool"]?.stringValue ?? "tool"
+            let tool = ToolBridge.liveName(payload["tool"]?.stringValue ?? "tool", arguments: payload["args"])
             events = tool.hasPrefix("_") ? [] : [.toolFinished(
                 id: nil,
                 name: tool,
@@ -179,12 +179,12 @@ public enum SessionStreamDecoder {
             let text = payload["text"]?.stringValue ?? ""
             if !text.isEmpty { events = [.commentary(text, alreadyStreamed: payload["already_streamed"]?.boolValue ?? false)] }
         case "tool.started":
-            let tool = payload["tool_name"]?.stringValue ?? "tool"
+            let tool = ToolBridge.liveName(payload["tool_name"]?.stringValue ?? "tool", arguments: payload["args"])
             if !tool.hasPrefix("_") {
                 events = [.toolStarted(id: nil, name: tool, preview: WebStep.hidesArguments(tool) ? nil : nonEmpty(payload["preview"]?.stringValue), at: at)]
             }
         case "tool.completed", "tool.failed":
-            let tool = payload["tool_name"]?.stringValue ?? "tool"
+            let tool = ToolBridge.liveName(payload["tool_name"]?.stringValue ?? "tool", arguments: payload["args"])
             if !tool.hasPrefix("_") {
                 events = [.toolFinished(id: nil, name: tool, failed: frame.event == "tool.failed", duration: nil, resultPreview: nil, at: at)]
             }

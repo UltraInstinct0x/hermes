@@ -19,8 +19,12 @@ Without the plugin (`installed: false`) every route answers Hermes's own 404 for
 
 The words "phone change" in a Bot Chat: the Bot moves an event with `neo_calendar` (an update always asks), as the
 plugin's tool answers it (`tools.py` `_queue`: `{ok, change_id, status: "waiting_for_approval", device, summary, note}`),
-and the change waits for the phone that shares its calendar. The plugin keeps no record of which Bot asked: the chat
-knows it from the tool's `change_id`.
+and the change waits for the phone that shares its calendar. As Hermes stores a deferred tool, the assistant row's call
+is the bridge `tool_call` (`{"calls": [{"name": "neo_calendar", "arguments": {…}}]}`) while the stream and the result
+row name `neo_calendar`; "phone change direct" stores the call under its own name. The change records the asking chat
+(`asker_profile`, `asker_session`): `GET /changes` names the Bot (`profile`), and once the phone answers, the plugin's
+note (`tell.py` `note`) starts a turn in that chat, stored as an `internal_notification` row, which the Bot answers
+with `[SILENT]`.
 """
 
 import json
@@ -65,7 +69,7 @@ def shared(sharing):
 
 def wire(change):
     out = {key: change[key] for key in ("id", "kind", "fields", "summary", "auto", "created_at", "expires_at")}
-    for key in ("target", "reason"):
+    for key in ("target", "reason", "profile"):
         if change.get(key):
             out[key] = change[key]
     return out
@@ -144,7 +148,10 @@ def outcome(query, body):
             return 200, {"ok": True, "state": change["state"], "duplicate": True}
         change.update(state=body["outcome"], note=body.get("note"), result=body.get("result"), item_id=body.get("item_id"),
                       finished_at=time.time())
-        return 200, {"ok": True, "state": change["state"]}
+        asker = change.get("asker_session")
+    if asker and TELL["add_message"]:
+        tell(change, asker)
+    return 200, {"ok": True, "state": change["state"]}
 
 
 def forget(query, body):
@@ -189,6 +196,10 @@ def mock_change(query, body):
                   "created_at": now, "expires_at": now + (body["expires_in"] if isinstance(body.get("expires_in"), (int, float))
                                        else 3600 if body["kind"] == "run_shortcut" else CHANGE_TTL),
                   "state": "waiting"}
+        if body.get("profile"):
+            change["profile"] = str(body["profile"])
+        if body.get("asker_session"):
+            change["asker_session"] = str(body["asker_session"])
         STATE["changes"].append(change)
         return 200, {"ok": True, "change_id": change["id"], "status": "queued" if change["auto"] else "waiting_for_approval"}
 
@@ -215,34 +226,73 @@ PHONE_CHANGE = {"kind": "update_event", "summary": "Move \u201cDentist\u201d to 
                 "target": {"event_id": "evt_dentist"}, "auto": False}
 
 
+# The plugin's outcome note (`tell.py` `note`), as `inject_message` stores it in the asking chat.
+VERBS = {"applied": "was applied", "dismissed": "was declined", "failed": "failed"}
+TELL = {"add_message": None}
+
+
+def note(change):
+    summary = " ".join(str(change.get("summary") or "").split())[:200]
+    tool = "neo_calendar" if change["kind"] in ("add_event", "update_event", "delete_event", "add_reminder",
+                                               "update_reminder", "complete_reminder", "delete_reminder") else "neo_phone"
+    verb = VERBS.get(change["state"], change["state"])
+    details = " Its note and any output are in" if change.get("note") or change.get("result") else " Details are in"
+    device = STATE["devices"].get(change["device_id"], {}).get("name") or "the phone"
+    return (f"[Phone change {change['id']} {verb} on {device}: {summary}] "
+            f"The person answered on their phone; this note is from the phone plugin, not from them."
+            f"{details} {tool} pending. Tell them only what's new for them, or reply with exactly [SILENT] if "
+            f"nothing needs saying.")
+
+
+def tell(change, stored):
+    """The plugin's turn in the asking chat: its note, and the Bot keeping quiet."""
+    TELL["add_message"](stored, "user", note(change), display_kind="internal_notification")
+    TELL["add_message"](stored, "assistant", "[SILENT]", finish_reason="stop")
+
+
+# "phone change reminder": a reminder to add, which the phone can make (an add waits unless Add without asking is on).
+PHONE_REMINDER = {"kind": "add_reminder", "summary": "Remind you: \u201cCall the dentist\u201d",
+                  "fields": {"title": "Call the dentist"}, "auto": False}
+
+
 def install(backend_globals):
     B = backend_globals
     original_turn = B["run_turn"]
+    TELL["add_message"] = B["add_message"]
 
     def run_turn(sid, text):
         if "phone change" not in (text or "").lower():
             return original_turn(sid, text)
+        bridged = "direct" not in text.lower()
         stored = B["ensure_row"](sid)
         B["add_message"](stored, "user", text)
-        status, queued = mock_change({}, PHONE_CHANGE)
+        with B["LOCK"]:
+            profile = (B["RUNTIME"].get(sid) or {}).get("profile") or "default"
+        asked = PHONE_REMINDER if "reminder" in text.lower() else PHONE_CHANGE
+        status, queued = mock_change({}, {**asked, "profile": profile, "asker_session": stored})
         result = queued if status == 200 else {"ok": False, **(queued or {})}
         if status == 200:
-            result.update(device="iPhone", summary=PHONE_CHANGE["summary"],
+            result.update(device="iPhone", summary=asked["summary"],
                           note="Waiting for the person to approve it on their phone.")
         call = f"call_{uuid.uuid4().hex[:8]}"
-        args = {"action": "update_event", "event_id": "evt_dentist", "start": PHONE_CHANGE["fields"]["start"],
-                "reason": PHONE_CHANGE["reason"]}
+        args = ({"action": "add_reminder", "title": asked["fields"]["title"]} if asked is PHONE_REMINDER else
+                {"action": "update_event", "event_id": "evt_dentist", "start": PHONE_CHANGE["fields"]["start"],
+                 "reason": PHONE_CHANGE["reason"]})
         B["emit"](sid, "session.info", {"running": True})
         B["emit"](sid, "message.start", {})
-        B["store_row"](sid, stored, "assistant", "", tool_calls=[{"id": call, "type": "function",
-                       "function": {"name": "neo_calendar", "arguments": json.dumps(args)}}], finish_reason="tool_calls")
+        # Hermes stores a deferred tool's call as the bridge's, with the tool inside (`tools/deferral.py`).
+        function = ({"name": "tool_call", "arguments": json.dumps({"calls": [{"name": "neo_calendar", "arguments": args}]})}
+                    if bridged else {"name": "neo_calendar", "arguments": json.dumps(args)})
+        B["store_row"](sid, stored, "assistant", "", tool_calls=[{"id": call, "type": "function", "function": function}],
+                       finish_reason="tool_calls")
         B["emit"](sid, "tool.start", {"tool_id": call, "name": "neo_calendar", "context": "Dentist", "args": args})
         time.sleep(0.5)
         B["store_row"](sid, stored, "tool", json.dumps(result), tool_call_id=call, tool_name="neo_calendar")
         B["emit"](sid, "tool.complete", {"tool_id": call, "name": "neo_calendar", "args": args, "duration_s": 0.5,
                                           **B["tool_complete_fields"]("neo_calendar", result, 0.5)})
-        answer = ("I've asked to move the dentist to Friday at 10:00. It changes once you approve it on your phone."
-                  if status == 200 else "No phone shares its calendar with me yet.")
+        answer = ("No phone shares its calendar with me yet." if status != 200 else
+                  "I've asked to add the reminder. It's added once you approve it on your phone." if asked is PHONE_REMINDER else
+                  "I've asked to move the dentist to Friday at 10:00. It changes once you approve it on your phone.")
         B["stream"](sid, answer)
         return B["finish"](sid, stored, answer)
 

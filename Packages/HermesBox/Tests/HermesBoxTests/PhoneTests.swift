@@ -47,6 +47,14 @@ struct PhoneWireTests {
         #expect(changes[1].target?.alarmID == "a_1")
     }
 
+    @Test func aChangeNamesTheBotThatAsked() throws {
+        let json = #"{"changes": [{"id": "ch_abcdefgh1234", "kind": "add_reminder", "fields": {"title": "Call"}, "summary": "Remind you", "auto": false, "created_at": 1765778000, "expires_at": 1765778400, "profile": "ops"}, {"id": "ch_abcdefgh5678", "kind": "add_reminder", "summary": "Remind you", "created_at": 1765778000, "expires_at": 1765778400, "profile": ""}]}"#
+        let changes = try PhoneChange.decodeList(Data(json.utf8))
+        #expect(changes.map(\.profile) == ["ops", nil])
+        let again = try JSONDecoder().decode(PhoneChange.self, from: JSONEncoder().encode(changes[0]))
+        #expect(again.profile == "ops")
+    }
+
     @Test func snapshotEncodesTheBoxsKeys() throws {
         let snapshot = PhoneSnapshot(
             device: .init(id: "dev-0123456789", name: "iPhone", timeZone: "Europe/Istanbul", appVersion: "1"),

@@ -105,3 +105,31 @@ class PhoneChangeInABotChat(MockCase):
         changes = self.call("GET", f"{BASE}/changes?device={DEVICE}")[1]["changes"]
         self.assertIn(result["change_id"], [c["id"] for c in changes])
         self.assertFalse(next(c for c in changes if c["id"] == result["change_id"])["auto"])
+
+    def test_the_call_is_stored_through_the_bridge_and_the_answer_is_told_to_the_chat(self):
+        # Hermes stores a deferred tool's call as `tool_call`; the change names the Bot; the plugin's note lands
+        # in the asking chat once the phone answers, and the Bot keeps quiet.
+        import json
+        self.call("POST", "/api/mock/phone/plugin", {"installed": True, "wake": "ready"})
+        self.call("POST", f"{BASE}/sync", snapshot(calendar=True))
+        ws, sid, stored = self.open_chat(title="Bot Chat")
+        self.submit(ws, sid, "phone change please")
+        done = self.until_event(ws, "tool.complete", seconds=20, where=lambda p: p.get("name") == "neo_calendar")
+        result = done.get("result") or {}
+        result = json.loads(result) if isinstance(result, str) else result
+        change = next(c for c in self.call("GET", f"{BASE}/changes?device={DEVICE}")[1]["changes"]
+                      if c["id"] == result["change_id"])
+        self.assertEqual(change["profile"], "default")
+        self.until_event(ws, "message.complete", seconds=20)
+        rows = self.call("GET", f"/api/sessions/{stored}/messages")[1]["messages"]
+        call = next(r for r in rows if r.get("tool_calls"))["tool_calls"][0]["function"]
+        self.assertEqual(call["name"], "tool_call")
+        self.assertEqual(json.loads(call["arguments"])["calls"][0]["name"], "neo_calendar")
+        self.assertEqual(next(r for r in rows if r["role"] == "tool")["tool_name"], "neo_calendar")
+
+        answer = {"device_id": DEVICE, "change_id": change["id"], "outcome": "applied"}
+        self.assertEqual(self.call("POST", f"{BASE}/outcome", answer)[1]["state"], "applied")
+        rows = self.call("GET", f"/api/sessions/{stored}/messages")[1]["messages"]
+        self.assertEqual(rows[-2]["display_kind"], "internal_notification")
+        self.assertTrue(rows[-2]["content"].startswith(f"[Phone change {change['id']} was applied on iPhone: "))
+        self.assertEqual(rows[-1]["content"], "[SILENT]")

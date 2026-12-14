@@ -749,6 +749,9 @@ class PhoneStore:
             change["target"] = json.loads(row["target"])
         if row["reason"]:
             change["reason"] = row["reason"]
+        # The Bot that asked, so Neo shows the change under it in Bots → Needs You (docs/neo-phone.md §2).
+        if "asker_profile" in row.keys() and row["asker_profile"]:
+            change["profile"] = row["asker_profile"]
         return change
 
     @staticmethod

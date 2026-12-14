@@ -415,6 +415,11 @@ public struct ToolCall: Codable, Sendable, Hashable {
         } else {
             arguments = ""
         }
+        // A deferred tool called through Hermes's bridge is the tool it runs (`ToolBridge`).
+        if let inner = ToolBridge.unwrap(name: name, argumentsText: arguments) {
+            name = inner.name
+            arguments = inner.arguments
+        }
     }
 
     public var parsedArguments: JSONValue? { JSONValue.parse(arguments) }
