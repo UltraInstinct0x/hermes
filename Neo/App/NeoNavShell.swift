@@ -92,6 +92,7 @@ struct NeoNavShell: ViewModifier {
     @State private var stacks = NeoNavStacksModel()
     @State private var navCollapsed = false
     @State private var listQueries: [SidebarMode: String] = [:]
+    @Namespace private var navMorph
     @FocusState private var pillFocused: Bool
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,11 +117,12 @@ struct NeoNavShell: ViewModifier {
     private var chrome: NeoNavChrome {
         let destination = frontDestination
         let page = stacks.stacks.page
-        return NeoNavChrome(destination: destination, presentation: navPresentation) { collapsed in
+        return NeoNavChrome(presentation: navPresentation, isCollapsed: navCollapsed) { collapsed in
             guard frontDestination == destination, stacks.stacks.page == page else { return }
             pillFocused = false
             holding = nil
-            navCollapsed = collapsed
+            guard navCollapsed != collapsed else { return }
+            withAnimation(reduceMotion ? nil : Theme.snappy) { navCollapsed = collapsed }
         }
     }
 
@@ -162,14 +164,20 @@ struct NeoNavShell: ViewModifier {
                         NeoCompactComposer(workspace: workspace, place: .chats, text: $workspace.searchText,
                                            focused: $pillFocused, chrome: chrome)
                     }
-                    if navPresentation == .expanded {
-                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks, holding: $holding)
-                            .transition(.identity)
-                    }
+                    NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks,
+                              isExpanded: navPresentation == .expanded, morph: navMorph, holding: $holding)
                 }
                 .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
                 .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
                 .zIndex(1)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if isCompact, navPresentation == .collapsed {
+                collapsedNavButton
+                    .padding(.leading, NeoCompactComposer.horizontalPadding)
+                    .padding(.bottom, NeoCompactComposer.verticalPadding)
+                    .transition(.identity)
             }
         }
         // The keyboard takes the nav's place: only the composer sits on it. A hardware keyboard's
@@ -213,6 +221,23 @@ struct NeoNavShell: ViewModifier {
         #endif
     }
 
+    // Both ends of the morph live in the shell, not in separate tab or navigation hosts.
+    private var collapsedNavButton: some View {
+        Button {
+            chrome.setCollapsed(false)
+        } label: {
+            NeoNavIcon(destination: frontDestination, badge: nil)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Circle())
+                .glassEffect(.regular, in: Circle())
+                .modifier(NeoNavIconMorph(slot: stacks.stacks.current, namespace: navMorph, isEnabled: !reduceMotion))
+                .frame(width: NeoCompactComposer.iconSize, height: NeoCompactComposer.iconSize)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("\(frontDestination.title), Show Navigation"))
+        .accessibilityIdentifier("neoNav.expand")
+    }
+
     private func updateComposerQuery(from previous: ComposerQuery, to current: ComposerQuery) {
         guard current.isCompact else {
             listQueries.removeAll()
@@ -237,6 +262,8 @@ struct NeoNavBar: View {
     let workspace: BotWorkspace
     let pinsModel: NeoNavPinsModel
     let stacks: NeoNavStacksModel
+    let isExpanded: Bool
+    let morph: Namespace.ID
     @Binding var holding: NeoNavSlot?
 
     @Environment(AppModel.self) private var app
@@ -257,7 +284,7 @@ struct NeoNavBar: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if showsHint, holding == nil {
+            if isExpanded, showsHint, holding == nil {
                 hint
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
@@ -282,10 +309,11 @@ struct NeoNavBar: View {
                 swallowsTap = false
             }
         }
-        .task {
+        .task(id: isExpanded) {
             // The hint waits for the first screen to settle.
-            guard pins.showsHoldHint(botMode: botMode) else { return }
-            try? await Task.sleep(for: .seconds(1.5))
+            showsHint = false
+            guard isExpanded, pins.showsHoldHint(botMode: botMode) else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
             guard pins.showsHoldHint(botMode: botMode) else { return }
             // Shown once: it stays until tapped or the nav goes, and never comes back.
             showsHint = true
@@ -298,12 +326,16 @@ struct NeoNavBar: View {
     private var slots: some View {
         HStack(spacing: 0) {
             ForEach(NeoNavSlot.allCases, id: \.self) { slot in
-                slotButton(slot)
+                if isExpanded {
+                    slotButton(slot)
+                        .transition(slot == litSlot || reduceMotion
+                                    ? .identity : .scale(scale: 0.65).combined(with: .opacity))
+                }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .padding(.bottom, 2)
+        .padding(.top, isExpanded ? 4 : 0)
+        .padding(.bottom, isExpanded ? 2 : 0)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .overlay(alignment: .topLeading) {
             if let holding {
@@ -327,16 +359,18 @@ struct NeoNavBar: View {
             tap(slot)
         } label: {
             NeoNavIcon(destination: destination, badge: badge(for: destination))
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     if isLit {
                         Capsule()
                             .fill(Theme.controlFill)
                             .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
-                            .frame(width: 64, height: 40)
                             .matchedGeometryEffect(id: "lit", in: lit)
                     }
                 }
+                .modifier(NeoNavIconMorph(slot: slot, namespace: morph, isEnabled: isLit && !reduceMotion))
+                .frame(width: 64, height: 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -529,6 +563,20 @@ private struct ShowOptionsAction: ViewModifier {
     func body(content: Content) -> some View {
         if isEnabled {
             content.accessibilityAction(named: Text("Show options"), action)
+        } else {
+            content
+        }
+    }
+}
+
+private struct NeoNavIconMorph: ViewModifier {
+    let slot: NeoNavSlot
+    let namespace: Namespace.ID
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.matchedGeometryEffect(id: slot, in: namespace)
         } else {
             content
         }
