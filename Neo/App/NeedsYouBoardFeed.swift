@@ -199,8 +199,10 @@ final class NeedsYouBoardFeed {
         }
     }
 
-    /// Moves a stopped card back to Ready (Retry) or to Done, as the Board's own buttons do. A
-    /// refusal shows on the card; a card that's gone leaves the list.
+    /// Moves a stopped card back to Ready (Retry) or to Done, as the Board's own buttons do. The
+    /// card is read again first and moves only while it still waits the same way, so a card someone
+    /// already moved on isn't queued again. A refusal shows on the card; a card that's gone or moved
+    /// on leaves the list.
     func move(_ followUp: BoardFollowUp, to column: String, workspaces: [BotWorkspace]) async {
         guard sending.insert(followUp.id).inserted else { return }
         defer { sending.remove(followUp.id) }
@@ -209,8 +211,14 @@ final class NeedsYouBoardFeed {
             errors[followUp.id] = String(localized: "Couldn't reach this card's gateway. Try again.")
             return
         }
+        let client = roster.boardClient
         do {
-            try await roster.boardClient.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column)
+            let detail = try await client.boardCard(followUp.id.card, board: followUp.id.board)
+            guard BoardFollowUp.kind(of: detail.card) == followUp.kind else {
+                followUps.removeAll { $0.id == followUp.id }
+                return
+            }
+            try await client.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column)
             followUps.removeAll { $0.id == followUp.id }
         } catch BackendClient.Failure.http(404, _) {
             followUps.removeAll { $0.id == followUp.id }
