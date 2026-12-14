@@ -18,6 +18,8 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
     public let profileID: String?
     public let profile: String
     public let sessionID: String?
+    public fileprivate(set) var storedSessionID: String?
+    public var chatSessionID: String? { storedSessionID ?? sessionID }
     public let kind: String
     public let state: String
     public let prompt: String?
@@ -129,6 +131,7 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case ledgerID = "ledger_id", requestID = "request_id", gatewayID = "gateway_id"
         case profileID = "profile_id", sessionID = "session_id"
+        case storedSessionID = "stored_session_id"
         case createdAt = "created_at", expiresAt = "expires_at", answeredAt = "answered_at", answeredBy = "answered_by"
         case settledAt = "settled_at"
         case profile, kind, state, prompt, choices, outcome
@@ -312,7 +315,11 @@ public struct LedgerSnapshot: Decodable, Sendable, Equatable {
                 && sessions.contains { row.isPending(in: $0) != nil }
         }
         let remaining = open.filter { row in !old.contains { $0.id == row.id } }
-        let current = pending.map { row in old.first { $0.representsSameRequest(as: row) } ?? row }
+        let current = pending.map { row in
+            guard var boxRow = old.first(where: { $0.representsSameRequest(as: row) }) else { return row }
+            if boxRow.storedSessionID == nil { boxRow.storedSessionID = row.storedSessionID }
+            return boxRow
+        }
         let reconciled = Self.unique(remaining + current)
         return Self(open: reconciled, recent: recent, openCount: reconciled.count, sources: sources)
     }
@@ -575,6 +582,7 @@ public struct RequestLedgerClient: Sendable {
             return try? decode(.object([
                 "request_id": .string(id), "kind": .string(kind), "state": .string("open"),
                 "session_id": .string(runtime), "profile": .string(profile), "profile_id": .string(profile),
+                "stored_session_id": .string(sessionID),
                 "gateway_id": .string(source.gatewayID), "created_at": .number(0),
                 "prompt": prompt[kind == "approval" ? "command" : "question"] ?? .null,
                 "choices": prompt["choices"] ?? .null,

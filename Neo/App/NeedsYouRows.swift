@@ -139,7 +139,7 @@ struct NeedsYouCard: View {
         let bot = workspace?.roster?.bot(named: row.profileID ?? row.profile)
         let names = feed.displayNames(for: row)
         let asker = bot?.title ?? names?.bot ?? (row.profileID ?? row.profile)
-        let chat = names?.chat ?? row.sessionID.flatMap { id in
+        let chat = names?.chat ?? row.chatSessionID.flatMap { id in
             workspace?.session(forKey: workspace?.unreadKey(forStoredSession: id) ?? id)?.displayTitle
         }
         let isExpanded = pending && expanded
@@ -152,7 +152,7 @@ struct NeedsYouCard: View {
                     }
                     Text(VisibleText.of(asker))
                         .font(.subheadline.weight(.semibold))
-                    if let label = chat ?? row.sessionID.map({ String(localized: "Chat \($0.suffix(6))") }), label != asker {
+                    if let label = chat ?? row.chatSessionID.map({ String(localized: "Chat \($0.suffix(6))") }), label != asker {
                         Text("·")
                             .accessibilityHidden(true)
                         Text(VisibleText.of(label))

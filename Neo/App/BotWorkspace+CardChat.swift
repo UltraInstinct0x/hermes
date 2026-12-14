@@ -25,12 +25,7 @@ extension BotWorkspace {
     /// Chat opens as that Bot, any other chat scoped to its profile. With no profile it opens like
     /// any chat, in the gateway's own.
     func openProfileChat(_ session: String, profile: String?, title: String?, source: String? = nil) {
-        if let profile, let bot = roster?.bot(named: profile),
-           bot.canonicalSession.map({ $0.id == session || $0.resolvedID == session }) == true {
-            sidebarMode = .bots
-            pick(.bot(profile))
-            return
-        }
+        if openCanonicalBotChat(session, profile: profile) != nil { return }
         sidebarMode = .chats
         let key = unreadKey(forStoredSession: session)
         var chat = self.session(forKey: key) ?? HermesSession.opened(id: session)

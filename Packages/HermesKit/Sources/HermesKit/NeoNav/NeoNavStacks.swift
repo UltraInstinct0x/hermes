@@ -31,7 +31,7 @@ public struct NeoNavStacks: Equatable, Sendable {
         /// project: a chat picked again opens from the list, in slot 1.
         public var restoredSelection: SidebarItem? {
             switch selection {
-            case nil, .session: parentProject.map(SidebarItem.project) ?? selection
+            case nil, .session, .bot: parentProject.map(SidebarItem.project) ?? selection
             default: selection
             }
         }
