@@ -194,6 +194,132 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testGlobalComposerOnEveryPinnedDestination() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,tasks,library", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        func expectComposer(on destination: String, slot: Int) {
+            let button = app.buttons.matching(NSPredicate(
+                format: "identifier == %@ AND label BEGINSWITH %@", "neoNav.slot\(slot)", destination
+            )).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 15))
+            XCTAssertTrue(button.isSelected)
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            XCTAssertTrue((field.placeholderValue ?? "").hasPrefix("Search or ask "))
+            XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+            XCTAssertTrue(app.buttons["neoNav.composer.new"].exists)
+            XCTAssertTrue(app.buttons["Talk"].exists)
+            XCTAssertFalse(app.buttons["neoNav.expand"].exists)
+        }
+
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 30))
+        expectComposer(on: "Home", slot: 1)
+        for (slot, destination) in [(2, "Tasks"), (3, "Library"), (4, "Needs You")] {
+            app.buttons["neoNav.slot\(slot)"].tap()
+            XCTAssertTrue(app.navigationBars[destination].waitForExistence(timeout: 15))
+            expectComposer(on: destination, slot: slot)
+            if destination == "Tasks" {
+                app.buttons["tasks.routines"].tap()
+                let routines = app.navigationBars["Routines"]
+                XCTAssertTrue(routines.waitForExistence(timeout: 15))
+                expectComposer(on: "Tasks", slot: 2)
+                routines.buttons.firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 15))
+            }
+        }
+
+        for (slot, option, destination) in [
+            (2, "routines", "Routines"), (3, "board", "Board"),
+            (3, "projects", "Projects"), (3, "skills", "Skills"),
+        ] {
+            app.buttons["neoNav.slot\(slot)"].press(forDuration: 1.2)
+            let choice = app.buttons["neoNav.option.\(option)"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            choice.tap()
+            if option != "board" {
+                XCTAssertTrue(app.navigationBars[destination].waitForExistence(timeout: 15))
+            }
+            expectComposer(on: destination, slot: slot)
+        }
+    }
+
+    @MainActor
+    func testComposerOnUnpinnedSkillsAndAProjectsBoard() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 30))
+        let gateway = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Gateway,")).firstMatch
+        gateway.tap()
+        app.buttons["Skills"].tap()
+        XCTAssertTrue(app.navigationBars["Skills"].waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+
+        app.buttons["neoNav.slot3"].tap()
+        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 15))
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+        let board = row("Board", in: app)
+        XCTAssertTrue(board.waitForExistence(timeout: 15))
+        board.tap()
+        XCTAssertTrue(app.buttons["board.switcher"].waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+    }
+
+    @MainActor
+    func testTasksOpenedFromQuickOpenKeepsItsComposerWithRoutinesPinned() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,routines", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                          "-HERMES_OPEN_QUICK", "Tasks"])
+        let tasks = app.buttons["Tasks"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 30))
+        tasks.tap()
+        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 15))
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+        XCTAssertTrue(app.buttons["neoNav.slot2"].label.hasPrefix("Routines"))
+        field.tap()
+        field.typeText("unmatched task query")
+        XCTAssertTrue(app.staticTexts["No tasks match your search."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Send"].isEnabled)
+    }
+
+    @MainActor
+    func testHomeScrollMovesOnlyTheHomeIconBesideTheComposer() {
+        let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        let expand = app.buttons["neoNav.expand"]
+        let slots = (1...4).map { app.buttons["neoNav.slot\($0)"] }
+        let bot = row("Hermes", in: app)
+        XCTAssertTrue(bot.waitForExistence(timeout: 30))
+        bot.tap()
+        XCTAssertTrue(app.buttons["Bot Chat"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.exists)
+        for slot in slots { XCTAssertTrue(slot.exists) }
+        XCTAssertFalse(expand.exists)
+
+        app.swipeUp(velocity: .fast)
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertTrue(expand.label.hasPrefix("Home"))
+        XCTAssertLessThan(expand.frame.maxX, field.frame.minX)
+        XCTAssertTrue(field.isHittable)
+        for slot in slots { XCTAssertFalse(slot.exists) }
+        XCTAssertFalse(app.buttons["Show Composer"].exists)
+        attachComposerScreenshot("composer-home-collapsed")
+
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(slots[0].waitForExistence(timeout: 5))
+        for slot in slots { XCTAssertTrue(slot.exists) }
+        XCTAssertFalse(expand.exists)
+        XCTAssertTrue(field.isHittable)
+    }
+
+    @MainActor
     func testNavigationCollapsesAndExpandsWhenScrollingTheChatList() {
         for appearance in ["light", "dark"] {
             let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",

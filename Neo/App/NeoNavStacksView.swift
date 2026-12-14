@@ -13,6 +13,8 @@ final class NeoNavStacksModel {
     /// Each slot's navigation controller, which a tap on the lit slot pops to its root.
     @ObservationIgnored private var controllers: [NeoNavSlot: WeakController] = [:]
 
+    var isLibraryRoot: Bool { roots[.three] == .some(.library) }
+
     func root(_ slot: NeoNavSlot, in workspace: BotWorkspace) -> SidebarItem? {
         if let root = roots[slot] { return root }
         let root = Self.resolveRoot(slot, in: workspace)
@@ -76,6 +78,7 @@ final class NeoNavStacksModel {
 struct NeoNavStacksView: View {
     @Bindable var workspace: BotWorkspace
     let model: NeoNavStacksModel
+    let chrome: NeoNavChrome
     let clearChatsDraft: () -> Void
 
     @State private var windowWidth: CGFloat = 0
@@ -163,14 +166,21 @@ struct NeoNavStacksView: View {
     // MARK: Stacks
 
     private func stack(for slot: NeoNavSlot) -> some View {
-        NavigationStack {
+        let isFront = stacks.current == slot
+        let rootChrome = isFront && stacks.page == nil ? chrome : nil
+        let pageChrome = isFront && stacks.page?.showsGlobalComposer == true ? chrome : nil
+        return NavigationStack {
             root(for: slot)
                 .background(NeoStackProbe { model.register($0, for: slot) }.accessibilityHidden(true))
                 .navigationDestination(isPresented: pageShown(in: slot)) {
                     DetailView(workspace: workspace)
+                        .environment(\.neoNavChrome, pageChrome)
+                        .environment(\.neoListScroll, pageChrome.map { NeoListScroll(setCollapsed: $0.setCollapsed) })
                         .toolbarVisibility(.hidden, for: .tabBar)
                 }
         }
+        .environment(\.neoNavChrome, rootChrome)
+        .environment(\.neoListScroll, rootChrome.map { NeoListScroll(setCollapsed: $0.setCollapsed) })
     }
 
     @ViewBuilder
@@ -234,6 +244,9 @@ private struct NeoPlaceRoot: View {
     let selection: SidebarItem?
     let switchBoard: (SidebarItem) -> Void
 
+    @State private var draft = ""
+
+    @ViewBuilder
     var body: some View {
         switch selection {
         case .feed?:
@@ -245,9 +258,11 @@ private struct NeoPlaceRoot: View {
                 RoutineBoardScreen(workspace: workspace)
             } else {
                 TasksView(workspace: workspace)
+                    .neoComposer(workspace: workspace, place: .ask, query: $draft)
             }
         case .allProjects?:
             AllProjectsView(workspace: workspace)
+                .neoComposer(workspace: workspace, place: .ask, query: $draft)
         case .skills?:
             SkillsView(workspace: workspace)
         case .board(let id)?:

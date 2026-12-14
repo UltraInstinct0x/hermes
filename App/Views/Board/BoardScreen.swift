@@ -16,6 +16,9 @@ struct BoardScreen: View {
     #if HERMES_NEO
     var switchBoard: ((SidebarItem) -> Void)? = nil
     #endif
+    #if HERMES_NEO && os(iOS)
+    @State private var composerDraft = ""
+    #endif
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -79,6 +82,9 @@ struct BoardScreen: View {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             }
         }
+        #if HERMES_NEO && os(iOS)
+        .neoComposer(workspace: workspace, place: .ask, query: $composerDraft, observesScroll: false)
+        #endif
         .background(background.ignoresSafeArea())
         .modifier(BoardCardPresentation(model: model, layout: layout,
                                         inspectorIdealWidth: BoardLayout.inspectorIdealWidth(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)))
@@ -341,6 +347,9 @@ struct BoardScreen: View {
             .padding(.bottom, 24)
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
+        #if HERMES_NEO && os(iOS)
+        .modifier(NeoListComposerScroll())
+        #endif
         .refreshable { await model.reload() }
     }
 

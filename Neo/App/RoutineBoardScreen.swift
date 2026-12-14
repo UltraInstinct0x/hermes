@@ -23,6 +23,9 @@ struct RoutineBoardScreen: View {
     /// A past run picked there: it opens once Past runs has gone.
     @State private var pendingRun: RoutineRunOpening?
     @State private var removing: RoutineBoard.Row?
+    #if os(iOS)
+    @State private var composerDraft = ""
+    #endif
 
     private var model: RoutineBoardModel { app.routineBoard(for: workspace) }
 
@@ -91,6 +94,7 @@ struct RoutineBoardScreen: View {
         .listStyle(.inset)
         #else
         .listStyle(.insetGrouped)
+        .neoComposer(workspace: workspace, place: .ask, query: $composerDraft)
         #endif
         .animation(reduceMotion ? nil : Theme.cardMotion, value: rows.map(\.id))
         .background(Theme.canvas)

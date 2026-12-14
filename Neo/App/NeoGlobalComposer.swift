@@ -2,8 +2,9 @@ import HermesKit
 import SwiftUI
 
 extension View {
-    func neoComposer(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, query: Binding<String>) -> some View {
-        modifier(NeoComposerChrome(workspace: workspace, place: place, query: query))
+    func neoComposer(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, query: Binding<String>,
+                     observesScroll: Bool = true) -> some View {
+        modifier(NeoComposerChrome(workspace: workspace, place: place, query: query, observesScroll: observesScroll))
     }
 }
 
@@ -11,21 +12,57 @@ private struct NeoComposerChrome: ViewModifier {
     let workspace: BotWorkspace
     let place: NeoSearchOrAsk.Place
     @Binding var query: String
+    let observesScroll: Bool
     @FocusState private var focused: Bool
+    #if os(iOS)
+    @Environment(\.sidebarIsCompact) private var isCompact
+    @Environment(\.neoNavChrome) private var chrome
+    #else
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var collapsed = false
     @State private var reference: CGFloat = 0
+    #endif
 
     func body(content: Content) -> some View {
+        #if os(iOS)
+        if isCompact {
+            Group {
+                if observesScroll { content.modifier(NeoListComposerScroll()) } else { content }
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .simultaneousGesture(TapGesture().onEnded { focused = false }, isEnabled: focused)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let chrome {
+                    NeoCompactComposer(workspace: workspace, place: place, text: $query,
+                                       focused: $focused, chrome: chrome)
+                }
+            }
+            .onDisappear {
+                chrome?.setCollapsed(false)
+            }
+        } else if place != .ask {
+            regularComposer(content: content)
+        } else {
+            content
+        }
+        #else
+        regularComposer(content: content)
+        #endif
+    }
+
+    private func regularComposer(content: Content) -> some View {
         content
             .scrollDismissesKeyboard(.immediately)
+            #if os(macOS)
             .onScrollGeometryChange(for: CGFloat.self, of: position) { _, value in
                 guard abs(value - reference) > 18 || (value <= 1 && value < reference) else { return }
                 if !focused && query.isEmpty { collapsed = value > reference }
                 self.reference = value
             }
+            #endif
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack {
+                    #if os(macOS)
                     if collapsed && query.isEmpty {
                         Spacer()
                         Button {
@@ -40,34 +77,95 @@ private struct NeoComposerChrome: ViewModifier {
                         .glassEffect(.regular, in: Circle())
                         .accessibilityLabel("Show Composer")
                     } else {
-                        NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused)
-                            .frame(maxWidth: 660)
+                        pill
                     }
+                    #else
+                    pill
+                    #endif
                 }
                 .frame(maxWidth: 660)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity)
                 .background(Theme.canvas)
+                #if os(macOS)
                 .animation(reduceMotion ? nil : Theme.snappy, value: collapsed)
+                #endif
             }
     }
 
+    private var pill: some View {
+        NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused)
+            .frame(maxWidth: 660)
+    }
+
+    #if os(macOS)
     private nonisolated func position(_ geometry: ScrollGeometry) -> CGFloat {
         max(0, geometry.contentOffset.y + geometry.contentInsets.top)
     }
+    #endif
 }
+
+#if os(iOS)
+struct NeoNavChrome {
+    let destination: NeoNavDestination
+    let presentation: NeoNavPresentation
+    let setCollapsed: (Bool) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var neoNavChrome: NeoNavChrome?
+}
+
+struct NeoCompactComposer: View {
+    let workspace: BotWorkspace
+    let place: NeoSearchOrAsk.Place
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let chrome: NeoNavChrome
+
+    var body: some View {
+        if chrome.presentation != .hidden || focused.wrappedValue {
+            HStack(spacing: 8) {
+                if chrome.presentation == .collapsed {
+                    Button {
+                        chrome.setCollapsed(false)
+                    } label: {
+                        NeoNavIcon(destination: chrome.destination, badge: nil)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular, in: Circle())
+                    .accessibilityLabel(Text("\(chrome.destination.title), Show Navigation"))
+                    .accessibilityIdentifier("neoNav.expand")
+                    .transition(.identity)
+                }
+                NeoSearchOrAskPill(workspace: workspace, place: place, text: $text, focused: focused,
+                                   isCompact: true)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.canvas)
+            .transition(.identity)
+        }
+    }
+}
+#endif
 
 struct NeoSearchOrAskPill: View {
     let workspace: BotWorkspace
     let place: NeoSearchOrAsk.Place
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    var isCompact = false
 
     private var defaultBot: BotProfile? {
         place == .chats ? nil : workspace.roster?.defaultBot
     }
     private var hasText: Bool { NeoSearchOrAsk.message(text) != nil }
+    private var showsNew: Bool { isCompact || place == .home || place == .chats }
+    private var showsTalk: Bool { !hasText && (isCompact || !place.opensManagementChat) }
     private var prompt: LocalizedStringKey {
         if let defaultBot { return "Search or ask \(defaultBot.title)" }
         return "Search or ask Hermes"
@@ -75,15 +173,25 @@ struct NeoSearchOrAskPill: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if place == .home || place == .chats, let roster = workspace.roster {
+            if showsNew, let roster = workspace.roster {
                 creationMenu(roster)
+            } else if isCompact, place != .chats {
+                Button {
+                    focused.wrappedValue = false
+                    workspace.startNewChat()
+                } label: {
+                    newIcon
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New Chat")
+                .accessibilityIdentifier("neoNav.composer.new")
             }
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .focused(focused)
                 .submitLabel(.send)
                 .onSubmit(send)
-                .padding(.leading, (place == .home || place == .chats) && workspace.roster != nil ? 0 : 16)
+                .padding(.leading, showsNew && (workspace.roster != nil || (isCompact && place != .chats)) ? 0 : 16)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
                 .accessibilityHint(sendHint)
@@ -114,7 +222,7 @@ struct NeoSearchOrAskPill: View {
             Button {
                 if hasText { send() } else { talk() }
             } label: {
-                Image(systemName: hasText || place.opensManagementChat ? "arrow.up" : "waveform")
+                Image(systemName: showsTalk ? "waveform" : "arrow.up")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.inkForeground)
                     .frame(width: 36, height: 36)
@@ -123,8 +231,9 @@ struct NeoSearchOrAskPill: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .disabled(!canSend || (place.opensManagementChat && !hasText))
-            .accessibilityLabel(hasText || place.opensManagementChat ? "Send" : "Talk")
+            .disabled(!canSend && !(isCompact && showsTalk && workspace.roster == nil)
+                      || (!showsTalk && !hasText))
+            .accessibilityLabel(showsTalk ? "Talk" : "Send")
             .padding(.trailing, 4)
         }
         .glassEffect(.regular, in: Capsule())
@@ -138,6 +247,7 @@ struct NeoSearchOrAskPill: View {
 
     private var sendHint: String {
         if place == .chats { return String(localized: "Searches chats and Library as you type. Send starts a new chat.") }
+        if place == .ask { return String(localized: "Send asks the default Bot.") }
         if place.opensManagementChat {
             return String(localized: "Filters this screen as you type. Send opens an auto-archived chat with the default Bot.")
         }
@@ -153,15 +263,19 @@ struct NeoSearchOrAskPill: View {
                     .disabled(!roster.isConnected || roster.visibleBots.count < 2)
             }
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.secondaryText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            newIcon
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New")
         .accessibilityIdentifier("neoNav.composer.new")
+    }
+
+    private var newIcon: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 
     private func send() {

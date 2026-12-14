@@ -1,5 +1,13 @@
 import Foundation
 
+public enum NeoNavPresentation: Equatable, Sendable {
+    case expanded, collapsed, hidden
+
+    public init(isCollapsed: Bool, keyboardIsUp: Bool) {
+        self = keyboardIsUp ? .hidden : (isCollapsed ? .collapsed : .expanded)
+    }
+}
+
 /// Each slot's own navigation stack on iPhone (`docs/neo-interface.md`, Bottom navigation). A slot
 /// stands on its root: slot 1 the list on its pinned side, the others their pinned place. A screen
 /// the selection asks for shows in the slot that owns it (`NeoNavPlace.slot`), pushed over that
@@ -33,6 +41,13 @@ public struct NeoNavStacks: Equatable, Sendable {
             switch selection {
             case nil, .session, .bot: parentProject.map(SidebarItem.project) ?? selection
             default: selection
+            }
+        }
+
+        public var showsGlobalComposer: Bool {
+            switch selection {
+            case .board, .skills, .feed: true
+            default: false
             }
         }
     }
@@ -188,7 +203,7 @@ public enum NeoDefaultBot {
 /// The text and submission rules shared by the list composers.
 public enum NeoSearchOrAsk {
     public enum Place: CaseIterable, Sendable {
-        case home, chats, tasks, library, needsYou
+        case home, chats, tasks, library, needsYou, ask
 
         public var opensManagementChat: Bool { self == .tasks || self == .needsYou }
     }

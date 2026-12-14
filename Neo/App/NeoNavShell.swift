@@ -91,7 +91,6 @@ struct NeoNavShell: ViewModifier {
     @State private var holding: NeoNavSlot?
     @State private var stacks = NeoNavStacksModel()
     @State private var navCollapsed = false
-    @Namespace private var activeNavIcon
     @State private var listQueries: [SidebarMode: String] = [:]
     @FocusState private var pillFocused: Bool
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -100,10 +99,29 @@ struct NeoNavShell: ViewModifier {
     private var pinsModel: NeoNavPinsModel { .shared }
     private var botMode: Bool { workspace.roster != nil }
 
-    private var showsComposer: Bool {
-        stacks.stacks.current == .one
-            && pinsModel.pins.destination(for: .one, botMode: botMode) == .chats
-            && !stacks.stacks.showsDetail && (!keyboardIsUp || pillFocused)
+    private var frontDestination: NeoNavDestination {
+        let slot = stacks.stacks.current
+        if slot == .three, stacks.isLibraryRoot { return .library }
+        return pinsModel.pins.destination(for: slot, botMode: botMode)
+    }
+
+    private var showsChatsComposer: Bool {
+        stacks.stacks.page == nil && frontDestination == .chats
+    }
+
+    private var navPresentation: NeoNavPresentation {
+        NeoNavPresentation(isCollapsed: navCollapsed, keyboardIsUp: keyboardIsUp)
+    }
+
+    private var chrome: NeoNavChrome {
+        let destination = frontDestination
+        let page = stacks.stacks.page
+        return NeoNavChrome(destination: destination, presentation: navPresentation) { collapsed in
+            guard frontDestination == destination, stacks.stacks.page == page else { return }
+            pillFocused = false
+            holding = nil
+            navCollapsed = collapsed
+        }
     }
 
     private var composerQuery: ComposerQuery {
@@ -117,8 +135,7 @@ struct NeoNavShell: ViewModifier {
                 // A compact window's slots each keep a stack of their own, in place of the
                 // collapsed split view's one (`NeoNavStacksView`).
                 if isCompact {
-                    NeoNavStacksView(workspace: workspace, model: stacks) { listQueries[.chats] = "" }
-                        .environment(\.neoListScroll, NeoListScroll(setCollapsed: updateListChrome))
+                    NeoNavStacksView(workspace: workspace, model: stacks, chrome: chrome) { listQueries[.chats] = "" }
                         // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
                         // the tap still opens the row or result it landed on.
                         .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
@@ -141,27 +158,17 @@ struct NeoNavShell: ViewModifier {
                 .animation(reduceMotion ? nil : Theme.snappy, value: holding)
             if isCompact {
                 VStack(spacing: 0) {
-                    if showsComposer {
-                        HStack(spacing: 8) {
-                            if navCollapsed { expandNavigation }
-                            NeoSearchOrAskPill(workspace: workspace, place: .chats,
-                                               text: $workspace.searchText, focused: $pillFocused)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .transition(.opacity)
+                    if showsChatsComposer {
+                        NeoCompactComposer(workspace: workspace, place: .chats, text: $workspace.searchText,
+                                           focused: $pillFocused, chrome: chrome)
                     }
-                    if !keyboardIsUp && !navCollapsed {
-                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks,
-                                  activeNavIcon: activeNavIcon, holding: $holding)
-                            .transition(reduceMotion ? .opacity : .identity)
+                    if navPresentation == .expanded {
+                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks, holding: $holding)
+                            .transition(.identity)
                     }
                 }
                 .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
                 .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
-                .animation(reduceMotion ? nil : Theme.snappy, value: showsComposer)
-                .animation(reduceMotion ? .easeInOut(duration: 0.18) : Theme.snappy, value: navCollapsed)
                 .zIndex(1)
             }
         }
@@ -175,11 +182,10 @@ struct NeoNavShell: ViewModifier {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsUp = false
         }
-        .onChange(of: stacks.stacks.showsDetail) { _, showsDetail in
-            if showsDetail { navCollapsed = false }
-        }
+        .onChange(of: stacks.stacks.page) { navCollapsed = false }
+        .onChange(of: frontDestination) { navCollapsed = false }
         .onChange(of: router?.sidebarSearchFocus) {
-            guard isCompact, showsComposer else { return }
+            guard isCompact, showsChatsComposer else { return }
             pillFocused = true
         }
         .onChange(of: isCompact) {
@@ -207,29 +213,6 @@ struct NeoNavShell: ViewModifier {
         #endif
     }
 
-    private var expandNavigation: some View {
-        let destination = pinsModel.pins.destination(for: stacks.stacks.current, botMode: botMode)
-        return Button {
-            updateListChrome(collapsed: false)
-        } label: {
-            NeoActiveNavIcon(destination: destination, badge: nil, namespace: activeNavIcon)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular, in: Circle())
-        .accessibilityLabel(Text("\(destination.title), Show Navigation"))
-        .accessibilityIdentifier("neoNav.expand")
-        .transition(reduceMotion ? .opacity : .identity)
-    }
-
-    private func updateListChrome(collapsed: Bool) {
-        guard stacks.stacks.current == .one, !stacks.stacks.showsDetail else { return }
-        pillFocused = false
-        holding = nil
-        navCollapsed = collapsed
-    }
-
     private func updateComposerQuery(from previous: ComposerQuery, to current: ComposerQuery) {
         guard current.isCompact else {
             listQueries.removeAll()
@@ -254,7 +237,6 @@ struct NeoNavBar: View {
     let workspace: BotWorkspace
     let pinsModel: NeoNavPinsModel
     let stacks: NeoNavStacksModel
-    let activeNavIcon: Namespace.ID
     @Binding var holding: NeoNavSlot?
 
     @Environment(AppModel.self) private var app
@@ -344,13 +326,7 @@ struct NeoNavBar: View {
             }
             tap(slot)
         } label: {
-            Group {
-                if isLit {
-                    NeoActiveNavIcon(destination: destination, badge: badge(for: destination), namespace: activeNavIcon)
-                } else {
-                    NeoNavIcon(destination: destination, badge: badge(for: destination))
-                }
-            }
+            NeoNavIcon(destination: destination, badge: badge(for: destination))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
                     if isLit {
@@ -555,24 +531,6 @@ private struct ShowOptionsAction: ViewModifier {
             content.accessibilityAction(named: Text("Show options"), action)
         } else {
             content
-        }
-    }
-}
-
-private struct NeoActiveNavIcon: View {
-    let destination: NeoNavDestination
-    let badge: NeoNavIcon.Badge?
-    let namespace: Namespace.ID
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if reduceMotion {
-            NeoNavIcon(destination: destination, badge: badge)
-                .transition(.opacity)
-        } else {
-            NeoNavIcon(destination: destination, badge: badge)
-                .matchedGeometryEffect(id: "activeNavIcon", in: namespace, properties: .position)
         }
     }
 }

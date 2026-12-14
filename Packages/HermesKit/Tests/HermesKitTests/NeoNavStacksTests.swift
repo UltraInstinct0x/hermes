@@ -27,6 +27,31 @@ struct NeoNavStacksTests {
         #expect(NeoNavStacks.rootSelection(for: .library, lastBoard: "p") == .library)
     }
 
+    @Test func aProjectBoardAndUnpinnedSkillsKeepTheComposer() {
+        var stacks = NeoNavStacks()
+        stacks.show(.project("p"), parentProject: nil, root: root)
+        #expect(stacks.page?.showsGlobalComposer == false)
+        stacks.reselected(.board("p"), parentProject: nil)
+        #expect(stacks.page?.selection == .board("p"))
+        #expect(stacks.page?.showsGlobalComposer == true)
+        stacks.reselected(.project("p"), parentProject: nil)
+        #expect(stacks.page?.showsGlobalComposer == false)
+
+        stacks.show(.skills, parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .three)
+        #expect(stacks.page?.showsGlobalComposer == true)
+    }
+
+    @Test func pushedTasksKeepsTheComposerWithRoutinesPinned() {
+        var stacks = NeoNavStacks()
+        stacks.show(.feed, parentProject: nil) { $0 == .two ? .tasks : root($0) }
+        #expect(stacks.current == .two)
+        #expect(stacks.page?.selection == .feed)
+        #expect(stacks.page?.showsGlobalComposer == true)
+        stacks.popped()
+        #expect(stacks.page == nil)
+    }
+
     @Test func allBotsReturnsToHomeWithoutPushingADuplicate() {
         var stacks = NeoNavStacks()
         stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)
@@ -352,6 +377,13 @@ struct NeoListTests {
 
     @Test func onlyManagementPlacesOpenAutoArchivedChats() {
         #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
+    }
+
+    @Test func navigationPresentsFourSlotsOrOneActiveIconButNotBoth() {
+        #expect(NeoNavPresentation(isCollapsed: false, keyboardIsUp: false) == .expanded)
+        #expect(NeoNavPresentation(isCollapsed: true, keyboardIsUp: false) == .collapsed)
+        #expect(NeoNavPresentation(isCollapsed: false, keyboardIsUp: true) == .hidden)
+        #expect(NeoNavPresentation(isCollapsed: true, keyboardIsUp: true) == .hidden)
     }
 
     @Test func onePillAtATime() {

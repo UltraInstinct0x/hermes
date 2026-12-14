@@ -10,6 +10,9 @@ struct SkillsView: View {
 
     /// The window's skill filter, kept with the window.
     @SceneStorage("skills.query") private var query = ""
+    #if HERMES_NEO && os(iOS)
+    @State private var composerDraft = ""
+    #endif
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -70,6 +73,9 @@ struct SkillsView: View {
             if usesGrid { grid } else { list }
             #endif
         }
+        #if HERMES_NEO && os(iOS)
+        .neoComposer(workspace: workspace, place: .ask, query: $composerDraft)
+        #endif
         .background(Theme.canvas)
         #if os(iOS)
         .searchable(text: $query, placement: .toolbar, prompt: "Search skills")
