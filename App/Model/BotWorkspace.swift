@@ -454,11 +454,10 @@ final class BotWorkspace: Identifiable {
                     open(at: BoardAddress.bySlug(slug))
                     return
                 }
-                let source = selection
-                let pushes = navigation.pushes
+                let source = navigation
                 Task {
                     let boards = (try? await client.boards()) ?? []
-                    guard selection == source, navigation.pushes == pushes else { return }
+                    guard navigation.hasSamePresentationRequests(as: source) else { return }
                     let primary = board(for: projectID).existingProjectBoard(in: boards)
                     open(at: BoardAddress.cardTarget(boardSlug: slug, projectID: projectID, primaryBoardSlug: primary?.slug))
                 }

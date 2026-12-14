@@ -188,6 +188,11 @@ public struct CompactNavigation: Equatable, Sendable {
         switchedBoardProject = projectID
     }
 
+    /// A selection restored in place does not ask to open or dismiss a screen.
+    public func hasSamePresentationRequests(as earlier: CompactNavigation) -> Bool {
+        pushes == earlier.pushes && pops == earlier.pops
+    }
+
     /// The selection changed. It keeps its place when switching Chats and Bots brings back the
     /// other mode's selection under its list, or when the screen on show only gets a new name (a
     /// draft filed under its chat once sent); a selection that clears (its chat deleted) leaves
