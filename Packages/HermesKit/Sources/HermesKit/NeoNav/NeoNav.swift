@@ -132,8 +132,12 @@ public enum NeoNavBoard {
         defaults.set(address, forKey: key(gateway))
     }
 
-    /// The last board used on this gateway while its project is still listed (or a board no
-    /// project owns, `BoardAddress`); with no board used yet, or its project gone, the gateway's
+    public static func switchSelection(to board: BoardInfo) -> SidebarItem {
+        .board(BoardAddress.bySlug(board.slug))
+    }
+
+    /// The last board addressed by slug, or by project ID while its project is still listed.
+    /// With no board used yet, or its project gone, the gateway's
     /// default board. Opening a project's board creates it when it's missing, so a gone project
     /// is never guessed; the default board is opened by its slug and never created.
     public static func project(lastUsed: String?, listed: (String) -> Bool) -> String {
@@ -146,7 +150,11 @@ public enum NeoNavBoard {
     public static func macCommand(selection: SidebarItem?, currentProject: String?, lastUsed: String?,
                                   listed: (String) -> Bool) -> SidebarItem {
         if case .board(let address) = selection {
-            return BoardAddress.slug(address) == nil ? .project(address) : .board(address)
+            if BoardAddress.slug(address) == nil { return .project(address) }
+            if let currentProject, BoardAddress.slug(currentProject) == nil, listed(currentProject) {
+                return .project(currentProject)
+            }
+            return .board(address)
         }
         return .board(currentProject ?? project(lastUsed: lastUsed, listed: listed))
     }

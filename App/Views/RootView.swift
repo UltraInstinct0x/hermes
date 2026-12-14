@@ -1260,14 +1260,27 @@ struct DetailView: View {
     @Bindable var workspace: BotWorkspace
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #if HERMES_NEO
+    @State private var switchedBoard: SwitchedBoard?
+
+    private struct SwitchedBoard {
+        let selection: SidebarItem
+        let sourceProjectID: String
+    }
+    #endif
 
     /// iPhone, and an iPad window too narrow for the sidebar: a chat opened from a project's home
     /// pushes over it.
     private var route: DetailRoute {
+        #if HERMES_NEO
+        if let switchedBoard, workspace.selection == switchedBoard.selection {
+            return .board(switchedBoard.sourceProjectID)
+        }
+        #endif
         #if os(iOS)
-        workspace.detailRoute(compact: horizontalSizeClass == .compact)
+        return workspace.detailRoute(compact: horizontalSizeClass == .compact)
         #else
-        workspace.detailRoute(compact: false)
+        return workspace.detailRoute(compact: false)
         #endif
     }
 
@@ -1367,7 +1380,7 @@ struct DetailView: View {
             } else {
                 StateMessage(symbol: "person.3", title: String(localized: "Group chat not found"), message: String(localized: "It may have been deleted on the gateway."))
             }
-        #if HERMES_NEO && os(macOS)
+        #if HERMES_NEO
         case .board(let id) where BoardAddress.slug(id) != nil:
             BoardScreen(workspace: workspace, projectID: id)
                 .id(id)
@@ -1378,7 +1391,14 @@ struct DetailView: View {
             // (`docs/projects.md` §2).
             ProjectHomeView(workspace: workspace, projectID: id)
                 .navigationDestination(isPresented: boardShown(id)) {
+                    #if HERMES_NEO
+                    ProjectBoardDestination(workspace: workspace, sourceProjectID: id) { selection in
+                        switchedBoard = SwitchedBoard(selection: selection, sourceProjectID: id)
+                        workspace.pick(selection)
+                    }
+                    #else
                     BoardScreen(workspace: workspace, projectID: id)
+                    #endif
                 }
                 .navigationDestination(item: chatShown(id)) { conversationID in
                     // By the conversation it pushed with: going back selects the project
@@ -1404,11 +1424,14 @@ struct DetailView: View {
     /// The project's Board is on show; going back from it shows the project.
     private func boardShown(_ id: String) -> Binding<Bool> {
         Binding {
-            workspace.selection == .board(id)
+            route == .board(id)
         } set: { shown in
             if shown {
-                if workspace.selection != .board(id) { workspace.selection = .board(id) }
-            } else if workspace.selection == .board(id), let back = route.backSelection {
+                if route != .board(id) { workspace.selection = .board(id) }
+            } else if route == .board(id), let back = route.backSelection {
+                #if HERMES_NEO
+                switchedBoard = nil
+                #endif
                 // A compact window is already on the project's home, as from its chats.
                 if horizontalSizeClass == .compact { workspace.returnToProject(id) } else { workspace.selection = back }
             }
@@ -1427,6 +1450,20 @@ struct DetailView: View {
         }
     }
 }
+
+#if HERMES_NEO
+private struct ProjectBoardDestination: View {
+    let workspace: BotWorkspace
+    let sourceProjectID: String
+    let switchBoard: (SidebarItem) -> Void
+
+    var body: some View {
+        let address = workspace.shownBoard?.projectID ?? sourceProjectID
+        BoardScreen(workspace: workspace, projectID: address, switchBoard: switchBoard)
+            .id(address)
+    }
+}
+#endif
 
 /// Runs something once the frame being prepared now is on screen: after the work a change
 /// causes, not in the middle of it.

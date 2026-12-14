@@ -1,20 +1,16 @@
 import Foundation
 
-/// A Board the app shows by its slug, for a board no project owns (`docs/board.md` §1).
-///
-/// The app's Board screens are addressed by project (`SidebarItem.board(projectID)`), which left a
-/// board without one unreachable: Hermes's own `default` board (`DEFAULT_BOARD` at `eb729a56`),
-/// where cards made from chats land. Inspect on such a card did nothing but switch to the chats (an
-/// empty new chat, 2026-12-09), and a Board pin with no board used yet opened Projects. Such a
-/// board is addressed as `board:<slug>`: it opens the board with that slug and is never created
-/// or tied to a project from here.
+/// A Board can be addressed by project ID or by its exact slug (`docs/board.md` §1).
 public enum BoardAddress {
     public static let prefix = "board:"
     /// Hermes's board when none is picked (`kanban_db.DEFAULT_BOARD`).
     public static let defaultSlug = "default"
 
     /// The address of a board no project owns.
-    public static func projectless(_ slug: String) -> String { prefix + slug }
+    public static func projectless(_ slug: String) -> String { bySlug(slug) }
+
+    /// Opens an existing board, even when multiple boards have the same project ID.
+    public static func bySlug(_ slug: String) -> String { prefix + slug }
 
     /// The slug an address names, or nil when it's a project's id.
     public static func slug(_ address: String) -> String? {

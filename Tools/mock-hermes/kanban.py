@@ -244,6 +244,8 @@ def seed():
              created=t - 3 * 3600, started_at=t - 50 * 60, completed_at=t - 20 * 60, workspace_kind="scratch",
              summary="Prefix reuse cuts time to first token by 38% on long prompts; notes are in the card.")
     seed_default_board(t)
+    BOARDS["saiyan"] = {"slug": "saiyan", "name": "Saiyan", "project_id": None, "default_workdir": None,
+                       "created_at": t - 7 * 86400}
 
     done_titles = [("Snapshot the onboarding screens", "default"), ("Cache Bot faces on disk", "default"),
                    ("Translate the Settings strings", "writer"), ("Rotate the APNs key", "ops"),

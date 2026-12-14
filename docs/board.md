@@ -182,11 +182,12 @@ tries the socket again. The socket stays open while any board or card view is on
     `user` and `worker` name no profile and open in the gateway's own. Opened in the gateway's own
     profile, another Bot's chat came up empty (2026-12-09). The same rule opens a card's chat from
     a Bot Chat's cards and from Needs You.
-  - **A board no project owns (Neo).** Hermes's `default` board (and any board without a
-    `project_id`) opens by its slug, as `board:<slug>` (`BoardAddress`): never created or tied to
-    a project from the app. On Mac these boards have their own sidebar rows; View → Board (⇧⌘B)
-    can open one without a project in view. A card added there has no project. Copy Link still
-    names projects only, so such a card's link doesn't open.
+  - **Switch board (Neo).** The Board toolbar lists the gateway's boards from `GET /boards`,
+    including those without a project. The menu marks the board on screen. A pick opens the exact
+    board by slug (`BoardAddress`) and is remembered per gateway. The iPhone Board pin and
+    View → Board (⇧⌘B) outside a project reopen that last board. On Mac, the default and other
+    standalone boards also have their own sidebar rows. Switching never creates a board or
+    changes the gateway's current board. A card added on a standalone board has no project.
 - A card the gateway warned about ("nothing will pick it up") shows the warning under it.
 - An action the gateway refuses shows a dismissible glass notice over the board, in the app's
   words. It leaves after 6 s, or stays until it's dismissed while VoiceOver runs; VoiceOver

@@ -13,6 +13,9 @@ import AppKit
 struct BoardScreen: View {
     let workspace: BotWorkspace
     let projectID: String
+    #if HERMES_NEO
+    var switchBoard: ((SidebarItem) -> Void)? = nil
+    #endif
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -245,7 +248,7 @@ struct BoardScreen: View {
                 if isReady {
                     // The tile stays beside the first line when the summary wraps.
                     HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 8) {
-                        ProjectTile(appearance: projects.appearance(projectID), size: 20)
+                        ProjectTile(appearance: projects.appearance(model.owningProjectID ?? projectID), size: 20)
                         // One line until the accessibility sizes, where it wraps instead of stopping
                         // at the project's name (`docs/board.md` §6).
                         Text(phoneSubtitle)
@@ -480,7 +483,7 @@ struct BoardScreen: View {
     /// name and both wrap (`ipadBoardAx5`). The summary waits for the cards.
     private var columnsHeader: some View {
         let wraps = !isMac && dynamicTypeSize.isAccessibilitySize
-        let tile = ProjectTile(appearance: projects.appearance(projectID), size: isMac ? 24 : 26)
+        let tile = ProjectTile(appearance: projects.appearance(model.owningProjectID ?? projectID), size: isMac ? 24 : 26)
         let title = Text("\(model.projectName) Board")
             .font(isMac ? .title3.weight(.semibold) : .title2.weight(.semibold))
             .foregroundStyle(Theme.primaryText)
@@ -626,6 +629,13 @@ struct BoardScreen: View {
         #if os(macOS)
         ToolbarSpacer(.flexible)
         #endif
+        #if HERMES_NEO
+        if !model.boardChoices.isEmpty {
+            ToolbarItem(placement: .primaryAction) {
+                boardSwitcher
+            }
+        }
+        #endif
         if WindowLayout.boardBarShowsFilter(isCompact: isCompact, barIsVertical: barIsVertical) {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -668,6 +678,37 @@ struct BoardScreen: View {
         }
         .keptInBar()
     }
+
+    #if HERMES_NEO
+    private var boardSwitcher: some View {
+        let currentSlug = model.info?.slug ?? BoardAddress.slug(projectID)
+        let currentName = model.info.map { $0.name ?? $0.slug }
+            ?? model.boardChoices.first { $0.slug == currentSlug }.map { $0.name ?? $0.slug }
+        return Menu {
+            Picker("Switch board", selection: Binding(get: { currentSlug }, set: { slug in
+                guard slug != currentSlug, let board = model.boardChoices.first(where: { $0.slug == slug }) else { return }
+                let selection = NeoNavBoard.switchSelection(to: board)
+                if let switchBoard { switchBoard(selection) } else { workspace.pick(selection) }
+            })) {
+                ForEach(model.boardChoices) { board in
+                    Text(board.name ?? board.slug).tag(Optional(board.slug))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            #if os(macOS)
+            Label(currentName ?? String(localized: "Switch board"), systemImage: "rectangle.split.3x1")
+                .labelStyle(.titleAndIcon)
+            #else
+            Label("Switch board", systemImage: "rectangle.split.3x1")
+            #endif
+        }
+        .accessibilityLabel("Switch board")
+        .accessibilityValue(currentName ?? "")
+        .accessibilityIdentifier("board.switcher")
+        .help("Switch board")
+    }
+    #endif
 
     private var filterName: String {
         model.assigneeFilter.map(model.name(of:)) ?? String(localized: "Everyone's Cards")

@@ -33,6 +33,9 @@ final class BoardModel {
 
     private(set) var phase: Phase = .loading
     private(set) var info: BoardInfo?
+    #if HERMES_NEO
+    private(set) var boardChoices: [BoardInfo] = []
+    #endif
     private(set) var workflow: BoardWorkflow?
     private(set) var snapshot = BoardSnapshot(lanes: [])
     /// What the detail adds for cards that wait, were split or are in review.
@@ -106,6 +109,13 @@ final class BoardModel {
 
     var isOnline: Bool { roster?.isConnected == true }
     var gatewayName: String { workspace?.bot.name ?? "" }
+    var owningProjectID: String? {
+        #if HERMES_NEO
+        if BoardAddress.slug(projectID) != nil { return info?.projectID }
+        #endif
+        return projectID
+    }
+
     var projectName: String {
         #if HERMES_NEO
         if let slug = BoardAddress.slug(projectID) { return info?.name ?? slug }
@@ -353,7 +363,7 @@ final class BoardModel {
     private func resolveBoard(_ client: BackendClient) async throws -> BoardInfo? {
         let boards = try await client.boards()
         #if HERMES_NEO
-        // A board no project owns opens by its slug, and is never made here (`BoardAddress`).
+        boardChoices = boards
         if let slug = BoardAddress.slug(projectID) { return boards.first { $0.slug == slug } }
         #endif
         let project = workspace?.projects.project(projectID)
@@ -373,6 +383,9 @@ final class BoardModel {
             suffix += 1
         }
         let made = try await client.createBoard(slug: slug, name: project?.name ?? slug, projectID: projectID)
+        #if HERMES_NEO
+        boardChoices.append(made)
+        #endif
         UserDefaults.standard.set(made.slug, forKey: rememberedSlugKey)
         if let projects = workspace?.projects.client {
             _ = try? await projects.update(id: projectID, boardSlug: made.slug)
@@ -701,10 +714,7 @@ final class BoardModel {
     func add(_ draft: NewBoardCard, writeUp: Bool) async -> (ok: Bool, warning: String?) {
         var draft = draft
         draft.triage = writeUp
-        draft.projectID = projectID
-        #if HERMES_NEO
-        if BoardAddress.slug(projectID) != nil { draft.projectID = nil }
-        #endif
+        draft.projectID = owningProjectID
         var created: BoardCreated?
         let ok = await perform(String(localized: "Couldn't add the card.")) { client, slug in
             created = try await client.addBoardCard(draft, board: slug)
@@ -788,6 +798,12 @@ final class BoardModel {
         components.host = "board"
         components.path = "/\(projectID)"
         components.queryItems = [URLQueryItem(name: "card", value: card.id)]
+        #if HERMES_NEO
+        if let slug = BoardAddress.slug(projectID) {
+            components.path = "/"
+            components.queryItems?.append(URLQueryItem(name: "board", value: slug))
+        }
+        #endif
         if let id = workspace?.id { components.queryItems?.append(URLQueryItem(name: "gateway", value: id.uuidString)) }
         return components.string ?? ""
     }

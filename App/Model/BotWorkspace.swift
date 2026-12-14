@@ -428,7 +428,8 @@ final class BotWorkspace: Identifiable {
     /// The project on screen: its home, its Board, or a chat in it (⇧⌘B opens its Board).
     var currentProjectID: String? {
         switch selection {
-        case .project(let id), .board(let id): id
+        case .project(let id): id
+        case .board(let id): board(for: id).owningProjectID
         case .session(let key): projects?.projectID(forSessionID: key)
         default: nil
         }
@@ -446,9 +447,8 @@ final class BotWorkspace: Identifiable {
         guard let slug, let client = roster?.boardClient else { return }
         Task {
             #if HERMES_NEO
-            // A board no project owns (Hermes's `default`) opens by its slug (`BoardAddress`).
             guard let info = try? await client.boards().first(where: { $0.slug == slug }) else { return }
-            let projectID = BoardAddress.of(board: info)
+            let projectID = BoardAddress.bySlug(info.slug)
             #else
             guard let info = try? await client.boards().first(where: { $0.slug == slug }), let projectID = info.projectID else { return }
             #endif

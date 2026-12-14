@@ -36,9 +36,13 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 | ![Tasks on iPhone in light mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-iphone-light.webp) | ![Tasks on iPhone in dark mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-iphone-dark.webp) |
 | ![Task detail on iPhone in light mode showing editorial summary, checklist and timeline](docs/neo-media/tasks-detail-iphone-light.webp) | ![Task detail on iPhone in dark mode showing editorial summary, checklist and timeline](docs/neo-media/tasks-detail-iphone-dark.webp) |
 
-### Standalone boards on Mac
+### Switch boards on iPhone, iPad and Mac
 
-In either Mac sidebar mode, **Board** opens the gateway's default board, and other standalone boards appear by name. You can open a board like **Saiyan** without creating a project. Outside a project, **View → Board** (⇧⌘B) opens the last board you used on that gateway, or the default. Project boards still open from their project.
+Use **Switch board** in the Board toolbar to choose any board on the gateway, including project boards, the default board, and standalone boards like **Saiyan**. The Board pin on iPhone and **View → Board** (⇧⌘B) outside a project on Mac reopen the last board you used on that gateway, or the default.
+
+Project boards still open from their project. In either Mac sidebar mode, **Board** opens the default board and other standalone boards appear by name.
+
+![Neo on Mac with the Board switcher open, showing the current project board, Default, and Saiyan](docs/neo-media/board-switcher-mac.webp)
 
 | Mac sidebar and Saiyan board (light) | Mac sidebar and Saiyan board (dark) |
 | --- | --- |
