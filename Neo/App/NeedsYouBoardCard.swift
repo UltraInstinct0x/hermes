@@ -21,22 +21,26 @@ struct NeedsYouBoardCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
-            } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    summary.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                        .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 4) {
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        summary.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                .accessibilityHint(expanded ? String(localized: "Hides the answer field") : String(localized: "Shows the answer field"))
+                .accessibilityIdentifier("needsYou.boardExpand")
+                NeedsYouOpenChatIcon(app: app, gateway: request.id.gateway, board: request.id.board,
+                                     card: request.card, windowID: windowID)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
-            .accessibilityHint(expanded ? String(localized: "Hides the answer field") : String(localized: "Shows the answer field"))
-            .accessibilityIdentifier("needsYou.boardExpand")
             if expanded {
                 NeedsYouCardTree(app: app, gateway: request.id.gateway, board: request.id.board, card: request.card,
                                  projectID: request.card.projectID, windowID: windowID)
@@ -46,6 +50,7 @@ struct NeedsYouBoardCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
+        .needsYouFollowsFocus($expanded, keepOpen: focused || !answer.isEmpty)
     }
 
     private var summary: some View {
@@ -99,15 +104,6 @@ struct NeedsYouBoardCard: View {
             Text("Your answer is added to the card as a comment, and the card goes back to Ready.")
                 .font(.caption)
                 .foregroundStyle(Theme.secondaryText)
-            if request.card.sessionID != nil, let workspace = app.workspaces[request.id.gateway] {
-                // The chat the card came from, in the profile that made it (`BoardCardChatOwner`).
-                Button("Open Chat", systemImage: "bubble.left") {
-                    app.select(workspace.id, in: windowID)
-                    workspace.openCardChat(request.card, board: request.id.board)
-                }
-                .cardButton()
-                .accessibilityIdentifier("needsYou.boardOpenChat")
-            }
         }
     }
 

@@ -42,6 +42,7 @@ struct NeedsYouWidgetCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
         .sensoryFeedback(.selection, trigger: actionCount)
+        .needsYouFollowsFocus($expanded, keepOpen: sending)
     }
 
     private var summary: some View {

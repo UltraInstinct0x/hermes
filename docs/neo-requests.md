@@ -80,21 +80,29 @@ there is no second inbox and nothing about them is kept on the device.
   the Bot Chat's badge ("Stopped", "Stopped after 3 tries", "Triage"), the title, the failure or
   latest summary, and the Bot, board and gateway. A stopped card offers the Board's **Retry**
   (`PATCH {status: "ready"}`) and **Mark Done** (`PATCH {status: "done"}`) where the workflow
-  allows them; every card offers **Open Card** on its Board and **Open Chat** when it came from a
-  chat. They count in "Waiting for you" and the nav badge, and leave once moved, here or on the
-  Board. Without the workflow they still show, with only Open Card and Open Chat.
+  allows them; every card opens on its Board from its tree and in its chat from the chat icon
+  when it came from one. They count in "Waiting for you" and the nav badge, and leave once moved,
+  here or on the Board. Without the workflow they still show, with no buttons.
 - **Drawn like their Tasks row.** A Board card here is the same record as its row in Tasks
   (`TaskFeedBuilder.entry(for:)`), so its card shows that row's parts (`docs/neo-tasks.md` §1):
   the status glyph, the title with its short age, the outcome line ("Failed · Stopped after 3
   tries", "Stopped", "Triage"), and the tree of what its run made, the card first, then the
-  chat's artifacts, files, helpers and cards (three, then "+N more"). A question card shows the
-  tree once expanded. Retry is the filled button and Mark Done, Open Card and Open Chat the
-  bordered ones (`borderedButton`); they share the card's width in one row, or two when it's
-  narrow.
+  chat's artifacts, files, helpers and cards (three, then "+N more", which lists the rest in the
+  card). A question card shows the tree once expanded. Buttons are only for acting: Retry is the
+  filled button and Mark Done the bordered one (`borderedButton`), sharing the card's width.
+  Opening goes elsewhere: tapping the card opens or closes its details, the tree's first row
+  opens the card on its Board, and the chat icon beside the title opens the chat it came from.
 - **Using the screen.** The cards waiting now sit in a grid of columns at least 340 points wide:
   one on an iPhone, two or three on an iPad or a Mac window, up to 1080 points. Headers, waiting
   chats and Earlier keep the 660-point reading width. Each waiting card shrinks a little and
   fades as it scrolls toward an edge, so the ones in view stand out; Reduce Motion keeps the size.
+- **Focus band.** Once scrolling slows or stops, the card a band across the middle of the view
+  (30–55% of its height) passes through opens its details, with the cards beside it in its grid
+  row; the others close to their title, outcome and buttons (`FocusBand`). Nothing opens or
+  closes during a fast scroll, and a card keeps focus until another covers twice as much of the
+  band. A tap still opens or closes any card until the focus moves again; a card with an answer
+  being typed or a move being sent stays open. Only Needs You does this; Home's cards and search
+  results keep their own state.
 - **Open Chat.** Expanded, a card that came from a chat offers it, opened in the profile that made
   the card (`docs/board.md` §1).
 - **Phone changes.** A phone change waiting for Approve or Decline shows here as its own card

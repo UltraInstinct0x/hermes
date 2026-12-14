@@ -7,6 +7,9 @@ struct NeedsYouHub: View {
     var pendingQuery: String? = nil
 
     @State private var query = ""
+    /// The cards in the focus band, whose details are open (docs/neo-requests.md, Focus band).
+    @State private var focus: Set<Item.ID> = []
+    @State private var focusTracker = NeedsYouFocusTracker<Item.ID>()
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -120,6 +123,14 @@ struct NeedsYouHub: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
+            focusTracker.height = height
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in
+            settleFocus()
+        }
+        .onChange(of: openCards.map(\.id), initial: true) { settleFocus(after: .milliseconds(300)) }
+        .onDisappear { focusTracker.settle?.cancel() }
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Needs You")
@@ -274,11 +285,16 @@ struct NeedsYouHub: View {
         switch item {
         case .openCards(let open):
             // One column on a phone, two or three on an iPad or a Mac window; each card shrinks and
-            // fades a little as it scrolls off, so the ones in view stand out.
+            // fades a little as it scrolls off, and the ones in the focus band open their details.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth), spacing: 12, alignment: .top)],
                       alignment: .leading, spacing: 12) {
                 ForEach(open) { card in
                     openContent(for: card)
+                        .environment(\.needsYouFocus, focus.contains(card.id))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
+                            focusTracker.frames[card.id] = frame
+                        }
+                        .onDisappear { focusTracker.frames[card.id] = nil }
                         .needsYouScrollCompacting(reduceMotion: reduceMotion)
                 }
             }
@@ -288,6 +304,20 @@ struct NeedsYouHub: View {
         default:
             listContent(for: item)
                 .frame(maxWidth: Self.readingWidth, alignment: .leading)
+        }
+    }
+
+    /// Moves the focus band's cards once scrolling slows or stops, never during a fast scroll, so
+    /// cards don't open and close under the person's finger.
+    private func settleFocus(after delay: Duration = .milliseconds(180)) {
+        let tracker = focusTracker
+        tracker.settle?.cancel()
+        tracker.settle = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            let next = FocusBand.focused(frames: tracker.frames, visibleHeight: tracker.height, current: focus)
+            guard next != focus else { return }
+            withAnimation(reduceMotion ? nil : Theme.cardMotion) { focus = next }
         }
     }
 
@@ -449,6 +479,43 @@ struct NeedsYouHub: View {
         case .today: "Today"
         case .yesterday: "Yesterday"
         case .earlier: "Older"
+        }
+    }
+}
+
+/// Where the grid's cards are, kept out of SwiftUI's state so scrolling doesn't redraw the hub.
+@MainActor
+private final class NeedsYouFocusTracker<ID: Hashable> {
+    var frames: [ID: CGRect] = [:]
+    var height: CGFloat = 0
+    var settle: Task<Void, Never>?
+}
+
+extension EnvironmentValues {
+    /// Whether a card in Needs You's grid is in the focus band; nil anywhere else, where a card
+    /// keeps its own open or closed state.
+    @Entry var needsYouFocus: Bool? = nil
+}
+
+extension View {
+    /// Opens a card's details when it comes into the focus band and closes them when it leaves; a
+    /// tap still opens or closes it in between. `keepOpen` holds it open while the person is using it.
+    func needsYouFollowsFocus(_ expanded: Binding<Bool>, keepOpen: Bool = false) -> some View {
+        modifier(NeedsYouFollowsFocus(expanded: expanded, keepOpen: keepOpen))
+    }
+}
+
+private struct NeedsYouFollowsFocus: ViewModifier {
+    @Binding var expanded: Bool
+    let keepOpen: Bool
+
+    @Environment(\.needsYouFocus) private var focus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.onChange(of: focus, initial: true) { _, focus in
+            guard let focus, focus != expanded, focus || !keepOpen else { return }
+            withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded = focus }
         }
     }
 }

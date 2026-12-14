@@ -12,62 +12,80 @@ struct NeedsYouBoardFollowUpCard: View {
     let followUp: BoardFollowUp
     var windowID: UUID?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = true
+
     private var feed: NeedsYouBoardFeed { app.needsYouBoard }
     private var moving: Bool { feed.sending.contains(followUp.id) }
-    private var workspace: BotWorkspace? { app.workspaces[followUp.id.gateway] }
     private var entry: TaskFeedEntry? {
         TaskFeedBuilder.entry(for: followUp.card, board: followUp.id.board, projectID: followUp.projectID)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, since: followUp.since) {
-                if let entry {
-                    TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: 2)
+            HStack(alignment: .top, spacing: 4) {
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        summary.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
-                if let detail = followUp.detail {
-                    Text(VisibleText.of(detail))
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondaryText)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(3)
-                }
-                if let error = feed.errors[followUp.id] {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.danger)
-                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                .accessibilityHint(expanded ? String(localized: "Hides the card's details") : String(localized: "Shows the card's details"))
+                .accessibilityIdentifier("needsYou.boardFollowUpExpand")
+                NeedsYouOpenChatIcon(app: app, gateway: followUp.id.gateway, board: followUp.id.board,
+                                     card: followUp.card, windowID: windowID)
             }
-            .accessibilityIdentifier("needsYou.boardFollowUpTitle")
-            NeedsYouCardTree(app: app, gateway: followUp.id.gateway, board: followUp.id.board, card: followUp.card,
-                             projectID: followUp.projectID, windowID: windowID)
-            actions
-            NeedsYouBoardSource(app: app, gateway: followUp.id.gateway, card: followUp.card,
-                                boardName: followUp.boardName ?? followUp.id.board, date: nil)
+            if expanded {
+                NeedsYouCardTree(app: app, gateway: followUp.id.gateway, board: followUp.id.board, card: followUp.card,
+                                 projectID: followUp.projectID, windowID: windowID)
+            }
+            if followUp.canRetry || followUp.canMarkDone {
+                HStack(spacing: 8) { moves }
+                    .controlSize(.regular)
+                    .disabled(moving)
+            }
+            if expanded {
+                NeedsYouBoardSource(app: app, gateway: followUp.id.gateway, card: followUp.card,
+                                    boardName: followUp.boardName ?? followUp.id.board, date: nil)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
+        .needsYouFollowsFocus($expanded, keepOpen: moving)
     }
 
-    /// One row while it fits, else the Board's moves above the ways to open the card, each pair
-    /// sharing the card's width. Spelled out, not a ForEach: `ViewThatFits` measures both.
-    private var actions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                moves
-                opens
+    private var summary: some View {
+        NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, since: followUp.since) {
+            if let entry {
+                TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: 2)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                if followUp.canRetry || followUp.canMarkDone {
-                    HStack(spacing: 8) { moves }
-                }
-                HStack(spacing: 8) { opens }
+            if let detail = followUp.detail {
+                Text(VisibleText.of(detail))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondaryText)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(expanded ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: expanded)
+            }
+            if let error = feed.errors[followUp.id] {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.danger)
             }
         }
-        .controlSize(.regular)
-        .disabled(moving)
+        .accessibilityIdentifier("needsYou.boardFollowUpTitle")
     }
 
+    /// The Board's own moves, sharing the card's width. Opening the card is the tree's first row,
+    /// and its chat the icon beside the title.
     @ViewBuilder private var moves: some View {
         if followUp.canRetry {
             Button { move(to: "ready") } label: {
@@ -82,29 +100,6 @@ struct NeedsYouBoardFollowUpCard: View {
             }
             .cardButton()
             .accessibilityIdentifier("needsYou.boardMarkDone")
-        }
-    }
-
-    @ViewBuilder private var opens: some View {
-        if let workspace {
-            Button {
-                app.select(workspace.id, in: windowID)
-                workspace.openCard(followUp.card.id, board: followUp.id.board, projectID: followUp.projectID)
-            } label: {
-                Label("Open Card", systemImage: "rectangle.stack").frame(maxWidth: .infinity)
-            }
-            .cardButton()
-            .accessibilityIdentifier("needsYou.boardOpenCard")
-            if followUp.card.sessionID != nil {
-                Button {
-                    app.select(workspace.id, in: windowID)
-                    workspace.openCardChat(followUp.card, board: followUp.id.board)
-                } label: {
-                    Label("Open Chat", systemImage: "bubble.left").frame(maxWidth: .infinity)
-                }
-                .cardButton()
-                .accessibilityIdentifier("needsYou.boardOpenChat")
-            }
         }
     }
 
@@ -160,7 +155,9 @@ struct NeedsYouCardTree: View {
     var windowID: UUID?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var chatOwner: String?
+    @State private var showsAll = false
 
     private static let maxInline = 3
 
@@ -172,19 +169,20 @@ struct NeedsYouCardTree: View {
                                             kind: .card(ref, column: card.column))
         let sessionChildren = card.sessionID.flatMap { taskFeed?.children(forSession: $0) } ?? []
         let children = [cardChild] + sessionChildren.filter { $0.id != cardChild.id }
+        let shown = showsAll ? children.count : Self.maxInline
         if let taskFeed {
             TaskFeedChildTree(
-                children: Array(children.prefix(Self.maxInline)),
-                overflowCount: max(0, children.count - Self.maxInline),
+                children: Array(children.prefix(shown)),
+                overflowCount: max(0, children.count - shown),
                 trunkX: 11,
                 branchWidth: 34,
                 openChild: { child in
                     taskFeed.openChild(child, sessionID: card.sessionID, profile: chatOwner ?? card.assignee,
                                        title: card.title, app: app, windowID: windowID) { openURL($0) }
                 },
+                // The first row already opens the card, so "+N more" lists the rest here.
                 openMore: {
-                    if let workspace { app.select(workspace.id, in: windowID) }
-                    taskFeed.openCard(ref)
+                    withAnimation(reduceMotion ? nil : Theme.cardMotion) { showsAll = true }
                 }
             )
             .task(id: card.sessionID) {
@@ -194,6 +192,33 @@ struct NeedsYouCardTree: View {
                 await taskFeed.loadSessionArtifacts(sessionID: session, profile: owner ?? card.assignee,
                                                     title: card.title)
             }
+        }
+    }
+}
+
+/// A card's chat, as an icon beside its title: opened in the profile that made the card
+/// (`BoardCardChatOwner`). Nothing when the card came from no chat.
+struct NeedsYouOpenChatIcon: View {
+    let app: AppModel
+    let gateway: UUID
+    let board: String
+    let card: BoardCard
+    var windowID: UUID?
+
+    var body: some View {
+        if card.sessionID != nil, let workspace = app.workspaces[gateway] {
+            Button {
+                app.select(workspace.id, in: windowID)
+                workspace.openCardChat(card, board: board)
+            } label: {
+                Image(systemName: "bubble.left")
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            .buttonStyle(IconButtonStyle(size: 32))
+            .padding(.top, -6)
+            .help("Open Chat")
+            .accessibilityLabel("Open Chat")
+            .accessibilityIdentifier("needsYou.boardOpenChat")
         }
     }
 }
