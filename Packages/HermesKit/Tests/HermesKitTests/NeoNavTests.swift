@@ -179,6 +179,14 @@ struct NeoNavBoardTests {
         ]) == [saiyan, ops])
     }
 
+    @Test func inspectingATasksCardUsesItsSecondaryBoardRatherThanItsProject() throws {
+        let card = TaskFeedEntry.CardRef(board: "app-backlog", id: "t_12", projectID: "p_app")
+        let projectID = try #require(card.projectID)
+        #expect(BoardAddress.cardTarget(boardSlug: card.board, projectID: projectID) == "board:app-backlog")
+        #expect(BoardAddress.cardTarget(boardSlug: nil, projectID: projectID) == "p_app")
+        #expect(BoardAddress.cardTarget(boardSlug: "", projectID: projectID) == "p_app")
+    }
+
     @Test func switchingBoardsRemembersExactSlugsPerGateway() throws {
         let suite = "NeoBoardSwitcher.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

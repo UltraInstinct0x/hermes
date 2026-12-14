@@ -23,4 +23,10 @@ public enum BoardAddress {
     public static func of(board: BoardInfo) -> String {
         board.projectID ?? projectless(board.slug)
     }
+
+    /// Cards name their exact board when the caller has its slug.
+    public static func cardTarget(boardSlug: String?, projectID: String) -> String {
+        guard let boardSlug, !boardSlug.isEmpty else { return projectID }
+        return bySlug(boardSlug)
+    }
 }

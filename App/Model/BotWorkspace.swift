@@ -439,13 +439,17 @@ final class BotWorkspace: Identifiable {
         }
     }
 
-    /// Opens a card (a notification, a link): its project's board with the card open. Without the
-    /// project, the gateway's boards say which project the board belongs to.
+    /// Opens a card on its board, or on its project's board when no slug is supplied.
     func openCard(_ cardID: String, board slug: String?, projectID: String?) {
         sidebarMode = .chats
         if let projectID {
-            selection = .board(projectID)
-            board(for: projectID).openCardID = cardID
+            #if HERMES_NEO
+            let address = BoardAddress.cardTarget(boardSlug: slug, projectID: projectID)
+            #else
+            let address = projectID
+            #endif
+            selection = .board(address)
+            board(for: address).openCardID = cardID
             return
         }
         guard let slug, let client = roster?.boardClient else { return }
