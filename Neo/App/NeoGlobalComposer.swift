@@ -108,8 +108,8 @@ private struct NeoComposerChrome: ViewModifier {
 
 #if os(iOS)
 struct NeoNavChrome {
-    let destination: NeoNavDestination
     let presentation: NeoNavPresentation
+    let isCollapsed: Bool
     let setCollapsed: (Bool) -> Void
 }
 
@@ -118,35 +118,35 @@ extension EnvironmentValues {
 }
 
 struct NeoCompactComposer: View {
+    static let iconSize: CGFloat = 44
+    static let horizontalPadding: CGFloat = 10
+    static let verticalPadding: CGFloat = 6
+
     let workspace: BotWorkspace
     let place: NeoSearchOrAsk.Place
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     let chrome: NeoNavChrome
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         if chrome.presentation != .hidden || focused.wrappedValue {
-            HStack(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 if chrome.presentation == .collapsed {
-                    Button {
-                        chrome.setCollapsed(false)
-                    } label: {
-                        NeoNavIcon(destination: chrome.destination, badge: nil)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular, in: Circle())
-                    .accessibilityLabel(Text("\(chrome.destination.title), Show Navigation"))
-                    .accessibilityIdentifier("neoNav.expand")
-                    .transition(.identity)
+                    Color.clear
+                        .frame(width: Self.iconSize, height: Self.iconSize)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.identity)
                 }
                 NeoSearchOrAskPill(workspace: workspace, place: place, text: $text, focused: focused,
                                    isCompact: true)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, chrome.presentation == .expanded ? 42 : Self.horizontalPadding)
+            .padding(.vertical, Self.verticalPadding)
             .background(Theme.canvas)
+            .animation(reduceMotion ? nil : Theme.snappy, value: chrome.isCollapsed)
             .transition(.identity)
         }
     }

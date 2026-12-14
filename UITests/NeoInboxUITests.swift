@@ -351,11 +351,13 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(field.exists)
         for slot in slots { XCTAssertTrue(slot.exists) }
         XCTAssertFalse(expand.exists)
+        let expandedFieldWidth = field.frame.width
 
         app.swipeUp(velocity: .fast)
         XCTAssertTrue(expand.waitForExistence(timeout: 5))
         XCTAssertTrue(expand.label.hasPrefix("Home"))
         XCTAssertLessThan(expand.frame.maxX, field.frame.minX)
+        XCTAssertGreaterThan(field.frame.width, expandedFieldWidth)
         XCTAssertTrue(field.isHittable)
         for slot in slots { XCTAssertFalse(slot.exists) }
         XCTAssertFalse(app.buttons["Show Composer"].exists)
@@ -366,6 +368,7 @@ final class NeoInboxUITests: XCTestCase {
         for slot in slots { XCTAssertTrue(slot.exists) }
         XCTAssertFalse(expand.exists)
         XCTAssertTrue(field.isHittable)
+        XCTAssertEqual(field.frame.width, expandedFieldWidth, accuracy: 1)
     }
 
     @MainActor

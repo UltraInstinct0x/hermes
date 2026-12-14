@@ -130,8 +130,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   searching, where the search results have their own filters.
 - **Global Composer:** Home, Tasks, Library, Needs You, Board, Projects, Skills and Routines use the
   same "Search or ask" field (`NeoSearchOrAskPill`). The Composer stays visible when you scroll.
-  Scroll down to replace all four navigation slots with just the current tab's icon to the
-  left of the Composer; tap it or scroll up to restore the four slots. Typing filters Home,
+  Scroll down and the current tab's icon slides and resizes into the spot to the left of the
+  Composer. The other three icons shrink and fade as the Composer widens; tap the active icon
+  or scroll up to reverse it. With Reduce Motion, the controls switch immediately. Typing filters Home,
   Tasks, Library and Needs You. Sending asks the default Bot (or opens a new Hermes chat without
   Bot Mode where available). Tasks and Needs You start a new chat in the
   default Bot's profile and archive it once the first turn ends, without closing the transcript.
