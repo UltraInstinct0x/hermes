@@ -344,10 +344,10 @@ final class TaskFeedModel {
         }
     }
 
-    /// A run's detail from its stored chat (§4), read once after the run finishes.
-    func loadDetail(_ entry: TaskFeedEntry) async {
+    /// A run's detail from its stored chat (§4), read once after the run finishes (or immediately on explicit refresh).
+    func loadDetail(_ entry: TaskFeedEntry, force: Bool = false) async {
         guard let id = entry.sessionID,
-              details[id] == nil || (!entry.isLive && liveDetailSessions.contains(id)),
+              force || details[id] == nil || (!entry.isLive && liveDetailSessions.contains(id)),
               let roster = workspace?.roster else { return }
         let profile = entry.profile ?? entry.bot
         do {

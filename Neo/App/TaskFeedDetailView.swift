@@ -127,7 +127,8 @@ struct TaskFeedDetailView: View {
                     isRefreshing = true
                     Task {
                         await model.refresh()
-                        await model.loadDetail(entry)
+                        let latest = model.entries(app: app, calendar: calendar).first { $0.id == entryID } ?? entry
+                        await model.loadDetail(latest, force: true)
                         isRefreshing = false
                     }
                 } label: {
@@ -147,7 +148,6 @@ struct TaskFeedDetailView: View {
                     .font(.body)
                     .foregroundStyle(Theme.primaryText.opacity(0.9))
                     .lineSpacing(3)
-                    .lineLimit(6)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
