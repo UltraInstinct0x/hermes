@@ -109,7 +109,7 @@ struct LibraryScreen: View {
         }
         #endif
         .accessibilityIdentifier("library.screen")
-        .refreshable { await library.refresh() }
+        .refreshable { await library.refreshFromPull() }
         .onAppear { library.start() }
         .onDisappear { library.stop() }
         .onChange(of: workspace.roster?.isConnected) { _, connected in

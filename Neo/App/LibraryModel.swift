@@ -123,6 +123,7 @@ final class LibraryModel {
     func start() {
         let persistedLayout = Self.persistedLayout
         if layout != persistedLayout { layout = persistedLayout }
+        if !onScreen { previews.invalidateFiles() }
         onScreen = true
         guard loop == nil else { return }
         loop = Task { [weak self] in
@@ -154,12 +155,16 @@ final class LibraryModel {
         workspace = nil
     }
 
+    func refreshFromPull() async {
+        previews.invalidateFiles()
+        await refresh()
+    }
+
     func refresh() async {
         if let reading {
             await reading.value
             return
         }
-        previews.invalidateFiles()
         let task = Task { [weak self] in
             guard let self else { return }
             await read()
