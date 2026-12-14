@@ -13,8 +13,8 @@ from test_sending import MockCase
 
 
 class TaskFeedSources(MockCase):
-    def sessions(self, profile):
-        status, body = self.call("GET", f"/api/sessions?order=recent&limit=30&profile={profile}")
+    def sessions(self, profile, *, exclude=""):
+        status, body = self.call("GET", f"/api/sessions?order=recent&limit=30&profile={profile}&exclude_sources={exclude}")
         self.assertEqual(status, 200)
         return {row["id"]: row for row in body["sessions"]}
 
@@ -35,6 +35,16 @@ class TaskFeedSources(MockCase):
         self.assertIsNone(chat["parent_session_id"])
         self.assertLess(time.time() - chat["started_at"], 2 * 3600)
         self.assertGreater(chat["message_count"], 0)
+
+    def test_recents_can_hide_routines_without_hiding_opted_in_helpers(self):
+        def sources(exclude):
+            return {row["source"] for row in self.sessions("researcher", exclude=exclude).values()}
+
+        self.assertIn("cron", sources(""))
+        self.assertNotIn("subagent", sources("cron,kanban,automation"))
+        recents = sources("cron,kanban,automation,subagent")
+        self.assertIn("subagent", recents)
+        self.assertNotIn("cron", recents)
 
     def test_helpers_stay_out_where_the_profile_doesnt_show_them(self):
         self.assertFalse(any(row["source"] == "subagent" for row in self.sessions("ops").values()))

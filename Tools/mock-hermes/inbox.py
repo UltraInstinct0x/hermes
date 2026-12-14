@@ -56,7 +56,8 @@ def list_sessions(query, body):
         if profile not in B["PROFILES"]:
             return 404, {"detail": f"Profile '{profile}' does not exist."}
         with B["LOCK"]:
-            rows = [profile_row(s, profile, now) for s in B["STORED"].values() if listed(s, profile)]
+            rows = [profile_row(s, profile, now) for s in B["STORED"].values()
+                    if s["profile"] == profile and not s.get("hidden")]
     else:
         with G.LOCK:
             rows = []
@@ -72,10 +73,14 @@ def list_sessions(query, body):
         rows = [r for r in rows if not r.get("archived") or r.get("pinned")]
     elif archived == "only":
         rows = [r for r in rows if r.get("archived")]
-    # Source scoping (`_listing_filters`): `exclude_sources=cron` is Hermes Desktop's recents.
+    # `subagent_listing_scope` leaves source-scoped lists alone and lets profiles opt into
+    # helpers for either the unfiltered list or a list that explicitly excludes subagents.
     excluded = {part.strip() for part in (arg("exclude_sources") or "").split(",") if part.strip()}
-    if excluded:
-        rows = [r for r in rows if r.get("source") not in excluded]
+    if profile in B["SHOW_SUBAGENTS"] and not (arg("source") or arg("sources")) and (not excluded or "subagent" in excluded):
+        excluded.discard("subagent")
+    else:
+        excluded.add("subagent")
+    rows = [r for r in rows if r.get("source") not in excluded]
     key = "last_active" if arg("order", "created") == "recent" else "started_at"
     rows.sort(key=lambda r: r.get(key) or 0, reverse=True)
     page = rows[offset:offset + limit]
@@ -84,14 +89,6 @@ def list_sessions(query, body):
     page += sorted((r for r in rows if r.get("pinned") and r["id"] not in on_page),
                    key=lambda r: r.get("started_at") or 0, reverse=True)
     return 200, {"sessions": page, "total": len(rows), "limit": limit, "offset": offset, "storage": {}}
-
-
-def listed(s, profile):
-    """A Bot's row in its own list: not hidden (its Bot Chat is), and a helper's run only where that
-    profile shows them (`subagent_listing_scope`, `sessions.show_subagents`)."""
-    if s["profile"] != profile or s.get("hidden"):
-        return False
-    return s["source"] != "subagent" or profile in B["SHOW_SUBAGENTS"]
 
 
 def profile_row(s, profile, now):
