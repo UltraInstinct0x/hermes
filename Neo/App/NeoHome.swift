@@ -21,7 +21,15 @@ struct NeoHome: View {
                     .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 if !roster.hasLoaded {
-                    SkeletonRows(count: 3)
+                    if let problem = roster.state.problem {
+                        ProblemHost(problem: problem, make: { problem in
+                            roster.problemPresenter(for: problem) { action in
+                                router?.perform(action, for: workspace, botMode: true)
+                            }
+                        }) { ProblemCard(presenter: $0, size: .screen) }
+                    } else {
+                        SkeletonRows(count: 3)
+                    }
                 }
                 ForEach(roster.visibleBots) { bot in
                     botRow(bot)
