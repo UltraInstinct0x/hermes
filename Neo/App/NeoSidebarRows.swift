@@ -193,20 +193,24 @@ private struct NeoPill<Label: View>: View {
     }
 }
 
-/// The list's search field, in Bots mode only: Chats search in the nav's composer
-/// (`NeoSearchOrAskPill`).
-struct NeoBotsSearch: ViewModifier {
-    @Bindable var workspace: BotWorkspace
-    let prompt: String
-    var focused: FocusState<Bool>.Binding
+extension EnvironmentValues {
+    @Entry var neoListDidScrollDown: (() -> Void)?
+}
+
+struct NeoListComposerScroll: ViewModifier {
+    @Environment(\.neoListDidScrollDown) private var didScrollDown
+    @State private var dragStart: CGFloat?
 
     func body(content: Content) -> some View {
-        if workspace.filtersBots {
-            content
-                .searchable(text: $workspace.searchText, prompt: prompt)
-                .searchFocused(focused)
-        } else {
-            content
+        content.onScrollPhaseChange { oldPhase, phase, context in
+            guard let didScrollDown else { return }
+            let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+            if phase == .interacting {
+                dragStart = max(0, position)
+            } else if oldPhase == .interacting, let start = dragStart {
+                dragStart = nil
+                if position > start + 16 { didScrollDown() }
+            }
         }
     }
 }

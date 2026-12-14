@@ -97,6 +97,56 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testComposerChangesWithListSideAndReopensFromItsIcon() {
+        for appearance in ["light", "dark"] {
+            let app = launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                              "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                              "-appearance", appearance])
+            let field = app.textFields["neoNav.searchOrAsk"]
+            XCTAssertTrue(field.waitForExistence(timeout: 30))
+            XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
+            XCTAssertTrue(app.buttons["Talk"].exists)
+            attachComposerScreenshot("composer-chats-\(appearance)")
+
+            pin("bots", in: app)
+            XCTAssertEqual(field.placeholderValue, "Search Bots")
+            XCTAssertFalse(app.buttons["Talk"].exists)
+            XCTAssertFalse(app.buttons["sidebar.compose"].exists)
+            XCTAssertTrue(row("Research Buddy", in: app).waitForExistence(timeout: 30))
+            app.buttons["neoNav.composer.new"].tap()
+            XCTAssertTrue(app.buttons["New Bot"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["New Group Chat"].isEnabled)
+            attachComposerScreenshot("composer-bots-menu-\(appearance)")
+            app.navigationBars.firstMatch.tap()
+
+            app.buttons["neoNav.composer.collapse"].tap()
+            let expand = app.buttons["neoNav.composer.expand"]
+            XCTAssertTrue(expand.waitForExistence(timeout: 5))
+            XCTAssertFalse(field.exists)
+            attachComposerScreenshot("composer-collapsed-\(appearance)")
+
+            expand.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
+            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5), "The expanded field should take focus")
+            field.typeText("Research")
+            XCTAssertTrue(row("Research Buddy", in: app).exists)
+            XCTAssertTrue(row("Ada", in: app).waitForNonExistence(timeout: 5))
+            hideKeyboard.tap()
+            XCTAssertEqual(field.value as? String, "Research")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    private func attachComposerScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
     private func pill(_ filter: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons["inbox.pills.\(filter)"].firstMatch
     }

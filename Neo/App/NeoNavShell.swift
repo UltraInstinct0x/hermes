@@ -84,25 +84,30 @@ struct NeoNavShell: ViewModifier {
     @State private var keyboardIsUp = false
     @State private var holding: NeoNavSlot?
     @State private var stacks = NeoNavStacksModel()
+    @State private var composerCollapsed = false
     @FocusState private var pillFocused: Bool
+    @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pinsModel: NeoNavPinsModel { .shared }
     private var botMode: Bool { workspace.roster != nil }
 
-    private var showsPill: Bool {
-        !workspace.navigation.showsDetail && workspace.sidebarMode == .chats && (!keyboardIsUp || pillFocused)
+    private var showsComposer: Bool {
+        !stacks.stacks.showsDetail && (!keyboardIsUp || pillFocused)
+    }
+
+    private var composerIsIdle: Bool {
+        !pillFocused && workspace.searchText.isEmpty
     }
 
     func body(content: Content) -> some View {
-        // Below the stacks, not in their safe area: a screen's own bottom bar (Bots' search and New)
-        // ignores a SwiftUI inset and would sit behind the nav.
         VStack(spacing: 0) {
             Group {
                 // A compact window's slots each keep a stack of their own, in place of the
                 // collapsed split view's one (`NeoNavStacksView`).
                 if isCompact {
                     NeoNavStacksView(workspace: workspace, model: stacks)
+                        .environment(\.neoListDidScrollDown, collapseIdleComposer)
                         // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
                         // the tap still opens the row or result it landed on.
                         .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
@@ -125,11 +130,17 @@ struct NeoNavShell: ViewModifier {
                 .animation(reduceMotion ? nil : Theme.snappy, value: holding)
             if isCompact {
                 VStack(spacing: 0) {
-                    if showsPill {
-                        NeoSearchOrAskPill(workspace: workspace, focused: $pillFocused)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .transition(.opacity)
+                    if showsComposer {
+                        HStack(spacing: 8) {
+                            if composerIsIdle { composerToggle }
+                            if !composerCollapsed || !workspace.searchText.isEmpty {
+                                NeoSearchOrAskPill(workspace: workspace, focused: $pillFocused)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .transition(.opacity)
                     }
                     if !keyboardIsUp {
                         NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks, holding: $holding)
@@ -138,7 +149,8 @@ struct NeoNavShell: ViewModifier {
                 }
                 .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
                 .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
-                .animation(reduceMotion ? nil : Theme.snappy, value: showsPill)
+                .animation(reduceMotion ? nil : Theme.snappy, value: showsComposer)
+                .animation(reduceMotion ? nil : Theme.snappy, value: composerCollapsed)
                 .zIndex(1)
             }
         }
@@ -151,6 +163,14 @@ struct NeoNavShell: ViewModifier {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsUp = false
+        }
+        .onChange(of: pillFocused) { collapseIdleComposer() }
+        .onChange(of: composerCollapsed) { _, collapsed in
+            if !collapsed, showsComposer { pillFocused = true }
+        }
+        .onChange(of: router?.sidebarSearchFocus) {
+            guard isCompact, showsComposer else { return }
+            if composerCollapsed { composerCollapsed = false } else { pillFocused = true }
         }
         // A Board pin opens the last board used on this gateway.
         .onChange(of: workspace.selection, initial: true) { _, selection in
@@ -175,6 +195,26 @@ struct NeoNavShell: ViewModifier {
             if NeoNavPins.offersChoice(slot, botMode: botMode) { holding = slot }
         }
         #endif
+    }
+
+    private var composerToggle: some View {
+        Button {
+            composerCollapsed.toggle()
+        } label: {
+            Image(systemName: composerCollapsed ? "bubble.left" : "chevron.left")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular, in: Circle())
+        .accessibilityLabel(composerCollapsed ? String(localized: "Expand Composer") : String(localized: "Collapse Composer"))
+        .accessibilityIdentifier(composerCollapsed ? "neoNav.composer.expand" : "neoNav.composer.collapse")
+    }
+
+    private func collapseIdleComposer() {
+        if isCompact, !stacks.stacks.showsDetail, composerIsIdle { composerCollapsed = true }
     }
 }
 
@@ -578,20 +618,26 @@ struct NeoSearchOrAskPill: View {
     @Bindable var workspace: BotWorkspace
     var focused: FocusState<Bool>.Binding
 
-    @Environment(WindowRouter.self) private var router: WindowRouter?
-
+    private var searchesBots: Bool { workspace.filtersBots }
     private var hasText: Bool { NeoSearchOrAsk.message(workspace.searchText) != nil }
+    private var prompt: LocalizedStringKey { searchesBots ? "Search Bots" : "Search or ask Hermes" }
 
     var body: some View {
         HStack(spacing: 4) {
-            TextField("Search or ask Hermes", text: $workspace.searchText)
+            if let roster = workspace.roster { creationMenu(roster) }
+            TextField(prompt, text: $workspace.searchText)
                 .focused(focused)
-                .submitLabel(.send)
-                .onSubmit { send() }
-                .padding(.leading, 18)
+                .submitLabel(searchesBots ? .search : .send)
+                .onSubmit {
+                    if searchesBots { focused.wrappedValue = false } else { send() }
+                }
+                .padding(.leading, workspace.roster == nil ? 18 : 0)
+                .padding(.trailing, searchesBots && workspace.searchText.isEmpty && !focused.wrappedValue ? 18 : 0)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
-                .accessibilityHint(String(localized: "Searches your chats and Library as you type. Send asks Hermes in a new chat."))
+                .accessibilityHint(searchesBots
+                    ? String(localized: "Filters Bots and group chats as you type.")
+                    : String(localized: "Searches your chats and Library as you type. Send asks Hermes in a new chat."))
             if !workspace.searchText.isEmpty {
                 Button {
                     workspace.searchText = ""
@@ -620,25 +666,47 @@ struct NeoSearchOrAskPill: View {
                 .accessibilityLabel(String(localized: "Hide Keyboard"))
                 .accessibilityIdentifier("neoNav.searchOrAsk.hideKeyboard")
             }
-            Button {
-                if hasText { send() } else { talk() }
-            } label: {
-                Image(systemName: hasText ? "arrow.up" : "waveform")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.inkForeground)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Theme.ink))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(hasText ? String(localized: "Send") : String(localized: "Talk"))
-            .accessibilityHint(hasText ? String(localized: "Starts a new chat with this message.") : String(localized: "Starts a new chat and talks in it."))
-            .padding(.trailing, 4)
+            if !searchesBots { sendOrTalk }
         }
         .glassEffect(.regular, in: Capsule())
-        // Find (⌥⌘F on a hardware keyboard) lands here, the list's only search.
-        .onChange(of: router?.sidebarSearchFocus) { focused.wrappedValue = true }
+    }
+
+    private func creationMenu(_ roster: BotRoster) -> some View {
+        Menu {
+            Button("New Bot", systemImage: "plus") { roster.isCreatingBot = true }
+                .disabled(!roster.isConnected)
+            if roster.groupRooms.isAvailable {
+                Button("New Group Chat", systemImage: "person.3") { roster.isCreatingGroup = true }
+                    .disabled(!roster.isConnected || roster.visibleBots.count < 2)
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "New"))
+        .accessibilityIdentifier("neoNav.composer.new")
+    }
+
+    private var sendOrTalk: some View {
+        Button {
+            if hasText { send() } else { talk() }
+        } label: {
+            Image(systemName: hasText ? "arrow.up" : "waveform")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.inkForeground)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(Theme.ink))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hasText ? String(localized: "Send") : String(localized: "Talk"))
+        .accessibilityHint(hasText ? String(localized: "Starts a new chat with this message.") : String(localized: "Starts a new chat and talks in it."))
+        .padding(.trailing, 4)
     }
 
     private func send() {
