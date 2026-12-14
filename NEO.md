@@ -6,11 +6,11 @@ Hermes Neo is a fork of [vburojevic/hermes](https://github.com/vburojevic/hermes
 
 ### Needs You
 
-Unlike the upstream Inbox filter, **Needs You** opens directly from either sidebar mode or from the fourth iPhone slot. It brings pending approvals and questions from connected gateways together and links back to the chats that raised them. Answered requests move into **Earlier** instead of disappearing. [Request details](docs/neo-requests.md)
+Unlike the upstream Inbox filter, **Needs You** opens directly from either sidebar mode or from the fourth iPhone slot. It brings pending approvals and questions from connected gateways together — opening items that need your attention expanded by default — and links back to the chats that raised them. Answered requests move into **Earlier** collapsed with a semantic status ring, and expand on tap to reveal the same nested output and card tree as Tasks. [Request details](docs/neo-requests.md)
 
-| Pending and Earlier (light) | All caught up (dark) |
+| Waiting for you (light) | Earlier expanded (dark) |
 | --- | --- |
-| ![Needs You with a pending approval and an answered question in Earlier](docs/neo-media/needs-you-light.webp) | ![Needs You in dark mode with two resolved requests in Earlier](docs/neo-media/needs-you-dark.webp) |
+| ![Needs You in light mode with pending approval and Board cards expanded by default](docs/neo-media/needs-you-light.webp) | ![Needs You in dark mode with Earlier cards showing status rings and nested output trees](docs/neo-media/needs-you-dark.webp) |
 
 [Watch a question move into Earlier](docs/neo-media/needs-you-earlier.webp).
 
@@ -26,9 +26,11 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 
 ![Library on Mac showing media, artifacts and files indexed from Bot chats](docs/neo-media/library.webp)
 
-**Tasks** is a read-only run log for work Bots did on their own: routines, follow-ups, Board work and helpers. See what woke a Bot, what it did, what it delivered or asked you, and when it wakes next. Conversations stay in Chats; schedules are managed in Routines. [Tasks details](docs/neo-tasks.md)
+**Tasks** is a read-only run log for work Bots did on their own: routines, follow-ups, Board work and helpers. Each task shows a semantic status ring (running, needs you, ready/done, blocked, failed, or idle), what it delivered or asked you, and a nested tree of produced artifacts, files, links, script outputs, spawned Board cards, helper sessions, and learned skills. Conversations stay in Chats; schedules are managed in Routines. [Tasks details](docs/neo-tasks.md)
 
-![Tasks on Mac showing the next scheduled wake, active Board work and today's routine runs](docs/neo-media/tasks-run-log.webp)
+| Tasks (light) | Tasks (dark) |
+| --- | --- |
+| ![Tasks on Mac in light mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log.webp) | ![Tasks on Mac in dark mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-dark.webp) |
 
 ### Four-slot iPhone navigation
 
