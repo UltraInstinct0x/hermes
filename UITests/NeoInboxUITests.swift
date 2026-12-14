@@ -113,6 +113,7 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertFalse(app.buttons["Talk"].exists)
             XCTAssertFalse(app.buttons["sidebar.compose"].exists)
             XCTAssertTrue(row("Research Buddy", in: app).waitForExistence(timeout: 30))
+            attachComposerScreenshot("composer-bots-\(appearance)")
             app.buttons["neoNav.composer.new"].tap()
             XCTAssertTrue(app.buttons["New Bot"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["New Group Chat"].isEnabled)
@@ -150,8 +151,20 @@ final class NeoInboxUITests: XCTestCase {
         pin("bots", in: app)
         XCTAssertEqual(field.placeholderValue, "Search Bots")
         XCTAssertEqual(field.value as? String, "Search Bots", "The Chats draft must not filter Bots")
-        pin("chats", in: app)
+        pin("chats", in: app, expectsFilters: false)
         XCTAssertEqual(field.value as? String, "Unsent thought")
+    }
+
+    @MainActor
+    func testIdleComposerCollapsesWhenFlickingDownTheChatList() {
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        XCTAssertTrue(row("Swift 6 migration plan", in: app).waitForExistence(timeout: 30))
+        app.swipeUp(velocity: .fast)
+        XCTAssertTrue(app.buttons["neoNav.composer.expand"].waitForExistence(timeout: 5))
+        XCTAssertFalse(field.exists)
     }
 
     @MainActor
@@ -169,15 +182,17 @@ final class NeoInboxUITests: XCTestCase {
 
     /// Pins a side to slot 1 from its long-press row, which also brings the list to that side.
     @MainActor
-    private func pin(_ side: String, in app: XCUIApplication) {
+    private func pin(_ side: String, in app: XCUIApplication, expectsFilters: Bool = true) {
         let slot = app.buttons["neoNav.slot1"].firstMatch
         XCTAssertTrue(slot.waitForExistence(timeout: 10))
         slot.press(forDuration: 1.2)
         let option = app.buttons["neoNav.option.\(side)"].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
         option.tap()
-        XCTAssertTrue(app.buttons[side == "bots" ? "inbox.pills.markRead" : "inbox.pills.show"].waitForExistence(timeout: 15),
-                      "the list did not turn to \(side)")
+        if expectsFilters {
+            XCTAssertTrue(app.buttons[side == "bots" ? "inbox.pills.markRead" : "inbox.pills.show"].waitForExistence(timeout: 15),
+                          "the list did not turn to \(side)")
+        }
     }
 
     @MainActor

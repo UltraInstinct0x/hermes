@@ -107,7 +107,7 @@ struct NeoNavShell: ViewModifier {
                 // collapsed split view's one (`NeoNavStacksView`).
                 if isCompact {
                     NeoNavStacksView(workspace: workspace, model: stacks)
-                        .environment(\.neoListDidScrollDown, collapseIdleComposer)
+                        .environment(\.neoListDidScrollDown, NeoListDidScrollDown(perform: collapseIdleComposer))
                         // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
                         // the tap still opens the row or result it landed on.
                         .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)

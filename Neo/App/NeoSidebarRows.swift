@@ -194,7 +194,11 @@ private struct NeoPill<Label: View>: View {
 }
 
 extension EnvironmentValues {
-    @Entry var neoListDidScrollDown: (() -> Void)?
+    @Entry var neoListDidScrollDown: NeoListDidScrollDown?
+}
+
+struct NeoListDidScrollDown {
+    let perform: () -> Void
 }
 
 struct NeoListComposerScroll: ViewModifier {
@@ -202,16 +206,33 @@ struct NeoListComposerScroll: ViewModifier {
     @State private var dragStart: CGFloat?
 
     func body(content: Content) -> some View {
-        content.onScrollPhaseChange { oldPhase, phase, context in
-            guard let didScrollDown else { return }
-            let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
-            if phase == .interacting {
-                dragStart = max(0, position)
-            } else if oldPhase == .interacting, let start = dragStart {
-                dragStart = nil
-                if position > start + 16 { didScrollDown() }
+        content
+            .onScrollPhaseChange { oldPhase, phase, context in
+                guard didScrollDown != nil else { return }
+                let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                switch phase {
+                case .tracking:
+                    dragStart = max(0, position)
+                case .interacting:
+                    if oldPhase != .tracking { dragStart = max(0, position) }
+                case .decelerating:
+                    break
+                case .idle:
+                    collapseIfScrolled(to: position)
+                    dragStart = nil
+                default:
+                    dragStart = nil
+                }
             }
-        }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, position in
+                collapseIfScrolled(to: position)
+            }
+    }
+
+    private func collapseIfScrolled(to position: CGFloat) {
+        guard let start = dragStart, position > start + 16 else { return }
+        dragStart = nil
+        didScrollDown?.perform()
     }
 }
 #endif
