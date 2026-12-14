@@ -62,7 +62,11 @@ final class SlashCatalog {
     }
 
     /// Commands only the app runs: the push plugin's `/app-push` (through `command.dispatch`).
+    #if HERMES_NEO
+    static let hiddenCommands: Set<String> = ["app-push", "suggestions", "neo-suggestions"]
+    #else
     static let hiddenCommands: Set<String> = ["app-push"]
+    #endif
 
     /// Loads the profile's commands and skills over the gateway protocol, once.
     func load(roster: BotRoster, profile: String?) {

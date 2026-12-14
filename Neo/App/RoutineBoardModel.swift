@@ -21,10 +21,14 @@ final class RoutineBoardModel {
     private(set) var unserved: Set<String> = []
     private(set) var hasLoaded = false
     private(set) var isChecking = false
+    private(set) var suggestions: [RoutineSuggestion] = []
+    private(set) var suggestionFailure: String?
+    private(set) var changingSuggestion: String?
     var pill: RoutineBoard.Pill = .all
 
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var suggestionRevision = 0
     private nonisolated static let log = Logger(subsystem: "co.caffeinatedcode.hermes", category: "routine-board")
 
     init(workspace: BotWorkspace) {
@@ -55,6 +59,13 @@ final class RoutineBoardModel {
     }
 
     var rows: [RoutineBoard.Row] { RoutineBoard.shown(allRows, pill: shownPill) }
+
+    var showsSuggestions: Bool {
+        switch shownPill {
+        case .all, .automations: !suggestions.isEmpty || suggestionFailure != nil
+        case .bot: false
+        }
+    }
 
     var shownGaps: [TaskFeedCoverage.Gap] {
         switch shownPill {
@@ -112,6 +123,7 @@ final class RoutineBoardModel {
     func tearDown() {
         reading?.cancel()
         reading = nil
+        suggestionRevision += 1
     }
 
     private func read() async {
@@ -127,6 +139,7 @@ final class RoutineBoardModel {
             hasLoaded = true
             return
         }
+        async let suggestionsRead: Void = refreshSuggestions(using: suggestionsClient(roster))
         var unserved: Set<String> = []
         for bot in listedBots.map(\.name) {
             guard let model = model(for: bot), !Task.isCancelled else { return }
@@ -149,6 +162,67 @@ final class RoutineBoardModel {
         self.gaps = gaps
         self.unserved = unserved
         hasLoaded = true
+        await suggestionsRead
+    }
+
+    func changeSuggestion(_ suggestion: RoutineSuggestion, action: SuggestionAction) async {
+        guard changingSuggestion == nil, suggestions.contains(where: { $0.id == suggestion.id }) else { return }
+        guard let roster = workspace?.roster, roster.isConnected else {
+            suggestionFailure = String(localized: "The gateway isn't connected. Try again when it reconnects.")
+            return
+        }
+        changingSuggestion = suggestion.id
+        suggestionRevision += 1
+        let revision = suggestionRevision
+        suggestionFailure = nil
+        defer { changingSuggestion = nil }
+        let client = suggestionsClient(roster)
+        do {
+            switch action {
+            case .add: try await client.accept(suggestion.id)
+            case .dismiss: try await client.dismiss(suggestion.id)
+            }
+            guard revision == suggestionRevision else { return }
+            suggestions.removeAll { $0.id == suggestion.id }
+            if action == .add { await refreshGatewayJobs() }
+        } catch RoutineSuggestionsClient.Failure.unavailable {
+            guard revision == suggestionRevision else { return }
+            suggestions = []
+        } catch RoutineSuggestionsClient.Failure.refused("not_found") {
+            guard revision == suggestionRevision else { return }
+            suggestions.removeAll { $0.id == suggestion.id }
+            if action == .add { await refreshGatewayJobs() }
+        } catch {
+            guard revision == suggestionRevision, !Task.isCancelled else { return }
+            suggestionFailure = action == .add ? String(localized: "Couldn't add this suggestion. Try again.")
+                : String(localized: "Couldn't dismiss this suggestion. Try again.")
+        }
+    }
+
+    enum SuggestionAction { case add, dismiss }
+
+    private func suggestionsClient(_ roster: BotRoster) -> RoutineSuggestionsClient {
+        RoutineSuggestionsClient { method, params in
+            try await roster.request(method, params, timeout: .seconds(20))
+        }
+    }
+
+    private func refreshSuggestions(using client: RoutineSuggestionsClient) async {
+        guard changingSuggestion == nil else { return }
+        let revision = suggestionRevision
+        do {
+            let pending = try await client.list()
+            guard revision == suggestionRevision, !Task.isCancelled else { return }
+            suggestions = pending
+            suggestionFailure = nil
+        } catch RoutineSuggestionsClient.Failure.unavailable {
+            guard revision == suggestionRevision, !Task.isCancelled else { return }
+            suggestions = []
+            suggestionFailure = nil
+        } catch {
+            guard revision == suggestionRevision, !Task.isCancelled else { return }
+            suggestionFailure = String(localized: "Couldn't check suggestions.")
+        }
     }
 }
 
