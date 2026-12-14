@@ -74,7 +74,7 @@ struct SkillsView: View {
             #endif
         }
         #if HERMES_NEO && os(iOS)
-        .neoComposer(workspace: workspace, place: .ask, query: $composerDraft)
+        .neoComposer(workspace: workspace, place: .skills, query: $composerDraft)
         #endif
         .background(Theme.canvas)
         #if os(iOS)

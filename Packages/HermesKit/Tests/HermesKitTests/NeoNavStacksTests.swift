@@ -379,6 +379,28 @@ struct NeoListTests {
         #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
     }
 
+    @Test func compactComposerShortcutsAndAttachmentTargetsFollowTheOpenScreen() {
+        typealias Place = NeoSearchOrAsk.Place
+        let shortcuts: [Place: NeoSearchOrAsk.Shortcut] = [
+            .home: .chatCreation, .chats: .chatCreation, .board: .newCard,
+            .projects: .newProject, .routines: .newAutomation
+        ]
+        for place in Place.allCases {
+            #expect(place.composerShortcut == shortcuts[place])
+            switch place {
+            case .chats:
+                #expect(place.attachmentTarget(hasDefaultBot: true) == .newChat)
+                #expect(place.attachmentTarget(hasDefaultBot: false) == .newChat)
+            case .tasks, .needsYou:
+                #expect(place.attachmentTarget(hasDefaultBot: true) == .managementChat)
+                #expect(place.attachmentTarget(hasDefaultBot: false) == nil)
+            case .home, .library, .board, .projects, .skills, .routines:
+                #expect(place.attachmentTarget(hasDefaultBot: true) == .botChat)
+                #expect(place.attachmentTarget(hasDefaultBot: false) == .newChat)
+            }
+        }
+    }
+
     @Test func navigationPresentsFourSlotsOrOneActiveIconButNotBoth() {
         #expect(NeoNavPresentation(isCollapsed: false, keyboardIsUp: false) == .expanded)
         #expect(NeoNavPresentation(isCollapsed: true, keyboardIsUp: false) == .collapsed)

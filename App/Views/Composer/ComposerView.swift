@@ -158,6 +158,11 @@ struct ComposerView: View {
         }
         #if os(iOS) && HERMES_NEO
         .modifier(NeoComposerMedia.Presentation(media: inlineMedia, conversation: conversation))
+        .onChange(of: conversation.neoComposerAction, initial: true) { _, action in
+            guard let action else { return }
+            conversation.neoComposerAction = nil
+            performAttachmentAction(action)
+        }
         #else
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoSelection, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoSelection) { _, items in
@@ -1072,10 +1077,13 @@ struct ComposerView: View {
 
     private var attachMenu: some View {
         Menu {
+            #if os(iOS) && HERMES_NEO
+            NeoComposerMenuItems(supportsImages: conversation.supportsImages,
+                                 showsGatewayFile: !conversation.isBotChat && conversation.usesGateway,
+                                 showsCatalog: conversation.usesGateway && conversation.slashCatalog?.skills.isEmpty == false,
+                                 perform: performAttachmentAction)
+            #else
             Section {
-                #if os(iOS) && HERMES_NEO
-                inlineMedia.buttons(focused: focused, supportsImages: conversation.supportsImages)
-                #else
                 Button("Photos", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
                     .disabled(!conversation.supportsImages)
                 #if os(iOS)
@@ -1091,7 +1099,6 @@ struct ComposerView: View {
                     }
                     .disabled(!conversation.supportsImages)
                 }
-                #endif
                 #endif
             } header: {
                 // Why they're greyed out (`docs/setup.md` §3).
@@ -1123,6 +1130,7 @@ struct ComposerView: View {
                 Task { await conversation.attachPicture(data) }
             }
             .disabled(!Pasteboard.hasImage || !conversation.supportsImages)
+            #endif
         } label: {
             Image(systemName: "plus")
                 .composerGlyph(16)
@@ -1139,6 +1147,27 @@ struct ComposerView: View {
         .help("Attach")
         .accessibilityLabel("Attach")
     }
+
+    #if os(iOS) && HERMES_NEO
+    private func performAttachmentAction(_ action: NeoComposerAction) {
+        switch action {
+        case .photos: inlineMedia.open(.photos, focused: focused)
+        case .camera: inlineMedia.open(.camera, focused: focused)
+        case .files: showsFileImporter = true
+        case .gatewayFile:
+            let draft = conversation.draft
+            conversation.draft = draft.isEmpty || draft.hasSuffix(" ") ? draft + "@" : draft + " @"
+            focused.wrappedValue = true
+        case .skills, .commands:
+            showsAllSkills = action == .skills
+            conversation.draft = "/"
+            focused.wrappedValue = true
+        case .paste:
+            let data = Pasteboard.imageData()
+            Task { await conversation.attachPicture(data) }
+        }
+    }
+    #endif
 }
 
 extension ComposerSizing {

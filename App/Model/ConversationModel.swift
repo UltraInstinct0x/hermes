@@ -1091,6 +1091,9 @@ final class ConversationModel: Identifiable {
     #if HERMES_NEO
     var neoAutoArchive = false
     #endif
+    #if os(iOS) && HERMES_NEO
+    var neoComposerAction: NeoComposerAction?
+    #endif
 
     /// The profile whose config Turn On Checkpoints writes.
     var gatewayProfileForCheckpoints: String? { gatewayProfile }

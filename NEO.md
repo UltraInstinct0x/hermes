@@ -14,6 +14,8 @@ On iPhone, the **Search or ask** Composer stays visible on Home, Tasks, Library,
 
 Mac screenshots: [Home](docs/neo-media/bot-home-mac-light.webp) · [Tasks](docs/neo-media/composer-tasks-mac-light.webp) · [Library](docs/neo-media/composer-library-mac-light.webp) · [Needs You](docs/neo-media/composer-needs-you-mac-light.webp).
 
+On iPhone, the inset glass Composer and the bottom tabs share one canvas. The Composer's **+** opens the chat attachment options and adds actions for the current screen, such as New Bot on Home or New Card on Board.
+
 ### Needs You
 
 Unlike the upstream Inbox filter, **Needs You** opens directly from either sidebar mode or from the fourth iPhone slot. It brings pending approvals and questions from connected gateways together — opening items that need your attention expanded by default — and links back to the chats that raised them. Answered requests move into **Earlier** collapsed with a semantic status ring, and expand on tap to reveal the same nested output and card tree as Tasks. [Request details](docs/neo-requests.md)

@@ -996,7 +996,13 @@ final class BotWorkspace: Identifiable {
 
     /// - Parameter fromHome: started on that project's home (Talk), so Back returns to it.
     func startNewChat(inProject projectID: String? = nil, fromHome: Bool = false, title: String? = nil) {
-        if !draft.isEmpty || draft.sessionID != nil || (projectID != nil && draft.placement?.projectID != projectID) {
+        #if HERMES_NEO
+        let isManagementDraft = draft.neoAutoArchive
+        #else
+        let isManagementDraft = false
+        #endif
+        if !draft.isEmpty || draft.sessionID != nil || isManagementDraft
+            || (projectID != nil && draft.placement?.projectID != projectID) {
             draft = ConversationModel(workspace: self)
         }
         // `/new <name>`: the chat is created with that name. A plain New Chat clears an earlier one.

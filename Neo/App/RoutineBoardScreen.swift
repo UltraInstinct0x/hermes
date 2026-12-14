@@ -94,7 +94,7 @@ struct RoutineBoardScreen: View {
         .listStyle(.inset)
         #else
         .listStyle(.insetGrouped)
-        .neoComposer(workspace: workspace, place: .ask, query: $composerDraft)
+        .neoComposer(workspace: workspace, place: .routines, query: $composerDraft, create: { isCreatingTask = true })
         #endif
         .animation(reduceMotion ? nil : Theme.cardMotion, value: rows.map(\.id))
         .background(Theme.canvas)
