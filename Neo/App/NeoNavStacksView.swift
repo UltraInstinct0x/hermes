@@ -117,9 +117,7 @@ struct NeoNavStacksView: View {
         // opened in Bots (a Bot's search result, a run's Bot Chat) leaves it on the pin's side.
         .onChange(of: listSide, initial: true) { _, side in
             guard let side else { return }
-            let text = workspace.searchText
             workspace.sidebarMode = side
-            workspace.searchText = text
         }
         .onChange(of: botMode) {
             model.forgetRoots()

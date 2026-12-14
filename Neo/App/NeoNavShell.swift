@@ -177,6 +177,7 @@ struct NeoNavShell: ViewModifier {
             if case .board(let id) = selection { NeoNavBar.rememberBoard(id, gateway: workspace.id) }
         }
         .onChange(of: isCompact) { holding = nil }
+        .onChange(of: isCompact, initial: true) { workspace.keepsListQueries = isCompact }
         // Needs You's badge counts every gateway's requests, as the hub does: read on appear and
         // every minute while the app is in front (the hub reads every 30 s while it's open).
         .task(id: isCompact && scenePhase == .active) {

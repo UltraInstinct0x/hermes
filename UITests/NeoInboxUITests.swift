@@ -139,6 +139,22 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testComposerKeepsChatsDraftAcrossListSides() {
+        let app = launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("Unsent thought")
+        app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+        pin("bots", in: app)
+        XCTAssertEqual(field.placeholderValue, "Search Bots")
+        XCTAssertEqual(field.value as? String, "Search Bots", "The Chats draft must not filter Bots")
+        pin("chats", in: app)
+        XCTAssertEqual(field.value as? String, "Unsent thought")
+    }
+
+    @MainActor
     private func attachComposerScreenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

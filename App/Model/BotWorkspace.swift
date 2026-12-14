@@ -361,6 +361,13 @@ final class BotWorkspace: Identifiable {
     var openedFile: GatewayFile?
     /// Bot Mode, when this gateway has a Hermes backend linked.
     private(set) var roster: BotRoster?
+    #if HERMES_NEO && os(iOS)
+    @ObservationIgnored var keepsListQueries = false {
+        didSet { if !keepsListQueries { listQueries.removeAll() } }
+    }
+    @ObservationIgnored private var listQueries: [SidebarMode: String] = [:]
+    #endif
+
     var sidebarMode: SidebarMode {
         didSet {
             guard sidebarMode != oldValue else { return }
@@ -368,7 +375,16 @@ final class BotWorkspace: Identifiable {
             // Each mode remembers what it last showed.
             selectionByMode[oldValue] = selection
             reselect(selectionByMode[sidebarMode] ?? nil)
+            #if HERMES_NEO && os(iOS)
+            if keepsListQueries {
+                listQueries[oldValue] = searchText
+                searchText = listQueries[sidebarMode] ?? ""
+            } else {
+                searchText = ""
+            }
+            #else
             searchText = ""
+            #endif
         }
     }
     @ObservationIgnored private var selectionByMode: [SidebarMode: SidebarItem?] = [:]
