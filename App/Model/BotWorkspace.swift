@@ -295,6 +295,10 @@ final class BotWorkspace: Identifiable {
     }
 
     #if HERMES_NEO
+    func switchBoardInPlace(to item: SidebarItem) {
+        reselect(item)
+    }
+
     func openDefaultBotChat() -> ConversationModel? {
         guard let roster, let bot = roster.defaultBot else { return nil }
         searchText = ""

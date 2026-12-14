@@ -272,6 +272,27 @@ struct NeoNavStacksTests {
         stacks.show(.board("q"), parentProject: nil, root: boardRoot)
         #expect(stacks.page == .init(selection: .board("q")))
     }
+
+    @Test func switchingAProjectBoardToThePinnedBoardKeepsTheProjectPage() {
+        let project = SidebarItem.board("p")
+        let pinned = SidebarItem.board("board:saiyan")
+        let boardRoot: (NeoNavSlot) -> SidebarItem? = { $0 == .three ? pinned : root($0) }
+        var stacks = NeoNavStacks()
+        var navigation = CompactNavigation()
+        stacks.show(project, parentProject: nil, root: boardRoot)
+        #expect(stacks.page == .init(selection: project))
+
+        let pushes = navigation.pushes
+        navigation.selectionChanged(to: pinned, keepsPlace: true)
+        if navigation.pushes != pushes {
+            stacks.show(pinned, parentProject: navigation.parentProject, root: boardRoot)
+        }
+        stacks.reselected(pinned, parentProject: navigation.parentProject)
+
+        #expect(stacks.page == .init(selection: pinned))
+        stacks.reselected(.project("p"), parentProject: nil)
+        #expect(stacks.page == .init(selection: .project("p")))
+    }
 }
 
 @Suite("Neo list")

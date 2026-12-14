@@ -1398,7 +1398,7 @@ struct DetailView: View {
                     #if HERMES_NEO
                     ProjectBoardDestination(workspace: workspace, sourceProjectID: id) { selection in
                         switchedBoard = SwitchedBoard(selection: selection, sourceProjectID: id)
-                        workspace.pick(selection)
+                        workspace.switchBoardInPlace(to: selection)
                     }
                     #else
                     BoardScreen(workspace: workspace, projectID: id)
