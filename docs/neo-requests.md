@@ -116,30 +116,37 @@ You reads it with the ledger on every connected gateway (`/app-widgets open`, [w
 it is kept on the device.
 
 - **Which widgets.** Approvals, questions and forms at the top level of a reply, not suggested
-  follow-ups, not answered at their newest revision, unresolved and unexpired, from every Bot and
-  chat, hidden Bot Chats included. An update that asks again is a new question.
+  follow-ups, not answered at their newest revision, unresolved and unexpired, and not replaced by a
+  newer widget (`supersedes`), from every Bot and chat, hidden Bot Chats included. An update that
+  asks again is a new question.
 - **What it shows.** The kind (Question, Approval, Form), the title and the question, then the Bot,
   the chat (its Bot Chat, or the chat's title) and the gateway, and when it was asked. A private
   widget shows only "Private request". They count in "Waiting for you", newest first among
   themselves, and keep "All caught up" away. A chat a question stands for isn't repeated under
   Waiting chats.
-- **Answering on the card.** A single-select question whose options all show (up to 8), asked in
-  a chat the app sends to (not Telegram, not a routine), shows its options as rows plus **Type an
-  answer**, which opens the chat. Before an option goes, Neo reads the widget again
-  (`/app-widgets open {"id"}`, then `get`) and sends only while the same revision still waits with
-  the same options; otherwise the card leaves with "No longer waiting". The answer is the widget's
+- **Answering on the card.** A single-select question whose options all show (up to 8) and differ by
+  label or detail, with no answer behind Face ID, asked in a chat the app sends to (not Telegram,
+  not a routine), shows its options as rows (label and detail) plus **Type an answer**, which opens
+  the chat. Before an option goes, Neo reads the widget again (`/app-widgets open {"id"}`, then
+  `get`) and sends only while the same revision still waits with the same options and none of its
+  answers needs a signature; otherwise the card leaves with "No longer waiting". While the chat
+  runs a turn, the option isn't sent (it would wait in Up Next, where it can be removed unsent): the
+  card says the chat is busy and stays. The answer is the widget's
   own answer message, sent in its chat as a tap on the card would send it, and the Bot claims it
   before it acts ([widgets.md](widgets.md) §5, §6): a Bot's Bot Chat gets it whether or not it was
   opened on this device.
-- **Answering in the chat.** An approval, a form, a private widget, a multi-select, a longer list or
+- **Answering in the chat.** An approval, a form, a private widget, a multi-select, a question with
+  an action behind Face ID (`requires: authentication`), options that look alike, a longer list or
   a question from another platform offers **Open Chat**: the chat opens in the profile that asked,
   and the answer happens on the widget's card there, behind Face ID, the signature and the claim.
 - **After answering.** The card moves to Earlier with your answer and "Answer sent from this
   device", and stays there for this app run even before the Bot claims it. Questions answered,
   resolved or expired anywhere in the last day are under Earlier too, with how they ended.
 - **Can't read the questions.** A gateway without the widgets plugin has nothing to check. A
-  gateway whose plugin is upstream's copy (no `open`) or whose read failed is named in a note with
-  Check Again, and "All caught up" stays away.
+  gateway whose plugin is the published copy (no `open`), whose read failed, or whose plugin runs
+  only in a Bot with no open chat to read through is named in a note with Check Again, and "All
+  caught up" stays away. The app's own plugin install pins the published copy, so the note says to
+  copy Neo's `Tools/hermes-app-widgets` into the profiles there and restart the gateway.
 - **Not yet.** Widget questions aren't on the Watch, in the Live Activity or in Bots → Needs You.
 
 ## Request Sources in Setup

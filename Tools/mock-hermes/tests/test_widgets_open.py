@@ -63,6 +63,18 @@ class OpenCommand(unittest.TestCase):
         self.assertTrue(entry["private"])
         self.assertFalse({"title", "question", "options"} & entry.keys())
 
+    def test_a_replaced_question_no_longer_waits(self):
+        old = self.ask()
+        new = self.ask(supersedes=old["id"])
+        self.assertEqual([e["id"] for e in self.run_command()["open"]], [new["id"]])
+        self.assertEqual(self.run_command(json.dumps({"id": old["id"]})), {"ok": True, "open": [], "recent": []})
+
+    def test_an_answer_behind_face_id_is_marked_signed(self):
+        self.ask(actions=[{"id": "answer", "label": "Book it", "requires": "authentication"}])
+        entry, = self.run_command()["open"]
+        self.assertTrue(entry["requires_signature"])
+        self.assertEqual(len(entry["details"]), len(entry["options"]))
+
     def test_bad_ids_are_refused(self):
         self.assertFalse(self.run_command('{"id": "../keys"}')["ok"])
         self.assertEqual(self.run_command('{"id": "w_nothere1"}'), {"ok": True, "open": [], "recent": []})

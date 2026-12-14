@@ -420,6 +420,23 @@ def requires_signature(payload):
     return any(isinstance(v, (int, float)) and v != 0 for v in (cost, amount))
 
 
+def authenticated_actions(payload):
+    """Whether any action in it needs Face ID and the signature (``requires: authentication``)."""
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            if value.get("requires") == "authentication" and isinstance(value.get("id"), str):
+                found.append(value)
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(payload)
+    return bool(found)
+
+
 def needs_signature(payload, action):
     if action == "approve" and requires_signature(payload):
         return True
@@ -705,7 +722,7 @@ def command(raw):
                      "validator": True, "app_platforms": [], "store_media": False, "text_answers": True})
 
 
-def request_entry(widget_id, record, moment):
+def request_entry(widget_id, record, moment, superseded=frozenset()):
     """One asking widget as ``/app-widgets open`` lists it (the plugin's ``_request_entry``), or None."""
     if record.get("parent") or not record.get("revisions"):
         return None
@@ -723,7 +740,7 @@ def request_entry(widget_id, record, moment):
         state, settled = "answered", parse_time(answered.get("at"))
     elif expires is not None and moment >= expires:
         state, settled = "expired", expires
-    elif actions_of(latest) - {"refresh"}:
+    elif widget_id not in superseded and actions_of(latest) - {"refresh"}:
         state = "open"
     else:
         return None
@@ -734,7 +751,7 @@ def request_entry(widget_id, record, moment):
              "style": (latest.get("style") or "list") if kind == "choice" else None,
              "bot": producer.get("bot"), "bot_name": producer.get("name"), "session_id": record.get("session") or None,
              "platform": "local", "created_at": created, "private": private,
-             "requires_signature": requires_signature(latest), "state": state}
+             "requires_signature": requires_signature(latest) or authenticated_actions(latest), "state": state}
     if kind == "choice":
         entry["select"] = latest.get("select") or "one"
         entry["other"] = isinstance(latest.get("other"), dict)
@@ -743,7 +760,9 @@ def request_entry(widget_id, record, moment):
         entry["question"] = {"choice": latest.get("question"), "approval": (latest.get("subject") or {}).get("summary"),
                              "form": latest.get("intro")}[kind]
         if kind == "choice":
-            entry["options"] = [o.get("label") for o in latest.get("options") or [] if isinstance(o, dict)]
+            options = [o for o in latest.get("options") or [] if isinstance(o, dict)]
+            entry["options"] = [o.get("label") for o in options]
+            entry["details"] = [o.get("detail") if isinstance(o.get("detail"), str) else None for o in options]
     if state != "open":
         entry["settled_at"] = settled.timestamp() if settled else created
         if resolution.get("state"):
@@ -759,10 +778,12 @@ def open_requests(args):
         return {"ok": False, "error": "id must be a widget id (w_…)"}
     moment = now()
     waiting, recent = [], []
+    # A newer widget that `supersedes` one takes its place (the plugin's open_requests).
+    superseded = {record["revisions"][-1].get("supersedes") for record in WIDGETS.values() if record.get("revisions")}
     for widget_id, record in list(WIDGETS.items()):
         if only and widget_id != only:
             continue
-        entry = request_entry(widget_id, record, moment)
+        entry = request_entry(widget_id, record, moment, superseded)
         if entry is None:
             continue
         if entry["state"] == "open":

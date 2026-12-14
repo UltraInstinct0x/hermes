@@ -229,7 +229,7 @@ struct NeedsYouHub: View {
             let outdated = widgets.unreadGateways.filter(\.outdated).map(\.name).map(VisibleText.of).joined(separator: ", ")
             let failed = widgets.unreadGateways.filter { !$0.outdated }.map(\.name).map(VisibleText.of).joined(separator: ", ")
             let reason = [
-                outdated.isEmpty ? nil : String(localized: "The widgets plugin on \(outdated) can't list questions waiting for you. Install Neo's copy of it there."),
+                outdated.isEmpty ? nil : String(localized: "The widgets plugin on \(outdated) can't list questions waiting for you: it's the published copy, which the app's own install puts back. Copy Neo's Tools/hermes-app-widgets into each profile's plugins there, restart the gateway, then check again."),
                 failed.isEmpty ? nil : String(localized: "Couldn't read widget questions on \(failed). Questions waiting there may be missing."),
             ].compactMap(\.self).joined(separator: " ")
             let status = SetupStatus.unknown(id: "needs-you.widgets", title: String(localized: "Widget questions"), reason: reason)

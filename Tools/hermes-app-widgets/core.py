@@ -1021,15 +1021,18 @@ class Widgets:
         if only is not None and (not isinstance(only, str) or not re.fullmatch(r"w_[A-Za-z0-9]{6,40}", only)):
             return {"ok": False, "error": "id must be a widget id (w_…)"}
         now = self.clock()
-        if only:
-            ids = [only]
-        else:
-            ids = sorted(p.stem for p in self.store.dir.glob("w_*.json")) if self.store.dir.exists() else []
+        stored = sorted(p.stem for p in self.store.dir.glob("w_*.json")) if self.store.dir.exists() else []
+        records = {widget_id: self.store.get(widget_id) for widget_id in stored}
+        # A newer widget that `supersedes` one takes its place: the older one asks nothing any more, as
+        # the chat folds it and turns its actions off (envelope `supersedes`).
+        superseded = {(r.get("revisions") or [{}])[-1].get("supersedes") for r in records.values()
+                      if isinstance(r, dict) and isinstance((r.get("revisions") or [None])[-1], dict)}
+        ids = [only] if only else stored
         waiting: list[dict] = []
         recent: list[dict] = []
         for widget_id in ids:
-            record = self.store.get(widget_id)
-            entry = _request_entry(record, now, self) if isinstance(record, dict) else None
+            record = records.get(widget_id)
+            entry = _request_entry(record, now, self, superseded) if isinstance(record, dict) else None
             if entry is None:
                 continue
             if entry["state"] == "open":
@@ -1366,10 +1369,12 @@ def _open(payload: dict, now: datetime, widgets: Widgets) -> bool:
     return bool(actions)
 
 
-def _request_entry(record: dict, now: datetime, widgets: Widgets) -> dict | None:
+def _request_entry(record: dict, now: datetime, widgets: Widgets, superseded: set = frozenset()) -> dict | None:
     """One asking widget as ``/app-widgets open`` lists it, or None for any other widget: a stack's
-    child (its stack is the card), a type that asks nothing, suggested follow-ups, or one with no
-    answer left. A private widget carries no title, question or options: only that it waits."""
+    child (its stack is the card), a type that asks nothing, suggested follow-ups, one a newer widget
+    replaced, or one with no answer left. A private widget carries no title, question or options: only
+    that it waits. ``requires_signature`` is true when any of its answers needs Face ID and the
+    device's signature, an approval's or an action's (``needs_signature``)."""
     revisions = record.get("revisions") or []
     if record.get("parent") or not revisions or not isinstance(revisions[-1], dict):
         return None
@@ -1387,7 +1392,7 @@ def _request_entry(record: dict, now: datetime, widgets: Widgets) -> dict | None
         state, settled = "answered", _parse_time(answered.get("at"))
     elif expires is not None and now >= expires:
         state, settled = "expired", expires
-    elif _open(latest, now, widgets):
+    elif record.get("id") not in superseded and _open(latest, now, widgets):
         state = "open"
     else:
         return None
@@ -1399,7 +1404,9 @@ def _request_entry(record: dict, now: datetime, widgets: Widgets) -> dict | None
              "bot": producer.get("bot"), "bot_name": producer.get("name"),
              "session_id": record.get("session_id") or None, "platform": record.get("platform") or None,
              "created_at": created, "private": private,
-             "requires_signature": fallback.requires_signature(latest), "state": state}
+             "requires_signature": fallback.requires_signature(latest) or any(
+                 a.get("requires") == "authentication" for _, a in _all_actions(latest)),
+             "state": state}
     if kind == "choice":
         entry["select"] = latest.get("select") or "one"
         entry["other"] = isinstance(latest.get("other"), dict)
@@ -1409,7 +1416,10 @@ def _request_entry(record: dict, now: datetime, widgets: Widgets) -> dict | None
         entry["title"] = latest.get("title")
         entry["question"] = question if isinstance(question, str) else None
         if kind == "choice":
-            entry["options"] = [o.get("label") for o in latest.get("options") or [] if isinstance(o, dict)]
+            options = [o for o in latest.get("options") or [] if isinstance(o, dict)]
+            entry["options"] = [o.get("label") for o in options]
+            # Two options can share a label and differ only in their detail, as the chat shows them.
+            entry["details"] = [o.get("detail") if isinstance(o.get("detail"), str) else None for o in options]
     if state != "open":
         entry["settled_at"] = settled.timestamp() if settled else created
         if resolution.get("state"):

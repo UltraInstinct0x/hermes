@@ -144,3 +144,29 @@ def test_the_command_answers_one_line(hermes):
     for raw in ("open", "open {}", 'open {"id": "w_nothere1"}', "open not-json", "open []"):
         answer = handler(raw)
         assert "\n" not in answer and "ok" in json.loads(answer)
+
+
+def test_a_replaced_question_no_longer_waits(widgets):
+    old = make(widgets, example("choice-1"))
+    new = make(widgets, example("choice-1", supersedes=old["id"]))
+    assert [e["id"] for e in listed(widgets)["open"]] == [new["id"]]
+    # The app's check before it sends: the old one isn't asked any more.
+    assert listed(widgets, id=old["id"]) == {"ok": True, "open": [], "recent": []}
+
+
+def test_an_answer_behind_face_id_is_marked_signed(widgets):
+    action = {"id": "answer", "label": "Book it", "requires": "authentication"}
+    make(widgets, example("choice-1", actions=[action]))
+    entry, = listed(widgets)["open"]
+    assert entry["requires_signature"] is True
+
+
+def test_option_details_are_listed_with_their_labels(widgets):
+    payload = example("choice-1")
+    payload["options"] = [{"id": "std-a", "label": "Standard fare", "detail": "Refundable · $350"},
+                          {"id": "std-b", "label": "Standard fare", "detail": "Non-refundable · $280"},
+                          {"id": "none", "label": "Neither"}]
+    make(widgets, payload)
+    entry, = listed(widgets)["open"]
+    assert entry["options"] == ["Standard fare", "Standard fare", "Neither"]
+    assert entry["details"] == ["Refundable · $350", "Non-refundable · $280", None]

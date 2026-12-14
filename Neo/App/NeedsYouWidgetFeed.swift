@@ -86,10 +86,14 @@ final class NeedsYouWidgetFeed {
             guard let roster = workspace.roster, roster.isConnected else { continue }
             // Two gateways in the app can be the same Hermes: its widgets count once.
             if let install = roster.installID, !seenInstalls.insert(install).inserted { continue }
-            switch await Self.read(Self.client(for: workspace), gateway: workspace.id) {
+            let (client, throughBot) = Self.client(for: workspace)
+            switch await Self.read(client, gateway: workspace.id) {
             case .read(let open, let recent):
                 found += open
                 done += recent
+            // A Bot runs the plugin but its chat isn't open, so the command ran where the gateway was
+            // launched: its questions are unchecked, not missing.
+            case .noPlugin where throughBot: unread.append((workspace.bot.name, false))
             case .noPlugin: break
             case .outdated: unread.append((workspace.bot.name, true))
             case .failed: unread.append((workspace.bot.name, false))
@@ -120,7 +124,7 @@ final class NeedsYouWidgetFeed {
             errors[request.id] = String(localized: "Couldn't reach this question's gateway. Try again.")
             return false
         }
-        let client = Self.client(for: workspace)
+        let client = Self.client(for: workspace).client
         do {
             let check = try await client.run("open", ["id": .string(request.id.widget)])
             guard request.isStillAsked(by: WidgetRequest.list(check, gateway: workspace.id).open.first) else {
@@ -138,6 +142,12 @@ final class NeedsYouWidgetFeed {
             }
             guard conversation.canSendWidgetAnswer else {
                 errors[request.id] = conversation.widgetNotSentLine
+                return false
+            }
+            // A busy chat would hold the answer in Up Next, where it can be removed unsent; the card
+            // stays until the answer really goes.
+            guard !(conversation.isWorking || conversation.isFinishing || conversation.isBotTurnOpen || conversation.waitsForChat) else {
+                errors[request.id] = String(localized: "This chat is busy. Answer when it's done, or open the chat.")
                 return false
             }
             conversation.sendWidgetAnswer(answer)
@@ -198,16 +208,18 @@ final class NeedsYouWidgetFeed {
     /// The plugin's commands about no one chat go through a profile that runs it, as `WidgetStore`
     /// sends them: Hermes itself, else a Bot that has it, through that Bot's open chat. The store is
     /// the Hermes root's, so any profile's copy lists every Bot's questions.
-    private static func client(for workspace: BotWorkspace) -> AppWidgetsClient {
+    /// `throughBot` is true when only a Bot runs it and that Bot has no open chat to send through.
+    private static func client(for workspace: BotWorkspace) -> (client: AppWidgetsClient, throughBot: Bool) {
         let roster = workspace.roster
         let open = Set((roster?.botConversations ?? [:]).filter { $0.value.runtimeSessionID != nil }.keys)
         let profile = workspace.plugins.survey?.commandProfile(for: .widgets, open: open)
         let bot = profile == "default" ? nil : profile
         let session = bot.flatMap { roster?.botConversations[$0]?.runtimeSessionID }
-        return AppWidgetsClient(profile: bot, session: session) { method, params in
+        let client = AppWidgetsClient(profile: bot, session: session) { method, params in
             guard let roster else { throw CancellationError() }
             return try await roster.request(method, params)
         }
+        return (client, bot != nil && session == nil)
     }
 
     /// The Bot whose canonical Bot Chat asked, when the question came from one.

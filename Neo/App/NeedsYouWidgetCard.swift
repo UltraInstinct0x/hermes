@@ -74,7 +74,7 @@ struct NeedsYouWidgetCard: View {
         case .inline:
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(request.options.enumerated()), id: \.offset) { index, label in
-                    ChoiceRow(label: VisibleText.of(label)) {
+                    ChoiceRow(label: VisibleText.of(label), detail: request.details[index].map(VisibleText.of)) {
                         actionCount += 1
                         Task { await feed.answer(request, option: index, app: app) }
                     }

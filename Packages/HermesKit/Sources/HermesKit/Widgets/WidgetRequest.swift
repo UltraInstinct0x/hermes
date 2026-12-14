@@ -52,6 +52,8 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
     public let question: String?
     /// A question's option labels, in order; empty for a private widget and other types.
     public let options: [String]
+    /// Each option's detail line, as the chat shows it under the label (two options can share a label).
+    public let details: [String?]
     /// The Bot that made it, as the plugin stamps it (`hermes` for the gateway's own).
     public let bot: String?
     public let botName: String?
@@ -66,7 +68,7 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
     public let resolution: String?
 
     public init(id: ID, type: String, style: String? = nil, multiSelect: Bool = false, hasOther: Bool = false,
-                title: String?, question: String?, options: [String] = [], bot: String?, botName: String? = nil,
+                title: String?, question: String?, options: [String] = [], details: [String?] = [], bot: String?, botName: String? = nil,
                 sessionID: String?, platform: String? = nil, createdAt: Date, isPrivate: Bool = false,
                 requiresSignature: Bool = false, state: State = .open, settledAt: Date? = nil, resolution: String? = nil) {
         self.id = id
@@ -77,6 +79,7 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
         self.title = title
         self.question = question
         self.options = options
+        self.details = options.indices.map { details.indices.contains($0) ? details[$0] : nil }
         self.bot = bot
         self.botName = botName
         self.sessionID = sessionID
@@ -101,9 +104,12 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
             return value
         }
         let options: [String] = if !isPrivate, case .array(let labels)? = json["options"] { labels.compactMap(\.stringValue) } else { [] }
+        let details: [String?] = if !isPrivate, case .array(let lines)? = json["details"] {
+            lines.map { $0.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+        } else { [] }
         self.init(id: ID(gateway: gateway, widget: widget, rev: rev), type: type, style: json["style"]?.stringValue,
                   multiSelect: json["select"]?.stringValue == "many", hasOther: json["other"]?.boolValue ?? false,
-                  title: text("title"), question: text("question"), options: options,
+                  title: text("title"), question: text("question"), options: options, details: details,
                   bot: json["bot"]?.stringValue, botName: json["bot_name"]?.stringValue,
                   sessionID: json["session_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
                   platform: json["platform"]?.stringValue, createdAt: Date(timeIntervalSince1970: json["created_at"]?.doubleValue ?? 0),
@@ -121,13 +127,16 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
         return (entries("open").filter { $0.state == .open }, entries("recent").filter { $0.state != .open })
     }
 
-    /// A single-select question whose options all show in full, asked in a chat the app sends to, is
-    /// answered on the card; an approval, a form, a private widget, a multi-select, a long list or a
-    /// question from another platform opens the chat.
+    /// A single-select question whose options all show in full and tell apart, asked in a chat the app
+    /// sends to, is answered on the card; an approval, a form, a private widget, a multi-select, a
+    /// question with an answer behind Face ID, a long list or a question from another platform opens
+    /// the chat.
     public var answering: Answering {
+        let rows = zip(options, details).map { "\($0)\u{0}\($1 ?? "")" }
         guard type == "choice", !isPrivate, !multiSelect, !requiresSignature, sessionID != nil,
               Self.appPlatforms.contains(platform ?? ""), (1...Self.maxInlineOptions).contains(options.count),
-              options.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return .inChat }
+              options.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              Set(rows).count == rows.count else { return .inChat }
         return .inline
     }
 
@@ -141,15 +150,19 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
     /// sent only then, so it never lands on a newer revision or a settled request.
     public func isStillAsked(by fresh: WidgetRequest?) -> Bool {
         guard let fresh else { return false }
-        return fresh.id == id && fresh.state == .open && fresh.options == options
+        return fresh.id == id && fresh.state == .open && !fresh.requiresSignature
+            && fresh.options == options && fresh.details == details
     }
 
     /// The built-in answer for the option at `index` of `payload`, the widget read again in full:
-    /// nil when its revision or that option's label isn't what the card showed.
+    /// nil when its revision or that option isn't what the card showed, or when the answer needs Face ID
+    /// and the device's signature, which only the chat's card gives (`WidgetSignature`).
     public func answer(option index: Int, in payload: WidgetPayload) -> WidgetAnswer? {
         guard payload.id == id.widget, payload.rev == id.rev, case .choice(let choice) = payload.content,
-              choice.select == .one, options.indices.contains(index), choice.options.indices.contains(index),
-              choice.options[index].label == options[index] else { return nil }
-        return .choice(payload, choice, selected: [choice.options[index].id])
+              choice.select == .one, options.indices.contains(index), choice.options.count == options.count,
+              choice.options[index].label == options[index],
+              (choice.options[index].detail.flatMap { $0.isEmpty ? nil : $0 }) == details[index] else { return nil }
+        let answer = WidgetAnswer.choice(payload, choice, selected: [choice.options[index].id])
+        return WidgetSignature.isRequired(payload.json, action: answer.action) ? nil : answer
     }
 }
