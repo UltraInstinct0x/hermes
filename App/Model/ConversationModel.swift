@@ -1088,6 +1088,9 @@ final class ConversationModel: Identifiable {
     /// The profile gateway calls are scoped to: the Bot, or the gateway's own profile.
     var gatewayProfile: String? { botName ?? ledgerProfile ?? workspace?.bot.profileName }
     var ledgerProfile: String?
+    #if HERMES_NEO
+    var neoAutoArchive = false
+    #endif
 
     /// The profile whose config Turn On Checkpoints writes.
     var gatewayProfileForCheckpoints: String? { gatewayProfile }
@@ -4831,6 +4834,9 @@ final class ConversationModel: Identifiable {
             if finishingTurn == finishing {
                 finishingTurn = nil
                 isFinishing = false
+                #if HERMES_NEO
+                archiveManagementChat()
+                #endif
             }
             // The turn Hermes started as this one ended (a carried-over steer, its queue) shows now.
             releaseNextTurn()

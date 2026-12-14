@@ -3,6 +3,10 @@ import HermesPush
 import SwiftUI
 
 struct NeedsYouHub: View {
+    let workspace: BotWorkspace
+    var pendingQuery: String? = nil
+
+    @State private var query = ""
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -68,11 +72,27 @@ struct NeedsYouHub: View {
     private var workspaces: [BotWorkspace] { app.bots.compactMap { app.workspaces[$0.id] } }
 
     var body: some View {
+        if let pendingQuery {
+            homeCards(matching: pendingQuery)
+        } else {
+            hub
+        }
+    }
+
+    private var hub: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if feed.snapshot != nil || !boards.requests.isEmpty || !boards.unreadGateways.isEmpty || !widgets.requests.isEmpty {
-                    ForEach(items(open: feed.snapshot?.open ?? [])) { item in
-                        content(for: item)
+                if feed.snapshot != nil || !openCards.isEmpty || !boards.unreadGateways.isEmpty {
+                    if NeoSearchOrAsk.message(query) == nil {
+                        ForEach(items(open: openCards)) { item in
+                            content(for: item)
+                        }
+                    } else {
+                        let results = items(open: openCards).filter { matches($0, query: query) }
+                        if results.isEmpty {
+                            Text("No requests match your search.").foregroundStyle(Theme.secondaryText)
+                        }
+                        ForEach(results) { item in content(for: item) }
                     }
                     if feed.moreHistory, !(feed.snapshot?.sources ?? []).isEmpty {
                         Button("Load earlier", systemImage: "clock") {
@@ -92,6 +112,7 @@ struct NeedsYouHub: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
+        .neoComposer(workspace: workspace, place: .needsYou, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Needs You")
         .neoPlaceScroll("needsYou")
@@ -148,27 +169,65 @@ struct NeedsYouHub: View {
         }
     }
 
-    private func items(open: [LedgerRow]) -> [Item] {
-        let chats = Self.waitingChats(app: app)
-        let pending = open.map {
+    private var openCards: [Item] {
+        let pending = (feed.snapshot?.open ?? []).map {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }
-        let unlinked = workspaces.filter { $0.roster == nil }
-        // Board cards waiting for an answer sit with the other requests (docs/neo-requests.md,
-        // Board questions).
-        // Widget questions too, newest first among themselves (Widget questions).
-        let cards = widgets.requests.map(Item.widgetCard) + boards.requests.map(Item.boardCard)
+        return pending + widgets.requests.map(Item.widgetCard) + boards.requests.map(Item.boardCard)
             + Self.phoneChangeIDs().map(Item.phoneChange)
+    }
+
+    @ViewBuilder
+    private func homeCards(matching query: String) -> some View {
+        let cards = openCards.filter { matches($0, query: query) }
+        if !cards.isEmpty {
+            Label("Needs You", systemImage: "hand.raised")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(cards) { item in content(for: item) }
+        }
+    }
+
+    private func matches(_ item: Item, query: String) -> Bool {
+        switch item {
+        case .card(let row, _, _):
+            NeoSearchOrAsk.matches(query, in: row.prompt, row.profile, row.kind, row.outcome)
+        case .boardCard(let request):
+            NeoSearchOrAsk.matches(query, in: request.card.title, request.question, request.boardName)
+        case .boardReceipt(let receipt):
+            NeoSearchOrAsk.matches(query, in: receipt.request.card.title, receipt.request.question, receipt.request.boardName)
+        case .widgetCard(let request):
+            NeoSearchOrAsk.matches(query, in: request.title, request.question, request.profile)
+        case .widgetReceipt(let receipt):
+            NeoSearchOrAsk.matches(query, in: receipt.request.title, receipt.request.question, receipt.request.profile)
+        case .chat(let workspace, let session):
+            NeoSearchOrAsk.matches(query, in: session.displayTitle, session.preview, workspace.bot.name)
+        case .group(let workspace, let room):
+            NeoSearchOrAsk.matches(query, in: room.name, workspace.bot.name)
+        case .phoneChange(let id):
+            #if os(iOS)
+            if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {
+                NeoSearchOrAsk.matches(query, in: String(localized: "Phone change"), change.profile)
+            } else { false }
+            #else
+            false
+            #endif
+        default: false
+        }
+    }
+
+    private func items(open: [Item]) -> [Item] {
+        let chats = Self.waitingChats(app: app)
+        let unlinked = workspaces.filter { $0.roster == nil }
         let unreadBoards = !boards.unreadGateways.isEmpty
         let unreadWidgets = !widgets.unreadGateways.isEmpty
-        var items: [Item] = [.pending(pending.count + cards.count + chats.count)]
+        var items: [Item] = [.pending(open.count + chats.count)]
         if feed.hasUncheckedSources { items.append(.uncheckedSources) }
         if unreadBoards { items.append(.unreadBoards) }
         if unreadWidgets { items.append(.unreadWidgets) }
         items += unlinked.map(Item.unlinked)
-        items += pending
-        items += cards
-        if feed.snapshot != nil, boards.hasLoaded, widgets.hasLoaded, pending.isEmpty, cards.isEmpty, chats.isEmpty,
+        items += open
+        if feed.snapshot != nil, boards.hasLoaded, widgets.hasLoaded, open.isEmpty, chats.isEmpty,
            unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards, !unreadWidgets {
             items.append(.caughtUp)
         }

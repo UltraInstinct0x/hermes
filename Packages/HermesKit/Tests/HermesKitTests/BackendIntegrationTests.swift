@@ -561,6 +561,27 @@ struct BackendIntegrationTests {
         await #expect(throws: (any Error).self) { try await socket.connect() }
     }
 
+    @Test(arguments: ["default", "researcher"]) func archivedProfileChatLeavesItsRecents(profile: String) async throws {
+        let (client, socket) = try await connect()
+        defer { Task { await socket.close() } }
+        let created = try await socket.request("session.create", [
+            "profile": .string(profile), "title": .string("Inbox management"), "source": .string("gui"),
+        ])
+        let runtime = try #require(created["session_id"]?.stringValue)
+        let stored = try #require(created["stored_session_id"]?.stringValue)
+        _ = try await submit(PromptSubmitContract(sessionID: runtime, text: "Summarize my open tasks", queued: false, profile: profile), on: socket)
+        var found = false
+        for _ in 0..<30 {
+            found = try await client.recentSessions(profile: profile).contains { $0.id == stored }
+            if found { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try #require(found)
+        try await client.archiveSession(storedSessionID: stored, profile: profile)
+        #expect(try await !client.recentSessions(profile: profile).contains { $0.id == stored })
+        #expect(try await client.transcript(storedSessionID: stored, profile: profile).sessionID == stored)
+    }
+
     /// The app's plugins (`docs/plugins.md` §2) with the mock's `--gateway-port` (it plays
     /// `plugins.manage`): found missing per profile, installed pinned, refused twice without
     /// `force`, and `/app-push` answering once the root has it.

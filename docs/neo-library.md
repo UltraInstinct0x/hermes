@@ -14,9 +14,8 @@ The design is Library-Home, Library-Search and Library-Sources in the Neo design
   list's) and Settings in the top bar, the large title "Library", then the pills **All, Media,
   Artifacts, Files, Links** (the one on filled with ink), then **Any Bot ▾** and **Any chat ▾**
   (`LibraryFilter`: a Bot, then one of its chats, newest first; each narrows everything below and
-  the search). The search sits at the bottom above the nav: "Search chats, files and media", with
-  the microphone (on-device dictation, `DictationController`) and, once there's text, clear.
-  iPad and Mac keep the field at the top of the list.
+  the search). The shared "Search or ask" Composer at the bottom filters the Library index as
+  you type on iPhone, iPad and Mac. Send asks the default Bot.
 - **Browse** (no query, All): **Media** (three tiles across), **Artifacts**, **Files**, then
   **Links**, newest first, a section only when it has something. Media shows one row of three tiles,
   the rest two rows of two preview cards by default, or three rows in list view. The layout button

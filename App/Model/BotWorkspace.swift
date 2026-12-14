@@ -1130,6 +1130,12 @@ final class BotWorkspace: Identifiable {
 
     // MARK: Waiting chats (`docs/chat.md` §4)
 
+    #if HERMES_NEO
+    func removeAutoArchivedSession(_ key: String) {
+        allSessions.removeAll { $0.stableID == key }
+    }
+    #endif
+
     /// Brand-new chats whose first message waits for the gateway, kept on the device
     /// (`WaitingChat`): listed above the chats until Hermes makes them, and sent again after a
     /// relaunch.

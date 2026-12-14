@@ -9,7 +9,7 @@ belong to Running. Group chats use locally known waiting requests and working me
 without subscribing to closed rooms. Search narrows the results further, and keyboard
 navigation follows that order. On iPad and Mac both tabs show the filter, its scope and
 **Clear filter** above the existing rows; Increase Contrast strengthens the filtered surface's
-edge. On iPhone the list's filter pills show the choice instead (Bottom navigation, below).
+edge. On iPhone Chats uses filter pills, while Home leads with pending requests instead of filters.
 
 On iPad and Mac the toolbar keeps the filter button in both modes. On iPhone the gateway name
 and status are inline, with one gateway menu (the server-rack button). The title does not
@@ -24,11 +24,11 @@ links and shortcuts still work. It lists every job the gateway has: without Bot 
 upstream's [Tasks](tasks.md) list, with it beside each Bot's routines, with pills for Automations,
 All and each Bot ([Neo tasks](neo-tasks.md) §10).
 
-On iPad and Mac the navigation rows are Needs You, then (in Bots mode) New Bot and New Group
+On iPad and Mac the navigation rows are Home (with Bot Mode), Needs You, then (in Bots mode) New Bot and New Group
 Chat, then Routines (`NeoSidebarRows`); on iPhone the nav's slots hold them and the list has no
 rows above its pills. **All Bots** and **Skills** sit at the bottom of the gateway
 menu, below Edit Gateways, on every device. All Bots shows only in Bots mode, where its
-row was: it opens the Bots grid. Skills opens Skills; on the Mac the menu item shows
+row was: it opens Home. Skills opens Skills; on the Mac the menu item shows
 ⇧⌘2, which the View menu also carries. The place below Routines where Skills was is now
 **Tasks**: each Bot's run log ([Neo tasks](neo-tasks.md)), with `SidebarItem.feed` and
 `-HERMES_OPEN feed`; ⌘K lists it too. Below Tasks is **Library** (`SidebarItem.library`,
@@ -49,18 +49,18 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
 
 | Slot | Places | Default |
 |---|---|---|
-| 1 | Chats · Bots | Chats |
+| 1 | Home · Chats | Home with Bot Mode; otherwise Chats |
 | 2 | Tasks · Routines | Tasks |
 | 3 | Library · Board · Projects · Skills | Library |
 | 4 | Needs You | fixed, at the far right |
 
 - **Each slot keeps its own stack** (`NeoNavStacks`, `NeoNavStacksView`: one `NavigationStack` per
-  slot in a `TabView` whose bar stays hidden). Slot 1's root is the chat list on its pinned side;
+  slot in a `TabView` whose bar stays hidden). Slot 1's root is Home or Chats, as pinned;
   the others' root is their pinned place. Back and the edge swipe only pop pages inside the place
   in front: a root has no Back, so a swipe there does nothing, and one place never goes back to
   another.
 - **Where a screen opens:** in the slot that owns it (`NeoNavPlace`), with that slot brought in
-  front. Chats, Bot Chats, group chats, All Bots and the new-chat draft open over the list in slot
+  front. Chats, Bot Chats, group chats and the new-chat draft open over the first slot's root in slot
   1; Tasks and Routines are slot 2's; Library, Projects, a project, its chats, its Board and Skills
   slot 3's; Needs You slot 4's. A chat Library opens stays over Library in slot 3
   (`NeoNavStacks.expectChat(over:)`): its Back leads to Library, and a tap on another slot and back
@@ -124,13 +124,12 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   a time, filled with ink; a tap on the one that's on shows everything again. Bots: the three Only
   pills and a Mark All as Read pill. The pills scroll sideways at large text sizes and hide while
   searching, where the search results have their own filters.
-- **List composer:** Chats and Bots share one composer (`NeoSearchOrAskPill`). Scrolling down
-  hides the keyboard and folds the four navigation icons into a round button showing the active
-  list beside the composer. Scroll back up or tap the active icon to bring back the row. The
-  composer stays available. With a linked roster, the plus menu offers New Bot and, where
-  supported, New Group Chat. On Bots, "Search or ask <Bot>" filters Bots and group chats as you
-  type. Send opens the default profile's Bot Chat and sends the text there; with an empty field,
-  Talk opens that same Bot Chat. Each side keeps its own text while switching in compact width.
+- **Global Composer:** Home, Tasks, Library and Needs You use the same "Search or ask" field
+  (`NeoSearchOrAskPill`). Typing filters the screen you're on. Scroll down to collapse the empty
+  Composer to a button; scroll up or tap to restore it. Home and Library send to the default Bot
+  Chat (or open a new Hermes chat without Bot Mode). Tasks and Needs You start a new chat in the
+  default Bot's profile and archive it once the first turn ends, without closing the transcript.
+  Chats keeps its existing search handoff and new-chat Send and Talk.
 - **Search or ask:** on Chats the field reads "Search or ask Hermes". Typing searches as it
   changes: the list shows Library's results for it (`LibraryHandOffResults`: today's filters plus
   Artifacts, Media and Files; Chats, Artifacts, Media and Files sections) and comes back when the
@@ -171,7 +170,7 @@ Deviations from the navigation rules board (drawn → this build → what unlock
 | ~~No Chats \| Bots switch; filters as chips~~ | Fixed: slot 1's pin is the switch, the filters are pills | — |
 | ~~Search in Library~~ | Fixed: Library's search; the chat list's composer shows its results and hands them over on a tap | — |
 | ~~Library's pills: All, Media, Artifacts, Files, Links; Any Bot and Any chat menus~~ | Fixed ([Neo library](neo-library.md) §1); the chat list's search keeps its own filters before the kinds | — |
-| ~~Library's search in a composer at the bottom~~ | Fixed: Library's own search pill above the nav, with the microphone | — |
+| ~~Library's search in a composer at the bottom~~ | Fixed: the shared Composer above the nav | — |
 | ~~Each slot keeps its own stack~~ | Fixed: one stack per slot (`NeoNavStacks`) | — |
 | Stacks restored with `SceneStorage` | Kept while the app runs; a relaunch opens the window's last screen in its slot | Per-slot `SceneStorage` |
 | Tap the lit slot at its root: scroll to the top | Nothing | Scroll targets per screen |

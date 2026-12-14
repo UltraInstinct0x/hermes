@@ -3842,6 +3842,12 @@ class Handler(BaseHTTPRequestHandler):
                 # A proxy in front of a dashboard that stopped answering (502), or a chat Hermes no longer has (404).
                 gone = HISTORY_DOWN["status"] == 404
                 return self.send_json(HISTORY_DOWN["status"], {"detail": "Session not found" if gone else "Bad Gateway"})
+            if GATEWAY and profile == "default":
+                gateway = GATEWAY[0]
+                with gateway.LOCK:
+                    if sid in gateway.SESSIONS:
+                        rows, pagination = gateway.page_rows(list(gateway.MESSAGES.get(sid, [])), query)
+                        return self.send_json(200, {"session_id": sid, "profile": profile, "messages": rows, "pagination": pagination})
             with LOCK:
                 session = STORED.get(sid)
                 if session is None or session["profile"] != profile:
@@ -3970,6 +3976,9 @@ class Handler(BaseHTTPRequestHandler):
                 session["last_read_at"] = 0.0 if body["unread"] else time.time()
             if "title" in body:
                 session["title"] = body["title"]
+            for key in ("archived", "hidden", "pinned"):
+                if key in flags:
+                    session[key] = flags[key]
             return self.send_json(200, {"ok": True, "title": session.get("title"), **flags})
 
     def do_POST(self):

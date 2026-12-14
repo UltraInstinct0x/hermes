@@ -61,7 +61,7 @@ public struct NeoNavPins: Equatable, Sendable {
     /// slot 3 opens Library, which says what it needs when Bot Mode is off (`docs/neo-library.md` §5).
     public static func defaultDestination(for slot: NeoNavSlot, botMode: Bool) -> NeoNavDestination {
         switch slot {
-        case .one: .chats
+        case .one: botMode ? .bots : .chats
         case .two: botMode ? .tasks : .routines
         case .three: .library
         case .four: .needsYou

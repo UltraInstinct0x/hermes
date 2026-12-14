@@ -169,8 +169,13 @@ struct NeoNavStacksView: View {
     private func root(for slot: NeoNavSlot) -> some View {
         if slot == .one {
             // Dragging the chat list, or the search results that take its place, puts the keyboard away.
-            SidebarView(workspace: workspace)
-                .scrollDismissesKeyboard(.immediately)
+            if NeoNavPinsModel.shared.pins.destination(for: .one, botMode: botMode) == .bots,
+               let roster = workspace.roster {
+                NeoHome(workspace: workspace, roster: roster)
+            } else {
+                SidebarView(workspace: workspace)
+                    .scrollDismissesKeyboard(.immediately)
+            }
         } else {
             NeoPlaceRoot(workspace: workspace, selection: model.root(slot, in: workspace))
                 .sheet(item: fileShown(at: slot)) { file in
@@ -238,7 +243,7 @@ private struct NeoPlaceRoot: View {
             BoardScreen(workspace: workspace, projectID: id)
                 .id(id)
         case .needsYou?:
-            NeedsYouHub()
+            NeedsYouHub(workspace: workspace)
         case .library?:
             LibraryScreen(workspace: workspace)
         default:

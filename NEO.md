@@ -4,6 +4,14 @@ Hermes Neo is a fork of [vburojevic/hermes](https://github.com/vburojevic/hermes
 
 ## What Neo adds
 
+### Home and Composer
+
+**Home** is a Bot inbox. Open Needs You cards appear at the top only when there's something to answer. Expand a Bot to open its Bot Chat, recent sessions or subagents the gateway includes in its session list.
+
+The same **Search or ask** Composer is available on Home, Tasks, Library and Needs You. Typing filters the screen you're on; sending asks the gateway's default Bot. Home and Library send to the Bot's regular chat. Tasks and Needs You start a fresh management chat and archive it after its first turn, keeping the transcript without adding it to recents. Scroll down to tuck away the empty Composer and scroll up or tap its icon to bring it back.
+
+Mac screenshots: [Home](docs/neo-media/bot-home-mac-light.webp) · [Tasks](docs/neo-media/composer-tasks-mac-light.webp) · [Library](docs/neo-media/composer-library-mac-light.webp) · [Needs You](docs/neo-media/composer-needs-you-mac-light.webp).
+
 ### Needs You
 
 Unlike the upstream Inbox filter, **Needs You** opens directly from either sidebar mode or from the fourth iPhone slot. It brings pending approvals and questions from connected gateways together — opening items that need your attention expanded by default — and links back to the chats that raised them. Answered requests move into **Earlier** collapsed with a semantic status ring, and expand on tap to reveal the same nested output and card tree as Tasks. [Request details](docs/neo-requests.md)
@@ -46,9 +54,7 @@ In either Mac sidebar mode, **Board** opens the gateway's default board, and oth
 
 ### Four-slot iPhone navigation
 
-The compact layout defaults to **Chats**, **Tasks**, **Library** and **Needs You**. Long-press one of the first three slots to pin another destination; each slot remembers its own navigation stack. iPad and Mac use the sidebar at regular widths. [Navigation details](docs/neo-interface.md#bottom-navigation-iphone)
-
-On the Chats or Bots list, scroll down to fold the navigation row into the active list's icon beside **Search or ask**. Tap the icon or scroll back up to restore the row. On Bots, the composer filters the roster as you type; Send and Talk open the gateway's default Bot Chat.
+The compact layout defaults to **Home**, **Tasks**, **Library** and **Needs You** with Bot Mode. Long-press one of the first three slots to pin another destination; each slot remembers its own navigation stack. Chats remains available in the first slot and is its default without Bot Mode. iPad and Mac use the sidebar at regular widths. [Navigation details](docs/neo-interface.md#bottom-navigation-iphone)
 
 ## Voice and Phone
 

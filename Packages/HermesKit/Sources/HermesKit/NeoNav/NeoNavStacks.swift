@@ -169,6 +169,17 @@ extension NeoNavPins {
 /// The chat list's composer, which searches as it is typed into and asks Hermes on Send
 /// (`docs/neo-interface.md`, Bottom navigation).
 public enum NeoSearchOrAsk {
+    public enum Place: CaseIterable, Sendable {
+        case home, chats, tasks, library, needsYou
+
+        public var opensManagementChat: Bool { self == .tasks || self == .needsYou }
+    }
+
+    public static func matches(_ query: String, in fields: String?...) -> Bool {
+        guard let query = message(query) else { return true }
+        return fields.contains { $0?.localizedStandardContains(query) == true }
+    }
+
     /// The list shows search results while the text has more than spaces, as the search field did.
     public static func searches(_ text: String) -> Bool {
         !text.trimmingCharacters(in: .whitespaces).isEmpty

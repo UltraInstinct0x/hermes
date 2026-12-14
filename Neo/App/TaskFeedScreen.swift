@@ -15,6 +15,7 @@ struct TaskFeedScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var opened: String?
     @State private var showsRoutines = false
+    @State private var query = ""
 
     private var model: TaskFeedModel { app.taskFeed(for: workspace) }
 
@@ -56,7 +57,11 @@ struct TaskFeedScreen: View {
 
     private func feedView(model: TaskFeedModel) -> some View {
         let now = Date.now
-        let entries = model.entries(app: app, now: now, calendar: calendar)
+        let searching = NeoSearchOrAsk.message(query) != nil
+        let entries = model.entries(app: app, now: now, calendar: calendar).filter {
+            NeoSearchOrAsk.matches(query, in: $0.title, $0.asked, $0.output, $0.bot,
+                                   workspace.roster?.bot(named: $0.bot)?.title)
+        }
         let sections = TaskFeedSections.sections(entries, now: now, calendar: calendar)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -66,14 +71,20 @@ struct TaskFeedScreen: View {
                     if model.bots.count > 1 { chips(model) }
                     // On iPhone Routines shares the nav's slot 2 with Tasks: its row heads Tasks, as
                     // the sidebar's row does on iPad and Mac (`docs/neo-interface.md`).
-                    if horizontalSizeClass == .compact { routinesRow }
+                    if horizontalSizeClass == .compact && !searching { routinesRow }
                     if !model.hasLoaded {
                         SkeletonRows(count: 4)
                     } else {
-                        if let wake = model.nextWake { NextWakeCard(wake: wake, roster: workspace.roster) }
-                        if !model.shownGaps.isEmpty { coverage(model) }
+                        if !searching {
+                            if let wake = model.nextWake { NextWakeCard(wake: wake, roster: workspace.roster) }
+                            if !model.shownGaps.isEmpty { coverage(model) }
+                        }
                         if sections.isEmpty {
-                            empty
+                            if searching {
+                                Text("No tasks match your search.").foregroundStyle(Theme.secondaryText)
+                            } else {
+                                empty
+                            }
                         }
                         ForEach(sections, id: \.0) { item in
                             Text(title(item.0))
@@ -99,6 +110,7 @@ struct TaskFeedScreen: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
+        .neoComposer(workspace: workspace, place: .tasks, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Tasks")
         .neoPlaceScroll("tasks.\(workspace.id)")
