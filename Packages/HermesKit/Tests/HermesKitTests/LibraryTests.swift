@@ -29,6 +29,17 @@ struct LibraryPreviewTests {
         #expect(lines[3].count == 96)
         #expect(LibraryPreviewSource.excerpt(" \n").isEmpty)
         #expect(LibraryPreviewSource.excerpt("file\0bytes").isEmpty)
+        #expect(LibraryPreviewSource.excerpt("\r\n\tsecond\t\r\n") == ["\tsecond\t"])
+    }
+
+    @Test func tableRowsRespectQuotedCSVAndPreserveEmptyTSVCells() {
+        let csv = "\"a, b\",c,\"say \"\"hi\"\"\"\r\n\"two\nlines\",,\r\n"
+        #expect(LibraryPreviewSource.tableRows(csv, separator: ",") == [["a, b", "c", "say \"hi\""], ["two\nlines", "", ""]])
+        #expect(LibraryPreviewSource.tableRows(csv, separator: ",", maxRows: 1, maxColumns: 2) == [["a, b", "c"]])
+        #expect(LibraryPreviewSource.tableRows("\r\n\tsecond\t\r\nfirst\t\tlast\r\n", separator: "\t")
+                == [["", "second", ""], ["first", "", "last"]])
+        #expect(LibraryPreviewSource.tableRows("\r\n", separator: ",").isEmpty)
+        #expect(LibraryPreviewSource.tableRows("\"unterminated", separator: ",").isEmpty)
     }
 
     @Test func downloadsSmallFilesAndSkipsOversizedOrEmptyFiles() async throws {

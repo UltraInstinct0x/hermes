@@ -55,10 +55,69 @@ public enum LibraryPreviewSource: Equatable, Sendable {
     }
 
     public static func excerpt(_ text: String) -> [String] {
-        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty, !content.utf8.prefix(4096).contains(0) else { return [] }
+        let content = text.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+        guard content.contains(where: { !$0.isWhitespace }), !content.utf8.prefix(4096).contains(0) else { return [] }
         return content.split(maxSplits: 12, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .prefix(12).map { VisibleText.of(String($0.prefix(96))) }
+    }
+
+    public static func tableRows(_ text: String, separator: Character, maxRows: Int = 12, maxColumns: Int = 5) -> [[String]] {
+        let content = text.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+        guard maxRows > 0, maxColumns > 0, !content.isEmpty,
+              !content.utf8.prefix(4096).contains(0) else { return [] }
+        if separator == "\t" {
+            return content.split(maxSplits: maxRows, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                .prefix(maxRows).map { row in
+                    row.split(separator: "\t", maxSplits: maxColumns, omittingEmptySubsequences: false)
+                        .prefix(maxColumns).map { VisibleText.of(String($0.prefix(96))) }
+                }
+        }
+        guard separator == "," else { return [] }
+        var remaining = content[...]
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var quoted = false
+        var fieldStarted = false
+        func finishField() {
+            if row.count < maxColumns {
+                row.append(VisibleText.of(field))
+            }
+            field = ""
+            fieldStarted = false
+        }
+        while let character = remaining.popFirst() {
+            if quoted {
+                if character == "\"" {
+                    if remaining.first == "\"" {
+                        _ = remaining.popFirst()
+                    } else {
+                        quoted = false
+                        continue
+                    }
+                }
+            } else if character == "," {
+                finishField()
+                continue
+            } else if character.isNewline {
+                finishField()
+                rows.append(row)
+                if rows.count == maxRows { return rows }
+                row.removeAll(keepingCapacity: true)
+                continue
+            } else if character == "\"", !fieldStarted {
+                fieldStarted = true
+                quoted = true
+                continue
+            }
+            fieldStarted = true
+            if row.count < maxColumns, field.count < 96 { field.append(character) }
+        }
+        if !quoted {
+            finishField()
+            rows.append(row)
+        }
+        return rows
     }
 }
 

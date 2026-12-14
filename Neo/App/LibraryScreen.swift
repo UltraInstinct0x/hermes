@@ -763,7 +763,8 @@ private enum LibraryPreviewStyle {
 
 enum LibraryCardContent {
     case image(PlatformImage, layout: ImageLayout)
-    case text([String], separator: Character?)
+    case text([String])
+    case table(String, separator: Character)
 
     enum ImageLayout {
         case page, diagram, website
@@ -894,9 +895,10 @@ final class LibraryPreviewCache {
             guard let image = try await LibraryWebThumbnail().snapshot(document) else { return nil }
             return .image(image, layout: svg ? .diagram : .website)
         case .text(let separator):
-            let lines = LibraryPreviewSource.excerpt(text)
             let delimiter = separator ?? (artifact?.detection.language == "csv" ? "," : artifact?.detection.language == "tsv" ? "\t" : nil)
-            return lines.isEmpty ? nil : .text(lines, separator: delimiter)
+            if let delimiter { return .table(text, separator: delimiter) }
+            let lines = LibraryPreviewSource.excerpt(text)
+            return lines.isEmpty ? nil : .text(lines)
         case .pdf:
             return nil
         }
@@ -1116,25 +1118,38 @@ private struct LibraryPreviewCanvas: View {
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 }
             }
-        case .text(let lines, let separator):
-            VStack(alignment: .leading, spacing: 0) {
+        case .text(let lines):
+            textCanvas(monospaced: item.kind == .artifact && item.format != "markdown"
+                       || LibraryFileCategory.category(for: item.format) == .code) {
                 ForEach(lines.indices, id: \.self) { row in
-                    if let separator {
-                        let cells = Array(lines[row].split(separator: separator, omittingEmptySubsequences: false).prefix(5))
+                    Text(verbatim: lines[row].isEmpty ? " " : lines[row])
+                }
+            }
+        case .table(let text, let separator):
+            let rows = LibraryPreviewSource.tableRows(text, separator: separator)
+            let columns = rows.map(\.count).max() ?? 0
+            if rows.isEmpty {
+                illustration
+            } else {
+                textCanvas(monospaced: true) {
+                    ForEach(rows.indices, id: \.self) { row in
                         HStack(spacing: 2) {
-                            ForEach(cells.indices, id: \.self) { column in
-                                Text(verbatim: String(cells[column]))
+                            ForEach(0..<columns, id: \.self) { column in
+                                let cell = column < rows[row].count ? rows[row][column] : ""
+                                Text(verbatim: cell.isEmpty ? " " : cell)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(style.tint.opacity(row == 0 ? 0.20 : 0.07))
                             }
                         }
-                    } else {
-                        Text(verbatim: lines[row].isEmpty ? " " : lines[row])
                     }
                 }
             }
-            .font(.system(size: 6.5, design: item.kind == .artifact && item.format != "markdown"
-                          || separator != nil || LibraryFileCategory.category(for: item.format) == .code ? .monospaced : .default))
+        }
+    }
+
+    private func textCanvas<Rows: View>(monospaced: Bool, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: rows)
+            .font(.system(size: 6.5, design: monospaced ? .monospaced : .default))
             .foregroundStyle(Theme.primaryText)
             .lineLimit(1)
             .padding(6)
@@ -1143,7 +1158,6 @@ private struct LibraryPreviewCanvas: View {
             .padding(.leading, 42)
             .padding(.trailing, 8)
             .padding(.vertical, 6)
-        }
     }
 
     @ViewBuilder
