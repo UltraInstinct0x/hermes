@@ -110,6 +110,10 @@ struct NeoNavShell: ViewModifier {
         stacks.stacks.page == nil && frontDestination == .chats
     }
 
+    private var hasScreenComposer: Bool {
+        stacks.stacks.page?.showsGlobalComposer ?? !showsChatsComposer
+    }
+
     private var navPresentation: NeoNavPresentation {
         NeoNavPresentation(isCollapsed: navCollapsed, keyboardIsUp: keyboardIsUp)
     }
@@ -132,32 +136,32 @@ struct NeoNavShell: ViewModifier {
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
-        VStack(spacing: 0) {
-            Group {
-                // A compact window's slots each keep a stack of their own, in place of the
-                // collapsed split view's one (`NeoNavStacksView`).
-                if isCompact {
-                    NeoNavStacksView(workspace: workspace, model: stacks, chrome: chrome) { listQueries[.chats] = "" }
-                        // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
-                        // the tap still opens the row or result it landed on.
-                        .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
-                } else {
-                    content
-                }
+        Group {
+            // A compact window's slots each keep a stack of their own, in place of the
+            // collapsed split view's one (`NeoNavStacksView`).
+            if isCompact {
+                NeoNavStacksView(workspace: workspace, model: stacks, chrome: chrome) { listQueries[.chats] = "" }
+                    // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
+                    // the tap still opens the row or result it landed on.
+                    .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
+            } else {
+                content
             }
-                .overlay {
-                    if holding != nil {
-                        // Everything but the nav dims; a tap or a drag anywhere puts the row away.
-                        Theme.scrim
-                            .ignoresSafeArea(edges: .top)
-                            .contentShape(Rectangle())
-                            .onTapGesture { holding = nil }
-                            .gesture(DragGesture(minimumDistance: 8).onEnded { _ in holding = nil })
-                            .accessibilityHidden(true)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(reduceMotion ? nil : Theme.snappy, value: holding)
+        }
+        .overlay {
+            if holding != nil {
+                // Everything but the nav dims; a tap or a drag anywhere puts the row away.
+                Theme.scrim
+                    .ignoresSafeArea(edges: .top)
+                    .contentShape(Rectangle())
+                    .onTapGesture { holding = nil }
+                    .gesture(DragGesture(minimumDistance: 8).onEnded { _ in holding = nil })
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.snappy, value: holding)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if isCompact {
                 VStack(spacing: 0) {
                     if showsChatsComposer {
@@ -167,7 +171,13 @@ struct NeoNavShell: ViewModifier {
                     NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks,
                               isExpanded: navPresentation == .expanded, morph: navMorph, holding: $holding)
                 }
-                .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
+                .background {
+                    if navPresentation != .hidden || (showsChatsComposer && pillFocused) {
+                        // A screen-owned Composer already fades to canvas at the top of this inset.
+                        NeoBottomSurface(fadesAtTop: !hasScreenComposer)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                    }
+                }
                 .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
                 .zIndex(1)
             }

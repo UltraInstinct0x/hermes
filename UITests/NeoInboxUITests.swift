@@ -379,6 +379,27 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testHomeLastRowScrollsAboveTheFloatingComposer() {
+        let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let bot = row("Hermes", in: app)
+        let lastRow = app.buttons["Launch crew"]
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(bot.waitForExistence(timeout: 30))
+        bot.tap()
+        XCTAssertTrue(app.buttons["Bot Chat"].firstMatch.waitForExistence(timeout: 10))
+
+        for _ in 0..<4 {
+            if lastRow.isHittable, lastRow.frame.maxY < field.frame.minY { break }
+            app.swipeUp(velocity: .fast)
+        }
+
+        XCTAssertTrue(lastRow.isHittable)
+        XCTAssertTrue(field.isHittable)
+        XCTAssertLessThan(lastRow.frame.maxY, field.frame.minY)
+    }
+
+    @MainActor
     func testNavigationCollapsesAndExpandsWhenScrollingTheChatList() {
         for appearance in ["light", "dark"] {
             let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",

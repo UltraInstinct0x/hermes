@@ -14,7 +14,7 @@ On iPhone, the **Search or ask** Composer stays visible on Home, Tasks, Library,
 
 Mac screenshots: [Home](docs/neo-media/bot-home-mac-light.webp) · [Tasks](docs/neo-media/composer-tasks-mac-light.webp) · [Library](docs/neo-media/composer-library-mac-light.webp) · [Needs You](docs/neo-media/composer-needs-you-mac-light.webp).
 
-On iPhone, the inset glass Composer and the bottom tabs share one canvas. The Composer's **+** opens the chat attachment options and adds actions for the current screen, such as New Bot on Home or New Card on Board.
+On iPhone, the inset glass Composer and bottom tabs float over the scrolling content, with a soft fade to the canvas and room for the last item to scroll clear. The Composer's **+** opens the chat attachment options and adds actions for the current screen, such as New Bot on Home or New Card on Board.
 
 ### Needs You
 
