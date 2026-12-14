@@ -26,6 +26,9 @@ struct TaskFeedDetailView: View {
             }
         }
         .background(Theme.canvas)
+        #if os(macOS)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        #endif
         .navigationTitle("Run")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -218,8 +221,7 @@ struct TaskFeedDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 240)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 96, maxHeight: 240)
                 .scrollBounceBehavior(.basedOnSize)
                 .accessibilityIdentifier("tasks.output")
                 if let full {
