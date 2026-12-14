@@ -92,6 +92,15 @@ def _truncate_for_sync(text: str, max_len: int = _SYNC_MSG_MAX_CHARS) -> str:
     return text[:cut + 1] if cut > max_len // 3 else text[:max_len]
 
 
+def _flag(value, *, default: bool) -> bool:
+    """A config switch written as a bool or as a string ("false", "off", "0", "no")."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in ("false", "off", "0", "no")
+
+
 def _load_config() -> dict:
     """Profile-scoped secrets and env (``get_secret``) as defaults; ``mem0.json`` overrides."""
     config = {
@@ -231,6 +240,7 @@ class Mem0GokuMemoryProvider(MemoryProvider):
         self._host = ""
         self._user_id = _DEFAULT_USER_ID
         self._agent_id = _DEFAULT_AGENT_ID
+        self._auto_recall = True
         self._agent_context = "primary"
         self._channel = "cli"
         self._sync_max_chars = _SYNC_MSG_MAX_CHARS
@@ -276,6 +286,8 @@ class Mem0GokuMemoryProvider(MemoryProvider):
             {"key": "agent_id", "description": "This Bot's own id; every write is tagged with it",
              "default": _DEFAULT_AGENT_ID},
             {"key": "sync_max_chars", "description": "Cap per synced message", "default": str(_SYNC_MSG_MAX_CHARS)},
+            {"key": "auto_recall", "description": "Inject the nearest memories into every message (off: the model "
+             "recalls with mem0_search only when it needs to)", "default": "true"},
         ]
 
     def initialize(self, session_id: str, **kwargs) -> None:
@@ -294,6 +306,7 @@ class Mem0GokuMemoryProvider(MemoryProvider):
             self._sync_max_chars = int(cfg.get("sync_max_chars") or _SYNC_MSG_MAX_CHARS)
         except (TypeError, ValueError):
             self._sync_max_chars = _SYNC_MSG_MAX_CHARS
+        self._auto_recall = _flag(cfg.get("auto_recall"), default=True)
         home = Path(kwargs.get("hermes_home") or get_hermes_home())
         profile = profile_name_for_home(home) or "default"
         self._queue = RetryQueue(get_default_hermes_root(home=home) / "mem0-goku" / f"retry-{profile}.jsonl")
@@ -304,13 +317,19 @@ class Mem0GokuMemoryProvider(MemoryProvider):
         return self._agent_context == "primary"
 
     def system_prompt_block(self) -> str:
+        recall = (
+            "Memories relevant to each message are injected automatically, each labelled with the date it was "
+            "recorded and the Bot that wrote it. That sample is short and can be off-topic: "
+            if self._auto_recall else
+            "Nothing is injected automatically; mem0_search results are labelled with the date each memory was "
+            "recorded and the Bot that wrote it. ")
         return (
             "# Mem0 Memory\n"
             f"Active. User: {self._user_id}. This Bot: {self._agent_id}. Memory is shared by all of the owner's Bots.\n"
-            "Memories relevant to each message are injected automatically, each labelled with the date it was "
-            "recorded and the Bot that wrote it. A recorded date is when it was written down, not proof it is "
-            "still true; when a newer memory contradicts an older one, the newer one wins. That sample is short: "
-            "before answering anything about the owner's history, preferences, people, projects or past decisions, "
+            + recall +
+            "A recorded date is when it was written down, not proof it is still true; when a newer memory "
+            "contradicts an older one, the newer one wins. "
+            "Before answering anything about the owner's history, preferences, people, projects or past decisions, "
             "call mem0_search (all Bots). Store a durable new fact with mem0_conclude. When a memory is wrong or out "
             "of date, fix it with mem0_update or remove it with mem0_delete, using the id from mem0_search; that "
             "works on any Bot's memory."
@@ -522,7 +541,7 @@ class Mem0GokuMemoryProvider(MemoryProvider):
             self._drain_queue_soon()
 
     def _start_prefetch(self, query: str) -> None:
-        if not query or is_trivial_prompt(query) or not self._host or self._is_breaker_open():
+        if not self._auto_recall or not query or is_trivial_prompt(query) or not self._host or self._is_breaker_open():
             return
 
         def _run():
@@ -558,6 +577,8 @@ class Mem0GokuMemoryProvider(MemoryProvider):
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         """Recall for the CURRENT message, waiting up to 3 s; mem0_search is the backstop."""
         self._last_recall = None
+        if not self._auto_recall:
+            return ""
         cached = self._consume_prefetch(query)
         if cached is not None:
             return cached
