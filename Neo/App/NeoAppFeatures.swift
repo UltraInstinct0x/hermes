@@ -4,6 +4,7 @@ import Foundation
 final class NeoAppFeatures {
     let needsYou = NeedsYouFeed()
     let needsYouBoard = NeedsYouBoardFeed()
+    let needsYouWidgets = NeedsYouWidgetFeed()
     /// Each gateway's Tasks, by workspace id (`docs/neo-tasks.md`).
     var taskFeeds: [UUID: TaskFeedModel] = [:]
     /// Each gateway's Routines for every Bot, by workspace id (`docs/neo-tasks.md` §10).
@@ -63,13 +64,17 @@ final class NeoAppFeatures {
 extension AppModel {
     var needsYou: NeedsYouFeed { neo.needsYou }
     var needsYouBoard: NeedsYouBoardFeed { neo.needsYouBoard }
+    var needsYouWidgets: NeedsYouWidgetFeed { neo.needsYouWidgets }
 
-    /// Reads the request ledger and the Boards' waiting cards together (`docs/neo-requests.md`).
+    /// Reads the request ledger, the Boards' waiting cards and the widget questions together
+    /// (`docs/neo-requests.md`).
     func refreshLedger() async {
         let gateways = bots.compactMap { workspaces[$0.id] }
         async let cards: Void = needsYouBoard.refresh(gateways)
+        async let widgets: Void = needsYouWidgets.refresh(gateways)
         await needsYou.refresh(gateways)
         await cards
+        await widgets
     }
 
     func invalidateLedger() {

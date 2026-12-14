@@ -106,6 +106,42 @@ there is no second inbox and nothing about them is kept on the device.
   nothing to check. A Board or card detail that answers with an error is named by gateway in a
   note with its own Check Again. Other readable questions still count, even on the same board.
 
+## Widget questions
+
+A Bot can ask with a widget in its reply instead of a native prompt: an `approval`, a `choice`
+question or a `form` ([widgets.md](widgets.md) §5). The widget store on the gateway is the
+request: it stays until someone answers, a Bot resolves it or it expires, across restarts. Needs
+You reads it with the ledger on every connected gateway (`/app-widgets open`, [widgets.md](widgets.md)
+§11, Neo's copy of the plugin), once per Hermes when two gateways are the same one. Nothing about
+it is kept on the device.
+
+- **Which widgets.** Approvals, questions and forms at the top level of a reply, not suggested
+  follow-ups, not answered at their newest revision, unresolved and unexpired, from every Bot and
+  chat, hidden Bot Chats included. An update that asks again is a new question.
+- **What it shows.** The kind (Question, Approval, Form), the title and the question, then the Bot,
+  the chat (its Bot Chat, or the chat's title) and the gateway, and when it was asked. A private
+  widget shows only "Private request". They count in "Waiting for you", newest first among
+  themselves, and keep "All caught up" away. A chat a question stands for isn't repeated under
+  Waiting chats.
+- **Answering on the card.** A single-select question whose options all show (up to 8), asked in
+  a chat the app sends to (not Telegram, not a routine), shows its options as rows plus **Type an
+  answer**, which opens the chat. Before an option goes, Neo reads the widget again
+  (`/app-widgets open {"id"}`, then `get`) and sends only while the same revision still waits with
+  the same options; otherwise the card leaves with "No longer waiting". The answer is the widget's
+  own answer message, sent in its chat as a tap on the card would send it, and the Bot claims it
+  before it acts ([widgets.md](widgets.md) §5, §6): a Bot's Bot Chat gets it whether or not it was
+  opened on this device.
+- **Answering in the chat.** An approval, a form, a private widget, a multi-select, a longer list or
+  a question from another platform offers **Open Chat**: the chat opens in the profile that asked,
+  and the answer happens on the widget's card there, behind Face ID, the signature and the claim.
+- **After answering.** The card moves to Earlier with your answer and "Answer sent from this
+  device", and stays there for this app run even before the Bot claims it. Questions answered,
+  resolved or expired anywhere in the last day are under Earlier too, with how they ended.
+- **Can't read the questions.** A gateway without the widgets plugin has nothing to check. A
+  gateway whose plugin is upstream's copy (no `open`) or whose read failed is named in a note with
+  Check Again, and "All caught up" stays away.
+- **Not yet.** Widget questions aren't on the Watch, in the Live Activity or in Bots → Needs You.
+
 ## Request Sources in Setup
 
 Unavailable sources stay visible; connected sources collapse into one count. A source shows
@@ -211,6 +247,11 @@ and always uses development on the simulator.
   question has several parts or accepts multiple choices, the app opens the chat.
 
 ## Local mock
+
+For widget questions, `POST /api/mock/widget-ask {"profile": "ops"}` makes a Bot ask with a
+`choice` widget in its Bot Chat while the app looks elsewhere (`"type": "approval"` or `"form"`,
+`"private": true` for the other cards). Answering it from Needs You makes the Bot claim and
+resolve it. `--widgets-upstream` plays upstream's plugin, without `open`.
 
 For the request ledger, send `approve` in two different Bot chats to open two independent
 requests. The mock serves the authenticated read-only `/bff/ledger` and

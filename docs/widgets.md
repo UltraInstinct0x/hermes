@@ -562,6 +562,19 @@ only as long as the view that streams it.
 - **Inline blocks** (`WidgetSettings`): in routine deliveries on a gateway with the plugin; in
   Debug builds anywhere a delivery has them; in any reply only with Settings → Developer → Render
   Inline Widgets (`widgets.renderInline`, for the mock and tests).
+- **Questions waiting for you** (Hermes Neo, Neo's copy of the plugin): `/app-widgets
+  open {}` lists every widget across the store that asks the person something and waits: an
+  `approval`, `choice` or `form` at the top level (not a stack's part), not `suggestions`, its
+  newest revision unanswered (no `answered` entry for it), unresolved and unexpired, with an answer
+  left (`_open`). Newest first, at most 50, each `{id, rev, type, style, select, other, title,
+  question, options (labels only), bot, bot_name, session_id, platform, created_at, private,
+  requires_signature, state}`. A private widget carries no title, question or options. `recent`
+  has the ones answered, resolved or expired in the last day (at most 20, `state` `answered`,
+  `resolved` or `expired`, `settled_at`, `resolution`). `{"id": "w_…"}` reads one widget the same
+  way, whatever its age. It reads the store and changes nothing, and like `session` it's refused
+  from messaging platforms, since it names every Bot's questions. Upstream's copies answer
+  "unknown command 'open'"; Needs You says so instead of reading as caught up
+  ([neo-requests.md](neo-requests.md), Widget questions).
 
 ## 12. Notifications
 

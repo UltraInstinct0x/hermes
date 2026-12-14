@@ -3,7 +3,7 @@
 The plugin's engine needs ``jsonschema`` and the mocks are stdlib only, so this mirrors its results
 instead of running it (Tools/hermes-app-widgets/core.py): ``widget`` create, update, resolve, claim
 and get with the same JSON, ids and messages, and ``/app-widgets`` session, client, get,
-keys.register, keys.remove, keys.list and status. Signed answers are checked for real (P-256 in pure Python below).
+open, keys.register, keys.remove, keys.list and status. Signed answers are checked for real (P-256 in pure Python below).
 
 Turns run over the API server's runs (server.py: the stored tool row has the whole result, the
 ``tool.completed`` event a 500-character preview) and over the socket (chats.py: ``tool.complete``
@@ -72,6 +72,11 @@ refusals, at most 8 per chat for 10 minutes, kept in memory). The mock runs no m
 ``prompt.submit`` takes the oldest marker whose hash matches its text, as the plugin's pre_llm_call
 does, and logs whether one did.
 ``--widgets-version 1.5.0`` plays the plugin before it: ``client`` is an unknown command and status says 1.5.0.
+``--widgets-upstream`` plays upstream's copy: ``open`` is an unknown command, so Needs You says it can't list
+that gateway's widget questions.
+``POST /api/mock/widget-ask {"profile"?, "type"?, "private"?}`` (backend) is a Bot asking with a widget in its
+Bot Chat while the app looks elsewhere (Ops by default, a ``choice`` unless ``type`` is ``approval`` or ``form``):
+the widget is stored and the Bot's reply with its directive lands in the chat, for Needs You's widget questions.
 ``--no-widgets`` leaves the plugin out: no ``widgets`` toolset, no scenario, ``/app-widgets`` is 4018.
 """
 from __future__ import annotations
@@ -91,7 +96,12 @@ from datetime import date, datetime, timedelta
 HERE = pathlib.Path(__file__).resolve().parent
 EXAMPLES = HERE.parent.parent / "Packages/HermesKit/Sources/HermesKit/Widgets/Spec/examples"
 VERSION = "1.6.1"
-PLUGIN = {"version": VERSION}  # the installed plugin's version: "1.5.0" plays one without `client`
+# The installed plugin: version "1.5.0" plays one without `client`; `open` False plays upstream's copy,
+# which has no `/app-widgets open` (Neo's copy has it).
+PLUGIN = {"version": VERSION, "open": True}
+# `/app-widgets open` (docs/widgets.md §11), as the plugin's core.py lists them.
+ASKING_TYPES = ("approval", "choice", "form")
+OPEN_LIMIT, RECENT_LIMIT, RECENT_S = 50, 20, 86400
 # `/app-widgets client` (docs/widgets.md §11), as the plugin's core.py checks it.
 CLIENT_OS = ("iOS", "iPadOS", "macOS")
 CLIENT_DEVICES = ("iphone", "ipad", "mac")
@@ -293,7 +303,7 @@ def op_create(raw, session=""):
         payload["id"] = unused_id()
         payload = order(payload)
         WIDGETS[payload["id"]] = {"revisions": [payload], "claims": {}, "answered": {}, "children": refs, "session": session,
-                                  "producer": payload["producer"]}
+                                  "producer": payload["producer"], "created_at": time.time()}
         for child in payload.get("children") or []:
             WIDGETS[child["id"]] = {"revisions": [child], "claims": {}, "answered": {}, "children": {},
                                     "parent": payload["id"], "session": session}
@@ -619,7 +629,11 @@ def command(raw):
     """``/app-widgets <command> <json>`` → one line of JSON, never raising (the plugin's handle_command)."""
     name, _, body = (raw or "").strip().partition(" ")
     known = ("session", "room", "get", "keys.register", "keys.remove", "keys.list", "status")
-    if name not in known + (("client",) if PLUGIN["version"] != "1.5.0" else ()):
+    if PLUGIN["version"] != "1.5.0":
+        known += ("client",)
+    if PLUGIN["open"] and PLUGIN["version"] != "1.5.0":
+        known += ("open",)
+    if name not in known:
         print(f"[mock-widgets] {name or '(none)'}: unknown command to plugin {PLUGIN['version']}", flush=True)
         return dump({"ok": False, "error": f"unknown command {name!r}"})
     try:
@@ -668,6 +682,8 @@ def command(raw):
                 if latest is None:
                     return dump({"ok": False, "error": "unknown revision"})
             return dump({"ok": True, "id": args["id"], "rev": latest["rev"], "payload": latest})
+        if name == "open":
+            return dump(open_requests(args))
         if name == "keys.register":
             device_id = str(args.get("device_id") or "")
             if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", device_id):
@@ -687,6 +703,76 @@ def command(raw):
                                                   "registered_at": v.get("registered_at")} for k, v in KEYS.items()]})
         return dump({"ok": True, "version": PLUGIN["version"], "spec": "1.0", "widgets": len(WIDGETS), "keys": len(KEYS),
                      "validator": True, "app_platforms": [], "store_media": False, "text_answers": True})
+
+
+def request_entry(widget_id, record, moment):
+    """One asking widget as ``/app-widgets open`` lists it (the plugin's ``_request_entry``), or None."""
+    if record.get("parent") or not record.get("revisions"):
+        return None
+    latest = record["revisions"][-1]
+    kind = latest.get("type")
+    if kind not in ASKING_TYPES or latest.get("style") == "suggestions":
+        return None
+    answered = record["answered"].get(str(latest.get("rev")))
+    resolution = latest.get("resolution") or {}
+    expires = parse_time(latest.get("expires_at"))
+    settled = None
+    if resolution:
+        state, settled = "resolved", parse_time(resolution.get("at"))
+    elif answered:
+        state, settled = "answered", parse_time(answered.get("at"))
+    elif expires is not None and moment >= expires:
+        state, settled = "expired", expires
+    elif actions_of(latest) - {"refresh"}:
+        state = "open"
+    else:
+        return None
+    producer = record.get("producer") or latest.get("producer") or {}
+    private = latest.get("sensitivity") == "private"
+    created = record.get("created_at") or 0.0
+    entry = {"id": widget_id, "rev": latest.get("rev"), "type": kind,
+             "style": (latest.get("style") or "list") if kind == "choice" else None,
+             "bot": producer.get("bot"), "bot_name": producer.get("name"), "session_id": record.get("session") or None,
+             "platform": "local", "created_at": created, "private": private,
+             "requires_signature": requires_signature(latest), "state": state}
+    if kind == "choice":
+        entry["select"] = latest.get("select") or "one"
+        entry["other"] = isinstance(latest.get("other"), dict)
+    if not private:
+        entry["title"] = latest.get("title")
+        entry["question"] = {"choice": latest.get("question"), "approval": (latest.get("subject") or {}).get("summary"),
+                             "form": latest.get("intro")}[kind]
+        if kind == "choice":
+            entry["options"] = [o.get("label") for o in latest.get("options") or [] if isinstance(o, dict)]
+    if state != "open":
+        entry["settled_at"] = settled.timestamp() if settled else created
+        if resolution.get("state"):
+            entry["resolution"] = resolution["state"]
+    return entry
+
+
+def open_requests(args):
+    """``/app-widgets open``: the questions nobody answered yet, newest first, and the ones settled in the
+    last day; ``{"id"}`` reads one widget whatever its age. Read only."""
+    only = args.get("id")
+    if only is not None and (not isinstance(only, str) or not re.fullmatch(r"w_[A-Za-z0-9_]{6,40}", only)):
+        return {"ok": False, "error": "id must be a widget id (w_…)"}
+    moment = now()
+    waiting, recent = [], []
+    for widget_id, record in list(WIDGETS.items()):
+        if only and widget_id != only:
+            continue
+        entry = request_entry(widget_id, record, moment)
+        if entry is None:
+            continue
+        if entry["state"] == "open":
+            waiting.append(entry)
+        elif only or moment.timestamp() - entry["settled_at"] <= RECENT_S:
+            recent.append(entry)
+    waiting.sort(key=lambda e: e["created_at"], reverse=True)
+    recent.sort(key=lambda e: e["settled_at"], reverse=True)
+    print(f"[mock-widgets] open: {len(waiting)} waiting, {len(recent)} settled", flush=True)
+    return {"ok": True, "open": waiting[:OPEN_LIMIT], "recent": recent[:RECENT_LIMIT]}
 
 
 def client_args(args):
@@ -1548,7 +1634,31 @@ def install_backend(backend_globals, chats, push=None):
     methods["command.dispatch"] = dispatch
     if original_submit:
         methods["prompt.submit"] = submit
+    def bot_asks(query, body):
+        # Mock-only: a Bot asks with a widget in its Bot Chat while the app looks elsewhere (Needs You's
+        # widget questions): the widget stored as its create would, and the reply with its directive.
+        profile = body.get("profile") or "ops"
+        if profile not in backend_globals["PROFILES"]:
+            return 404, {"detail": "No such Bot"}
+        chat = backend_globals["bot_chat"](profile)
+        if chat is None:
+            return 404, {"detail": "That Bot has no Bot Chat yet."}
+        kind = body.get("type") or "choice"
+        _, raw = examples(kind)[0]
+        if body.get("private"):
+            raw["sensitivity"] = "private"
+        producer = {"name": backend_globals["bot_title"](profile)[:40],
+                    "bot": "hermes" if backend_globals["PROFILES"][profile]["is_default"] else profile}
+        if kind == "approval":
+            raw = publish_approval()
+        outcome = op_create({**raw, "__producer": producer}, chat["id"])
+        payload = outcome["payload"]
+        with backend_globals["LOCK"]:
+            backend_globals["add_message"](chat["id"], "assistant", "One thing before I go on.\n\n" + directive(payload))
+        return 200, {"ok": True, "id": payload["id"], "rev": payload["rev"], "session_id": chat["id"]}
+
     backend_globals["HTTP_ROUTES"][("POST", "/api/mock/widget-answer")] = another_device
+    backend_globals["HTTP_ROUTES"][("POST", "/api/mock/widget-ask")] = bot_asks
     original_turn = chats.run_chat_turn
 
     def run_chat_turn(sid, text):

@@ -10,23 +10,29 @@ struct NeedsYouHub: View {
 
     private enum Item: Identifiable {
         enum ID: Hashable {
-            case pending, caughtUp, uncheckedSources, unreadBoards, waiting, history
+            case pending, caughtUp, uncheckedSources, unreadBoards, unreadWidgets, waiting, history
             case day(RequestHistory.Day)
             case card(LedgerRow.ID)
             // Scoped to the question, so a card that blocks again starts with an empty answer.
             case boardCard(BoardRequest.QuestionID)
             case boardReceipt(BoardRequest.QuestionID)
+            // Scoped to the revision, so an update that asks again starts collapsed.
+            case widgetCard(WidgetRequest.ID)
+            case widgetReceipt(WidgetRequest.ID)
             case phoneChange(String)
             case chat(UUID, String)
             case group(UUID, String)
             case unlinked(UUID)
         }
 
-        case pending(Int), caughtUp, uncheckedSources, unreadBoards, waiting, history
+        case pending(Int), caughtUp, uncheckedSources, unreadBoards, unreadWidgets, waiting, history
         case day(RequestHistory.Day)
         case card(LedgerRow, date: Date, pending: Bool)
         case boardCard(BoardRequest)
         case boardReceipt(NeedsYouBoardFeed.Receipt)
+        /// A widget question waiting for an answer (docs/neo-requests.md, Widget questions).
+        case widgetCard(WidgetRequest)
+        case widgetReceipt(NeedsYouWidgetFeed.Receipt)
         /// A phone change a Bot asked for, waiting for Approve or Decline (docs/neo-phone.md §5), by its id.
         case phoneChange(String)
         case chat(BotWorkspace, HermesSession)
@@ -39,12 +45,15 @@ struct NeedsYouHub: View {
             case .caughtUp: .caughtUp
             case .uncheckedSources: .uncheckedSources
             case .unreadBoards: .unreadBoards
+            case .unreadWidgets: .unreadWidgets
             case .waiting: .waiting
             case .history: .history
             case .day(let day): .day(day)
             case .card(let row, _, _): .card(row.id)
             case .boardCard(let request): .boardCard(request.questionID)
             case .boardReceipt(let receipt): .boardReceipt(receipt.id)
+            case .widgetCard(let request): .widgetCard(request.id)
+            case .widgetReceipt(let receipt): .widgetReceipt(receipt.id)
             case .phoneChange(let id): .phoneChange(id)
             case .chat(let workspace, let session): .chat(workspace.id, session.stableID)
             case .group(let workspace, let room): .group(workspace.id, room.id)
@@ -55,12 +64,13 @@ struct NeedsYouHub: View {
 
     private var feed: NeedsYouFeed { app.needsYou }
     private var boards: NeedsYouBoardFeed { app.needsYouBoard }
+    private var widgets: NeedsYouWidgetFeed { app.needsYouWidgets }
     private var workspaces: [BotWorkspace] { app.bots.compactMap { app.workspaces[$0.id] } }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if feed.snapshot != nil || !boards.requests.isEmpty || !boards.unreadGateways.isEmpty {
+                if feed.snapshot != nil || !boards.requests.isEmpty || !boards.unreadGateways.isEmpty || !widgets.requests.isEmpty {
                     ForEach(items(open: feed.snapshot?.open ?? [])) { item in
                         content(for: item)
                     }
@@ -77,6 +87,7 @@ struct NeedsYouHub: View {
             }
             .animation(reduceMotion ? nil : Theme.cardMotion, value: feed.snapshot?.open.map(\.id))
             .animation(reduceMotion ? nil : Theme.cardMotion, value: boards.requests.map(\.id))
+            .animation(reduceMotion ? nil : Theme.cardMotion, value: widgets.requests.map(\.id))
             .frame(maxWidth: 660, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
@@ -98,11 +109,12 @@ struct NeedsYouHub: View {
         }
     }
 
-    /// What "Waiting for you" counts, on every gateway: open requests, Board cards waiting for an
-    /// answer, and chats and group chats waiting on the person. The nav's Needs You badge shows it.
+    /// What "Waiting for you" counts, on every gateway: open requests, Board cards and widget
+    /// questions waiting for an answer, and chats and group chats waiting on the person. The nav's
+    /// Needs You badge shows it.
     static func waitingCount(app: AppModel) -> Int {
-        (app.needsYou.snapshot?.open.count ?? 0) + app.needsYouBoard.requests.count + waitingChats(app: app).count
-            + phoneChangeIDs().count
+        (app.needsYou.snapshot?.open.count ?? 0) + app.needsYouBoard.requests.count + app.needsYouWidgets.requests.count
+            + waitingChats(app: app).count + phoneChangeIDs().count
     }
 
     /// Phone changes waiting for the person on this iPhone (`NeoPhone.waiting`); none on the Mac.
@@ -120,12 +132,13 @@ struct NeedsYouHub: View {
         #endif
     }
 
-    /// Chats and group chats waiting on the person that no request card already stands for.
+    /// Chats and group chats waiting on the person that no request or widget card already stands for.
     private static func waitingChats(app: AppModel) -> [Item] {
         app.bots.compactMap { app.workspaces[$0.id] }.flatMap { workspace in
             let sessions = workspace.allSessions.compactMap { session -> Item? in
                 guard workspace.matches(.needsYou, key: session.stableID),
-                      !app.needsYou.represents(session, in: workspace, app: app) else { return nil }
+                      !app.needsYou.represents(session, in: workspace, app: app),
+                      !app.needsYouWidgets.represents(session, in: workspace) else { return nil }
                 return .chat(workspace, session)
             }
             let groups = (workspace.roster?.groupRooms.rooms ?? []).compactMap { room -> Item? in
@@ -143,16 +156,20 @@ struct NeedsYouHub: View {
         let unlinked = workspaces.filter { $0.roster == nil }
         // Board cards waiting for an answer sit with the other requests (docs/neo-requests.md,
         // Board questions).
-        let cards = boards.requests.map(Item.boardCard) + Self.phoneChangeIDs().map(Item.phoneChange)
+        // Widget questions too, newest first among themselves (Widget questions).
+        let cards = widgets.requests.map(Item.widgetCard) + boards.requests.map(Item.boardCard)
+            + Self.phoneChangeIDs().map(Item.phoneChange)
         let unreadBoards = !boards.unreadGateways.isEmpty
+        let unreadWidgets = !widgets.unreadGateways.isEmpty
         var items: [Item] = [.pending(pending.count + cards.count + chats.count)]
         if feed.hasUncheckedSources { items.append(.uncheckedSources) }
         if unreadBoards { items.append(.unreadBoards) }
+        if unreadWidgets { items.append(.unreadWidgets) }
         items += unlinked.map(Item.unlinked)
         items += pending
         items += cards
-        if feed.snapshot != nil, boards.hasLoaded, pending.isEmpty, cards.isEmpty, chats.isEmpty,
-           unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards {
+        if feed.snapshot != nil, boards.hasLoaded, widgets.hasLoaded, pending.isEmpty, cards.isEmpty, chats.isEmpty,
+           unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards, !unreadWidgets {
             items.append(.caughtUp)
         }
         if !chats.isEmpty { items += [.waiting] + chats }
@@ -160,6 +177,7 @@ struct NeedsYouHub: View {
         let now = Date.now
         let history = feed.hubHistory.map { (date: $0.date, item: Item.card($0.row, date: $0.date, pending: false)) }
             + boards.receipts.map { (date: $0.date, item: Item.boardReceipt($0)) }
+            + widgets.receipts.map { (date: $0.date, item: Item.widgetReceipt($0)) }
         let byDay = Dictionary(grouping: history) {
             RequestHistory.Day(date: $0.date, now: now, calendar: calendar)
         }
@@ -207,6 +225,19 @@ struct NeedsYouHub: View {
             }
             .disabled(boards.isChecking)
             .accessibilityIdentifier("needsYou.unreadBoards")
+        case .unreadWidgets:
+            let outdated = widgets.unreadGateways.filter(\.outdated).map(\.name).map(VisibleText.of).joined(separator: ", ")
+            let failed = widgets.unreadGateways.filter { !$0.outdated }.map(\.name).map(VisibleText.of).joined(separator: ", ")
+            let reason = [
+                outdated.isEmpty ? nil : String(localized: "The widgets plugin on \(outdated) can't list questions waiting for you. Install Neo's copy of it there."),
+                failed.isEmpty ? nil : String(localized: "Couldn't read widget questions on \(failed). Questions waiting there may be missing."),
+            ].compactMap(\.self).joined(separator: " ")
+            let status = SetupStatus.unknown(id: "needs-you.widgets", title: String(localized: "Widget questions"), reason: reason)
+            SetupNote(status: status, actionTitle: widgets.isChecking ? String(localized: "Checking…") : String(localized: "Check again")) {
+                Task { await widgets.refresh(workspaces) }
+            }
+            .disabled(widgets.isChecking)
+            .accessibilityIdentifier("needsYou.unreadWidgets")
         case .unlinked(let workspace):
             let status = GatewaySetup.needsBotMode(id: "needs-you.\(workspace.id)", title: String(localized: "Needs You"),
                                                    workspace.setup.facts)
@@ -223,7 +254,7 @@ struct NeedsYouHub: View {
                 .font(.title3.weight(.semibold))
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
-            if feed.hubHistory.isEmpty, boards.receipts.isEmpty {
+            if feed.hubHistory.isEmpty, boards.receipts.isEmpty, widgets.receipts.isEmpty {
                 Text("No earlier requests yet.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
@@ -248,6 +279,12 @@ struct NeedsYouHub: View {
                 .accessibilityIdentifier("needsYou.boardPending")
         case .boardReceipt(let receipt):
             NeedsYouBoardReceipt(app: app, receipt: receipt)
+        case .widgetCard(let request):
+            NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("needsYou.widgetPending")
+        case .widgetReceipt(let receipt):
+            NeedsYouWidgetReceipt(app: app, receipt: receipt, windowID: router?.windowID)
         case .phoneChange(let id):
             #if os(iOS)
             if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {

@@ -50,6 +50,13 @@ CLIENT_FIELDS = {"id": r"hermes-app", "version": r"[0-9][0-9A-Za-z.+-]{0,19}", "
                  "os": "|".join(CLIENT_OS), "os_version": r"[0-9]{1,3}(\.[0-9]{1,3}){0,2}",
                  "device": "|".join(CLIENT_DEVICES)}
 SESSION_ID = r"[A-Za-z0-9_.:-]{1,128}"
+# `/app-widgets open` (docs/widgets.md §11): the widgets that ask the person something, as the push
+# plugin counts them (an approval, a question or a form, not suggested follow-ups), how many it lists,
+# and how long a settled one stays in `recent`.
+ASKING_TYPES = ("approval", "choice", "form")
+OPEN_LIMIT = 50
+RECENT_LIMIT = 20
+RECENT_S = 86400
 
 
 def _session_env(name: str) -> str:
@@ -1002,14 +1009,48 @@ class Widgets:
         quoted = json.dumps(text.strip(), ensure_ascii=False)
         return {"action": "rewrite", "text": f"{line}\n{body}\n(typed as {quoted})"}
 
+    # ---- what still waits on the person (`/app-widgets open`)
+
+    def open_requests(self, args: dict) -> dict:
+        """The widgets that ask the person something and wait for an answer, across every Bot and chat on
+        this gateway, newest first, for the app's Needs You (docs/widgets.md §11): approvals, questions
+        and forms nobody answered, unresolved and unexpired. ``recent`` has the ones answered, resolved or
+        expired in the last day, so the app can move a card to Earlier. ``{"id": "w_…"}`` reads one
+        widget the same way, whatever its age: the app's check before it sends an answer. Read only."""
+        only = args.get("id")
+        if only is not None and (not isinstance(only, str) or not re.fullmatch(r"w_[A-Za-z0-9]{6,40}", only)):
+            return {"ok": False, "error": "id must be a widget id (w_…)"}
+        now = self.clock()
+        if only:
+            ids = [only]
+        else:
+            ids = sorted(p.stem for p in self.store.dir.glob("w_*.json")) if self.store.dir.exists() else []
+        waiting: list[dict] = []
+        recent: list[dict] = []
+        for widget_id in ids:
+            record = self.store.get(widget_id)
+            entry = _request_entry(record, now, self) if isinstance(record, dict) else None
+            if entry is None:
+                continue
+            if entry["state"] == "open":
+                waiting.append(entry)
+            elif only or now.timestamp() - entry["settled_at"] <= RECENT_S:
+                recent.append(entry)
+        waiting.sort(key=lambda e: e["created_at"], reverse=True)
+        recent.sort(key=lambda e: e["settled_at"], reverse=True)
+        return {"ok": True, "open": waiting[:OPEN_LIMIT], "recent": recent[:RECENT_LIMIT]}
+
     # ---- the /app-widgets command
 
-    COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status")  # as in __init__
+    COMMANDS = ("session", "client", "room", "get", "open", "keys.register", "keys.remove", "keys.list", "status")  # as in __init__
 
     def command(self, name: str, args: dict) -> dict:
         platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
-        if name in ("session", "client", "room", "keys.register", "keys.remove") and platform and platform not in ("cli", "api_server"):
+        # `open` lists every Bot's questions, so a messaging chat can't read it either.
+        if name in ("session", "client", "room", "open", "keys.register", "keys.remove") and platform and platform not in ("cli", "api_server"):
             return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
+        if name == "open":
+            return self.open_requests(args)
         if name == "session":
             # A Bot Mode chat has a runtime id (session.create's session_id) and the stored one its
             # agent runs under (stored_session_id); the call's bound session gives the stored one.
@@ -1323,6 +1364,57 @@ def _open(payload: dict, now: datetime, widgets: Widgets) -> bool:
         return False
     actions = widgets.actions_of(payload, now) - {"refresh"}
     return bool(actions)
+
+
+def _request_entry(record: dict, now: datetime, widgets: Widgets) -> dict | None:
+    """One asking widget as ``/app-widgets open`` lists it, or None for any other widget: a stack's
+    child (its stack is the card), a type that asks nothing, suggested follow-ups, or one with no
+    answer left. A private widget carries no title, question or options: only that it waits."""
+    revisions = record.get("revisions") or []
+    if record.get("parent") or not revisions or not isinstance(revisions[-1], dict):
+        return None
+    latest = revisions[-1]
+    kind = latest.get("type")
+    if kind not in ASKING_TYPES or latest.get("style") == "suggestions":
+        return None
+    answered = (record.get("answered") or {}).get(str(latest.get("rev")))
+    resolution = latest.get("resolution") or {}
+    expires = _parse_time(latest.get("expires_at"))
+    settled = None
+    if resolution:
+        state, settled = "resolved", _parse_time(resolution.get("at"))
+    elif answered:
+        state, settled = "answered", _parse_time(answered.get("at"))
+    elif expires is not None and now >= expires:
+        state, settled = "expired", expires
+    elif _open(latest, now, widgets):
+        state = "open"
+    else:
+        return None
+    producer = record.get("producer") or latest.get("producer") or {}
+    private = latest.get("sensitivity") == "private"
+    created = record.get("created_at") if isinstance(record.get("created_at"), (int, float)) else 0.0
+    entry = {"id": record.get("id"), "rev": latest.get("rev"), "type": kind,
+             "style": (latest.get("style") or "list") if kind == "choice" else None,
+             "bot": producer.get("bot"), "bot_name": producer.get("name"),
+             "session_id": record.get("session_id") or None, "platform": record.get("platform") or None,
+             "created_at": created, "private": private,
+             "requires_signature": fallback.requires_signature(latest), "state": state}
+    if kind == "choice":
+        entry["select"] = latest.get("select") or "one"
+        entry["other"] = isinstance(latest.get("other"), dict)
+    if not private:
+        question = {"choice": latest.get("question"), "approval": (latest.get("subject") or {}).get("summary"),
+                    "form": latest.get("intro")}[kind]
+        entry["title"] = latest.get("title")
+        entry["question"] = question if isinstance(question, str) else None
+        if kind == "choice":
+            entry["options"] = [o.get("label") for o in latest.get("options") or [] if isinstance(o, dict)]
+    if state != "open":
+        entry["settled_at"] = settled.timestamp() if settled else created
+        if resolution.get("state"):
+            entry["resolution"] = resolution["state"]
+    return entry
 
 
 # ---- plain-word answers (pre_gateway_dispatch)
