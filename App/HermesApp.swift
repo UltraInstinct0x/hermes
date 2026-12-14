@@ -249,6 +249,11 @@ struct HermesCommands: Commands {
         }
         .keyboardShortcut("2", modifiers: [.command, .shift])
         .disabled(workspace == nil)
+        #if HERMES_NEO && os(macOS)
+        Button("Board") { workspace?.openNeoBoardFromMenu() }
+            .keyboardShortcut("b", modifiers: [.command, .shift])
+            .disabled(workspace?.roster == nil)
+        #else
         // The project's Board: from its home, one of its chats, or the Board itself (back home).
         Button("Board") {
             guard let workspace, let projectID = workspace.currentProjectID else { return }
@@ -261,6 +266,7 @@ struct HermesCommands: Commands {
         }
         .keyboardShortcut("b", modifiers: [.command, .shift])
         .disabled(workspace?.currentProjectID == nil || workspace?.roster == nil)
+        #endif
         // Drag and drop's keyboard path (`docs/board.md` §6): the selected card to the next
         // column it may go to. Off while typing in the card, where ⌘→ moves the cursor.
         let board = workspace?.shownBoard

@@ -122,6 +122,16 @@ public enum NeoNavPlace {
 
 /// The board a Board pin opens.
 public enum NeoNavBoard {
+    private static func key(_ gateway: UUID) -> String { "neo.nav.lastBoard.\(gateway.uuidString)" }
+
+    public static func lastUsed(for gateway: UUID, in defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: key(gateway))
+    }
+
+    public static func remember(_ address: String, for gateway: UUID, in defaults: UserDefaults = .standard) {
+        defaults.set(address, forKey: key(gateway))
+    }
+
     /// The last board used on this gateway while its project is still listed (or a board no
     /// project owns, `BoardAddress`); with no board used yet, or its project gone, the gateway's
     /// default board. Opening a project's board creates it when it's missing, so a gone project
@@ -129,6 +139,21 @@ public enum NeoNavBoard {
     public static func project(lastUsed: String?, listed: (String) -> Bool) -> String {
         if let lastUsed, BoardAddress.slug(lastUsed) != nil || listed(lastUsed) { return lastUsed }
         return BoardAddress.projectless(BoardAddress.defaultSlug)
+    }
+
+    /// The Mac's View → Board keeps the project shortcut, and otherwise acts like the Board pin.
+    /// A standalone board is already at its root: there is no project home to go back to.
+    public static func macCommand(selection: SidebarItem?, currentProject: String?, lastUsed: String?,
+                                  listed: (String) -> Bool) -> SidebarItem {
+        if case .board(let address) = selection {
+            return BoardAddress.slug(address) == nil ? .project(address) : .board(address)
+        }
+        return .board(currentProject ?? project(lastUsed: lastUsed, listed: listed))
+    }
+
+    /// The default has its own Board row; the other standalone boards get named rows.
+    public static func additionalStandaloneBoards(_ boards: [BoardInfo]) -> [BoardInfo] {
+        boards.filter { $0.projectID == nil && $0.slug != BoardAddress.defaultSlug }
     }
 }
 

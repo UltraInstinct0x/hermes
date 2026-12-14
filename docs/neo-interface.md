@@ -35,6 +35,11 @@ row was: it opens the Bots grid. Skills opens Skills; on the Mac the menu item s
 `-HERMES_OPEN library`; [Neo library](neo-library.md)). Upstream builds keep their rows
 ([design-to-swiftui.md](design-to-swiftui.md) §11).
 
+On Mac, both sidebar modes show **Board** for the gateway's default board and a named row for
+each other standalone board, below Library. **View → Board** (⇧⌘B) keeps the project shortcut
+when a project or one of its chats is open; elsewhere it opens the last board used on this gateway,
+or the default. Pressing it on a standalone board leaves that board open.
+
 ## Bottom navigation (iPhone)
 
 A compact window (iPhone, a narrow iPad window, the iPhone Duo's outer display) has four
@@ -89,9 +94,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   Nothing has to be popped before a place opens, so #50's `NeoNavUnwind` is gone.
 - **Tasks' top row opens Routines** (pushed over Tasks), so Routines is one tap away while
   Tasks holds slot 2; long-press slot 2 to pin Routines instead.
-- **Board** opens the last board used on this gateway while its project is listed. Opening a
-  board makes it when it's missing, so with none used yet the pin opens Projects, where each
-  project has its Board row (`NeoNavBoard`). That board stays slot 3's root until the nav opens the
+- **Board** opens the last board used on this gateway if it is standalone or its project is still
+  listed. With none used yet, or if its project is gone, it opens the gateway's default board by
+  slug (`NeoNavBoard`). That board stays slot 3's root until the nav opens the
   slot again, so a board a link opens over it never replaces it underneath.
 - **Places stand alone:** Tasks, Routines, Projects, Skills, a pinned Board and Needs You are their
   stacks' roots, with no Back; a project, a Board or a chat pushed over them has its own.

@@ -205,6 +205,9 @@ final class BotWorkspace: Identifiable {
         didSet {
             if case .session(let key) = selection { lastChatKey = key }
             if selection == nil { lastChatKey = nil }
+            #if HERMES_NEO
+            if selection != oldValue, case .board(let address) = selection { NeoNavBoard.remember(address, for: id) }
+            #endif
             navigation.selectionChanged(to: selection, keepsPlace: keepsPlace, fromProject: openingFromProject)
             openSelection()
         }

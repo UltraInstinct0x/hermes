@@ -3,13 +3,16 @@ import SwiftUI
 
 /// Neo's navigation rows above the list (`docs/neo-interface.md`, Sidebar and gateway menu). iPad
 /// and Mac: Needs You, then in Bots mode New Bot and New Group Chat, then Routines, Tasks and
-/// Library; All
-/// Bots and Skills are in the gateway menu. On iPhone the nav's slots hold all of them, so the
+/// Library, with standalone boards on the Mac. All Bots and Skills are in the gateway menu.
+/// On iPhone the nav's slots hold all of them, so the
 /// list starts with its filter pills (`NeoListPills`).
 struct NeoSidebarRows: View {
     let workspace: BotWorkspace
     let roster: BotRoster?
     let isCompact: Bool
+    #if os(macOS)
+    let standaloneBoards: [BoardInfo]
+    #endif
 
     var body: some View {
         if !isCompact {
@@ -39,8 +42,24 @@ struct NeoSidebarRows: View {
             // What the chats made, and search over it (`docs/neo-library.md`).
             DestinationRow(workspace: workspace, title: "Library", symbol: "books.vertical", item: .library)
                 .accessibilityIdentifier("library.row")
+            #if os(macOS)
+            if workspace.roster != nil {
+                boardRow("Board", slug: BoardAddress.defaultSlug)
+                ForEach(standaloneBoards) { board in
+                    boardRow(LocalizedStringKey(board.name ?? board.slug), slug: board.slug)
+                }
+            }
+            #endif
         }
     }
+
+    #if os(macOS)
+    private func boardRow(_ title: LocalizedStringKey, slug: String) -> some View {
+        DestinationRow(workspace: workspace, title: title, symbol: "rectangle.split.3x1",
+                       item: .board(BoardAddress.projectless(slug)))
+            .accessibilityIdentifier("board.row.\(slug)")
+    }
+    #endif
 
     /// The height these rows and the pills add to (or take from) upstream's rows and switcher above
     /// the list, so its states centre in the space below them (`SidebarView.navigationHeight`).
@@ -58,6 +77,19 @@ struct NeoSidebarRows: View {
         return bots ? row : 2 * row
     }
 }
+
+#if os(macOS)
+extension BotWorkspace {
+    func openNeoBoardFromMenu() {
+        let target = NeoNavBoard.macCommand(
+            selection: selection, currentProject: currentProjectID, lastUsed: NeoNavBoard.lastUsed(for: id),
+            listed: { projects?.project($0) != nil }
+        )
+        sidebarMode = .chats
+        pick(target)
+    }
+}
+#endif
 
 #if os(iOS)
 /// The chat list's filters as pills at its top on iPhone (the design's list), in place of the

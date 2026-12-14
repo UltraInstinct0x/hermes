@@ -10,6 +10,9 @@ import SwiftUI
 /// search and compose sit in the bottom bar (`docs/design-to-swiftui.md` §6).
 struct SidebarView: View {
     @Bindable var workspace: BotWorkspace
+    #if HERMES_NEO && os(macOS)
+    @State private var standaloneBoards: [BoardInfo] = []
+    #endif
 
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(AppModel.self) private var app
@@ -93,6 +96,14 @@ struct SidebarView: View {
     }
 
     var body: some View {
+        #if HERMES_NEO && os(macOS)
+        content.task(id: connectedBoardRoster) { await refreshStandaloneBoards() }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         lists
             // Plain rows: the sidebar list style adds its own insets and selection, which the
             // design doesn't use.
@@ -368,8 +379,11 @@ struct SidebarView: View {
     @ViewBuilder
     private func navigationRows(roster botRoster: BotRoster?) -> some View {
         #if HERMES_NEO
-        // Needs You, Routines and Tasks; on iPhone the nav's slots (`NeoSidebarRows`).
+        #if os(macOS)
+        NeoSidebarRows(workspace: workspace, roster: botRoster, isCompact: isCompact, standaloneBoards: standaloneBoards)
+        #else
         NeoSidebarRows(workspace: workspace, roster: botRoster, isCompact: isCompact)
+        #endif
         #else
         if let roster = botRoster {
             DestinationRow(workspace: workspace, title: "All Bots", symbol: "square.grid.2x2", item: nil)
@@ -402,8 +416,14 @@ struct SidebarView: View {
     /// section), so states centre in the space below them.
     private var navigationHeight: CGFloat {
         #if HERMES_NEO
+        #if os(macOS)
+        let boardRows = workspace.roster == nil ? 0 : 1 + standaloneBoards.count
+        #else
+        let boardRows = 0
+        #endif
         let switcher = NeoSidebarRows.extraHeight(isCompact: isCompact, bots: botRoster != nil, botMode: workspace.roster != nil)
             + (!isCompact && workspace.sidebarFilter != .all ? 60 : 0)
+            + CGFloat(boardRows) * SidebarMetrics.rowHeight
         #else
         // The filter's heading card (`InboxFilterSummary`) sits above the list's own rows too.
         let switcher: CGFloat = (isCompact && workspace.roster != nil ? 46 : 0) + (workspace.sidebarFilter != .all ? 60 : 0)
@@ -689,7 +709,27 @@ struct SidebarView: View {
         } else {
             await workspace.refreshSessions()
         }
+        #if HERMES_NEO && os(macOS)
+        await refreshStandaloneBoards()
+        #endif
     }
+
+    #if HERMES_NEO && os(macOS)
+    private var connectedBoardRoster: ObjectIdentifier? {
+        guard let roster = workspace.roster, roster.isConnected else { return nil }
+        return ObjectIdentifier(roster)
+    }
+
+    private func refreshStandaloneBoards() async {
+        guard let roster = workspace.roster else {
+            standaloneBoards = []
+            return
+        }
+        guard roster.isConnected, let boards = try? await roster.boardClient.boards(),
+              !Task.isCancelled, workspace.roster === roster else { return }
+        standaloneBoards = NeoNavBoard.additionalStandaloneBoards(boards)
+    }
+    #endif
 
     private func commitRename() {
         guard let session = renaming else { return }

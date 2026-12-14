@@ -36,6 +36,14 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 | ![Tasks on iPhone in light mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-iphone-light.webp) | ![Tasks on iPhone in dark mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-iphone-dark.webp) |
 | ![Task detail on iPhone in light mode showing editorial summary, checklist and timeline](docs/neo-media/tasks-detail-iphone-light.webp) | ![Task detail on iPhone in dark mode showing editorial summary, checklist and timeline](docs/neo-media/tasks-detail-iphone-dark.webp) |
 
+### Standalone boards on Mac
+
+In either Mac sidebar mode, **Board** opens the gateway's default board, and other standalone boards appear by name. You can open a board like **Saiyan** without creating a project. Outside a project, **View → Board** (⇧⌘B) opens the last board you used on that gateway, or the default. Project boards still open from their project.
+
+| Mac sidebar and Saiyan board (light) | Mac sidebar and Saiyan board (dark) |
+| --- | --- |
+| ![Neo on Mac in light mode with Saiyan selected in the sidebar and its Kanban cards visible](docs/neo-media/standalone-board-mac-light.webp) | ![Neo on Mac in dark mode with Saiyan selected in the sidebar and its Kanban cards visible](docs/neo-media/standalone-board-mac-dark.webp) |
+
 ### Four-slot iPhone navigation
 
 The compact layout defaults to **Chats**, **Tasks**, **Library** and **Needs You**. Long-press one of the first three slots to pin another destination; each slot remembers its own navigation stack. iPad and Mac use the sidebar at regular widths. [Navigation details](docs/neo-interface.md#bottom-navigation-iphone)

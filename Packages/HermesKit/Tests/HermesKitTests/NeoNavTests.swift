@@ -170,4 +170,35 @@ struct NeoNavBoardTests {
         #expect(BoardAddress.of(board: BoardInfo(slug: "default")) == "board:default")
         #expect(BoardAddress.of(board: BoardInfo(slug: "app", projectID: "p_app")) == "p_app")
     }
+
+    @Test func standaloneBoardRowsExcludeTheDefaultAndProjectBoards() {
+        let saiyan = BoardInfo(slug: "saiyan", name: "Saiyan")
+        let ops = BoardInfo(slug: "ops")
+        #expect(NeoNavBoard.additionalStandaloneBoards([
+            BoardInfo(slug: "default"), BoardInfo(slug: "app", projectID: "p_app"), saiyan, ops,
+        ]) == [saiyan, ops])
+    }
+
+    @Test func macBoardCommandOpensTheSharedPinTargetOutsideAProject() {
+        let listed: (String) -> Bool = { $0 == "p_app" }
+        let chat = SidebarItem.session("chat")
+        #expect(NeoNavBoard.macCommand(selection: chat, currentProject: nil, lastUsed: nil, listed: listed)
+                == .board("board:default"))
+        #expect(NeoNavBoard.macCommand(selection: chat, currentProject: nil, lastUsed: "board:saiyan", listed: listed)
+                == .board("board:saiyan"))
+        #expect(NeoNavBoard.macCommand(selection: chat, currentProject: nil, lastUsed: "p_app", listed: listed)
+                == .board("p_app"))
+        #expect(NeoNavBoard.macCommand(selection: chat, currentProject: nil, lastUsed: "p_gone", listed: listed)
+                == .board("board:default"))
+    }
+
+    @Test func macBoardCommandReturnsOnlyProjectBoardsToTheirProject() {
+        let listed: (String) -> Bool = { _ in true }
+        #expect(NeoNavBoard.macCommand(selection: .project("p_app"), currentProject: "p_app", lastUsed: "board:saiyan", listed: listed)
+                == .board("p_app"))
+        #expect(NeoNavBoard.macCommand(selection: .board("p_app"), currentProject: "p_app", lastUsed: "p_app", listed: listed)
+                == .project("p_app"))
+        #expect(NeoNavBoard.macCommand(selection: .board("board:saiyan"), currentProject: "board:saiyan", lastUsed: nil, listed: listed)
+                == .board("board:saiyan"))
+    }
 }

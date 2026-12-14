@@ -1362,6 +1362,11 @@ struct DetailView: View {
             } else {
                 StateMessage(symbol: "person.3", title: String(localized: "Group chat not found"), message: String(localized: "It may have been deleted on the gateway."))
             }
+        #if HERMES_NEO && os(macOS)
+        case .board(let id) where BoardAddress.slug(id) != nil:
+            BoardScreen(workspace: workspace, projectID: id)
+                .id(id)
+        #endif
         case .project(let id), .board(let id), .projectChat(let id):
             // The Board, and on iPhone a chat opened here, push over their project, so the
             // back button and swipe are the system's and lead to the project
