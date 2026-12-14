@@ -295,6 +295,11 @@ final class BotWorkspace: Identifiable {
     }
 
     #if HERMES_NEO
+    func switchBoardInPlace(to item: SidebarItem, from projectID: String) {
+        reselect(item)
+        navigation.didSwitchProjectBoard(from: projectID)
+    }
+
     func openDefaultBotChat() -> ConversationModel? {
         guard let roster, let bot = roster.defaultBot else { return nil }
         searchText = ""
@@ -435,13 +440,31 @@ final class BotWorkspace: Identifiable {
         }
     }
 
-    /// Opens a card (a notification, a link): its project's board with the card open. Without the
-    /// project, the gateway's boards say which project the board belongs to.
+    /// Opens a card on its board, or on its project's board when no slug is supplied.
     func openCard(_ cardID: String, board slug: String?, projectID: String?) {
         sidebarMode = .chats
+        func open(at address: String) {
+            selection = .board(address)
+            board(for: address).openCardID = cardID
+        }
         if let projectID {
-            selection = .board(projectID)
-            board(for: projectID).openCardID = cardID
+            #if HERMES_NEO
+            if let slug, !slug.isEmpty {
+                guard let client = roster?.boardClient else {
+                    open(at: BoardAddress.bySlug(slug))
+                    return
+                }
+                let source = navigation
+                Task {
+                    let boards = (try? await client.boards()) ?? []
+                    guard navigation.hasSamePresentationRequests(as: source) else { return }
+                    let primary = board(for: projectID).existingProjectBoard(in: boards)
+                    open(at: BoardAddress.cardTarget(boardSlug: slug, projectID: projectID, primaryBoardSlug: primary?.slug))
+                }
+                return
+            }
+            #endif
+            open(at: projectID)
             return
         }
         guard let slug, let client = roster?.boardClient else { return }
@@ -452,8 +475,7 @@ final class BotWorkspace: Identifiable {
             #else
             guard let info = try? await client.boards().first(where: { $0.slug == slug }), let projectID = info.projectID else { return }
             #endif
-            selection = .board(projectID)
-            board(for: projectID).openCardID = cardID
+            open(at: projectID)
         }
     }
 

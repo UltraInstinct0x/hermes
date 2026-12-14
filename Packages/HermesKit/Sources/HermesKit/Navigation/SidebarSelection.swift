@@ -172,6 +172,8 @@ public struct CompactNavigation: Equatable, Sendable {
     /// the list. Nil for a chat opened any other way (the list, a notification, search, a link),
     /// which goes back to the list.
     public private(set) var parentProject: String?
+    /// The project under the Board currently on screen in Neo.
+    public private(set) var switchedBoardProject: String?
     /// The project whose home is on screen under a collapsed split view that says the list is.
     /// Back from a screen pushed over the home (its chat, its Board) leaves the home on screen, but
     /// the split view reports that pop as going back to the list; asked to show the detail again,
@@ -182,6 +184,15 @@ public struct CompactNavigation: Equatable, Sendable {
 
     public init() {}
 
+    public mutating func didSwitchProjectBoard(from projectID: String) {
+        switchedBoardProject = projectID
+    }
+
+    /// A selection restored in place does not ask to open or dismiss a screen.
+    public func hasSamePresentationRequests(as earlier: CompactNavigation) -> Bool {
+        pushes == earlier.pushes && pops == earlier.pops
+    }
+
     /// The selection changed. It keeps its place when switching Chats and Bots brings back the
     /// other mode's selection under its list, or when the screen on show only gets a new name (a
     /// draft filed under its chat once sent); a selection that clears (its chat deleted) leaves
@@ -189,6 +200,7 @@ public struct CompactNavigation: Equatable, Sendable {
     /// - Parameter project: the project home the chat (or a new chat's draft, `nil`) was opened
     ///   from. A chat that only gets a new name keeps the project it came from.
     public mutating func selectionChanged(to item: SidebarItem?, keepsPlace: Bool, fromProject project: String? = nil) {
+        switchedBoardProject = nil
         parentProject = switch item {
         case .session, nil: project ?? (keepsPlace && item != nil ? parentProject : nil)
         case .bot: project
@@ -209,6 +221,7 @@ public struct CompactNavigation: Equatable, Sendable {
 
     /// A pick starts outside the project even when the item is already selected.
     public mutating func showPickedItem() {
+        switchedBoardProject = nil
         parentProject = nil
         show()
     }
@@ -220,6 +233,7 @@ public struct CompactNavigation: Equatable, Sendable {
 
     /// The selected screen is gone: back to the list.
     public mutating func dismiss() {
+        switchedBoardProject = nil
         pops += 1
         homeUnderList = nil
     }

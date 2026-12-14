@@ -40,6 +40,34 @@ struct NeoNavStacksTests {
         #expect(stacks.page == .init(selection: nil))
     }
 
+    @Test func pinRestoringBotsSelectionDoesNotInvalidatePendingBoardNavigation() {
+        let pins = NeoNavPins()
+        var stacks = NeoNavStacks()
+        var navigation = CompactNavigation()
+        let chatsSelection = SidebarItem.session("last-chat")
+        let botsSelection = SidebarItem.bot("ada")
+        #expect(pins.listMode(botMode: true) == .bots)
+        #expect(stacks.current == .one)
+        #expect(stacks.page == nil)
+
+        navigation.selectionChanged(to: chatsSelection, keepsPlace: true)
+        let source = navigation
+        navigation.selectionChanged(to: botsSelection, keepsPlace: true)
+        stacks.reselected(botsSelection, parentProject: navigation.parentProject)
+
+        #expect(navigation.hasSamePresentationRequests(as: source))
+        let board = SidebarItem.board("p")
+        navigation.selectionChanged(to: board, keepsPlace: false)
+        stacks.show(board, parentProject: navigation.parentProject, root: root)
+        #expect(stacks.current == .three)
+        #expect(stacks.page == .init(selection: board))
+        #expect(!navigation.hasSamePresentationRequests(as: source))
+
+        let opened = navigation
+        navigation.dismiss()
+        #expect(!navigation.hasSamePresentationRequests(as: opened))
+    }
+
     @Test func aChatLibraryOpensStaysOverLibrary() {
         var stacks = NeoNavStacks()
         stacks.show(.library, parentProject: nil, root: libraryRoot)
@@ -271,6 +299,27 @@ struct NeoNavStacksTests {
         #expect(stacks.page == nil)
         stacks.show(.board("q"), parentProject: nil, root: boardRoot)
         #expect(stacks.page == .init(selection: .board("q")))
+    }
+
+    @Test func switchingAProjectBoardToThePinnedBoardKeepsTheProjectPage() {
+        let project = SidebarItem.board("p")
+        let pinned = SidebarItem.board("board:saiyan")
+        let boardRoot: (NeoNavSlot) -> SidebarItem? = { $0 == .three ? pinned : root($0) }
+        var stacks = NeoNavStacks()
+        var navigation = CompactNavigation()
+        stacks.show(project, parentProject: nil, root: boardRoot)
+        #expect(stacks.page == .init(selection: project))
+
+        let pushes = navigation.pushes
+        navigation.selectionChanged(to: pinned, keepsPlace: true)
+        if navigation.pushes != pushes {
+            stacks.show(pinned, parentProject: navigation.parentProject, root: boardRoot)
+        }
+        stacks.reselected(pinned, parentProject: navigation.parentProject)
+
+        #expect(stacks.page == .init(selection: pinned))
+        stacks.reselected(.project("p"), parentProject: nil)
+        #expect(stacks.page == .init(selection: .project("p")))
     }
 }
 
