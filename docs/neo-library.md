@@ -21,10 +21,14 @@ The design is Library-Home, Library-Search and Library-Sources in the Neo design
   the rest two rows of two preview cards by default, or three rows in list view. The layout button
   beside the Bot and chat menus remembers the choice without changing Media. Each section has
   **See All**; another pill shows that section whole.
-- **Previews** show HTML and SVG snapshots, the first PDF page, or the first lines of text, code
-  and tables when content is available. Artifact cards show a badge when there are multiple versions.
-  Cards fall back to type illustrations while loading or when content can't be previewed. Link cards
-  show the host and URL path without contacting the site. List rows use small type-specific thumbnails.
+- **Previews** show HTML and SVG snapshots, the first PDF page, the first lines of text, code
+  and tables, and rich web link metadata (OpenGraph image, page title, and site icon via
+  `LinkPresentation`) when content is available. On iOS, offscreen HTML/SVG `WKWebView` snapshots
+  attach to an offscreen host view in the active window and serialize so cold starts paint reliably;
+  gateway file previews fall back to a bounded streaming `GET` when `HEAD /api/fs/download` is
+  refused or omits `Content-Length`. Artifact cards show a badge when there are multiple versions.
+  Cards fall back to type illustrations (and host/path for links) while loading or when content
+  can't be previewed. List rows use small type-specific thumbnails.
 - **See All** keeps the grid or list choice, with a layout button in the toolbar except on Media.
   Files have type filters with counts; with All selected in grid view, multiple types get their
   own labeled grids. Links have site filters with counts. Items within each group are newest first.
