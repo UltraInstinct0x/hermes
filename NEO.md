@@ -11,6 +11,7 @@ Unlike the upstream Inbox filter, **Needs You** opens directly from either sideb
 | Waiting for you (light) | Earlier expanded (dark) |
 | --- | --- |
 | ![Needs You in light mode with pending approval and Board cards expanded by default](docs/neo-media/needs-you-light.webp) | ![Needs You in dark mode with Earlier cards showing status rings and nested output trees](docs/neo-media/needs-you-dark.webp) |
+| ![Needs You Earlier on iPhone in light mode with status rings and expanded nested link](docs/neo-media/needs-you-earlier-iphone-light.webp) | ![Needs You Earlier on iPhone in dark mode with status rings and expanded nested link](docs/neo-media/needs-you-earlier-iphone-dark.webp) |
 
 [Watch a question move into Earlier](docs/neo-media/needs-you-earlier.webp).
 
@@ -32,6 +33,8 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 | --- | --- |
 | ![Tasks on Mac in light mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log.webp) | ![Tasks on Mac in dark mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-dark.webp) |
 | ![Task detail on Mac in light mode showing editorial summary, checklist, timeline and resources](docs/neo-media/tasks-detail-light.webp) | ![Task detail on Mac in dark mode showing editorial summary, checklist, timeline and resources](docs/neo-media/tasks-detail-dark.webp) |
+| ![Tasks on iPhone in light mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-iphone-light.webp) | ![Tasks on iPhone in dark mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-iphone-dark.webp) |
+| ![Task detail on iPhone in light mode showing editorial summary, checklist and timeline](docs/neo-media/tasks-detail-iphone-light.webp) | ![Task detail on iPhone in dark mode showing editorial summary, checklist and timeline](docs/neo-media/tasks-detail-iphone-dark.webp) |
 
 ### Four-slot iPhone navigation
 
