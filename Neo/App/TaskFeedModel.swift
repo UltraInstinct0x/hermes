@@ -20,6 +20,10 @@ final class TaskFeedModel {
     private(set) var cards: [TaskFeedBuilder.Card] = []
     /// What each run said last, by session id: "" for a run read with nothing to say.
     private(set) var replies: [String: String] = [:]
+    /// Artifacts, files, media and links scanned from each run's transcript, by session id.
+    private(set) var artifacts: [String: [LibraryEntry]] = [:]
+    /// Skills created during each run, by session id.
+    private(set) var createdSkills: [String: [String]] = [:]
     /// What each Bot's runs did with their results and who set its routines, by profile name, from the box's
     /// harness route (§3). Empty on a box without it: the rows read as before.
     private(set) var deliveries: [String: CronDeliveries] = [:]
@@ -136,7 +140,8 @@ final class TaskFeedModel {
             bots: shown, routines: routines, runs: runs, sessions: sessions, cards: cards,
             ledger: app.needsYou.snapshot?.open ?? [],
             boardRequests: app.needsYouBoard.requests.filter { $0.id.gateway == workspace.id },
-            live: liveChats(for: shown, in: workspace), replies: replies, deliveries: deliveries, now: now, calendar: calendar)
+            live: liveChats(for: shown, in: workspace), replies: replies, deliveries: deliveries,
+            artifacts: artifacts, skills: createdSkills, now: now, calendar: calendar)
     }
 
     var nextWake: NextWake? {
@@ -297,24 +302,37 @@ final class TaskFeedModel {
         }
     }
 
-    /// What finished runs said, read from their chats as Past runs does: at most 8 new runs a
-    /// refresh, each read once (§3).
+    /// What finished runs said and produced, read from their chats as Past runs does: at most 8 new
+    /// runs a refresh, each read once (§3).
     private func readReplies(roster: BotRoster) async {
         let wanted = TaskFeedBuilder.entries(
             bots: bots.map(\.name), routines: routines, runs: runs, sessions: sessions, cards: [], ledger: [],
-            boardRequests: [], live: [], replies: replies, deliveries: deliveries, now: .now, calendar: .current)
+            boardRequests: [], live: [], replies: replies, deliveries: deliveries,
+            artifacts: artifacts, skills: createdSkills, now: .now, calendar: .current)
             .filter { entry in
-                // A run that reached the person still needs its first line ("Sent you: …").
-                guard case .routine = entry.wake, entry.outcome == .none || entry.outcome == .sent(nil),
-                      let id = entry.sessionID else { return false }
-                return replies[id] == nil && !unreadableReplies.contains(id)
+                guard !entry.isLive, let id = entry.sessionID else { return false }
+                let needsReply: Bool = if case .routine = entry.wake, entry.outcome == .none || entry.outcome == .sent(nil) {
+                    replies[id] == nil
+                } else {
+                    false
+                }
+                let needsScan = artifacts[id] == nil
+                return (needsReply || needsScan) && !unreadableReplies.contains(id)
             }
             .prefix(Self.maxReplyReads)
         for entry in wanted {
             guard let id = entry.sessionID else { continue }
+            let profile = entry.profile ?? entry.bot
             do {
-                let transcript = try await roster.transcript(storedSessionID: id, profile: entry.profile ?? entry.bot, limit: 20)
-                replies[id] = ScheduledRuns.reply(in: transcript) ?? ""
+                let transcript = try await roster.transcript(storedSessionID: id, profile: profile, limit: 20)
+                if replies[id] == nil {
+                    replies[id] = ScheduledRuns.reply(in: transcript) ?? ""
+                }
+                let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: entry.title)
+                artifacts[id] = detail.artifacts
+                if !detail.createdSkills.isEmpty || createdSkills[id] == nil {
+                    createdSkills[id] = detail.createdSkills
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -326,9 +344,13 @@ final class TaskFeedModel {
     /// A run's detail from its stored chat (§4), read once.
     func loadDetail(_ entry: TaskFeedEntry) async {
         guard let id = entry.sessionID, details[id] == nil, let roster = workspace?.roster else { return }
+        let profile = entry.profile ?? entry.bot
         do {
-            let transcript = try await roster.transcript(storedSessionID: id, profile: entry.profile ?? entry.bot)
-            details[id] = TaskFeedDetail(transcript: transcript)
+            let transcript = try await roster.transcript(storedSessionID: id, profile: profile)
+            let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: entry.title)
+            details[id] = detail
+            artifacts[id] = detail.artifacts
+            createdSkills[id] = detail.createdSkills
             unreadableDetails.remove(id)
         } catch {
             unreadableDetails.insert(id)
@@ -362,6 +384,23 @@ final class TaskFeedModel {
     /// detail, Routines, Past runs) for the next tap on its slot (§4).
     func openChat(_ session: String, profile: String, title: String?) {
         workspace?.openProfileChat(session, profile: profile, title: title)
+    }
+
+    /// Opens a file, picture or video produced by a run in that run's chat Inspector.
+    func openFile(path: String, sessionID: String, profile: String, title: String?) {
+        openChat(sessionID, profile: profile, title: title)
+        let file = ReplyFile(path: path)
+        guard file.isAbsolute || file.kind == .page, let conversation = selectedConversation else { return }
+        conversation.inspector.openReplyFile(file)
+    }
+
+    private var selectedConversation: ConversationModel? {
+        guard let workspace else { return nil }
+        switch workspace.selection {
+        case .session(let key): return workspace.conversation(forKey: key)
+        case .bot(let name): return workspace.roster?.conversation(for: name)
+        default: return nil
+        }
     }
 
     func openCard(_ card: TaskFeedEntry.CardRef) {

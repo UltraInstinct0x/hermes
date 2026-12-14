@@ -29,9 +29,28 @@ and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskF
 - **Now, Today, Yesterday** by the person's calendar (`TaskFeedSections`). A live row is under Now
   whatever day it started; older rows are left out.
 
-Each row has a header ("Research Buddy · Routine", and the start time), the title, the outcome line
-(§3) and, in orange, what the Bot asked that still waits ("Asked you: … · Needs You"), which opens
-Needs You. A tap anywhere else opens the run's detail (§4).
+Each row has a leading semantic status indicator (`TaskFeedStatus`: green partial ring for sent /
+ready / done / in review, dotted circle for idle / stayed quiet, active arc for running, orange ring
+for Needs You, red circle for failed / couldn't send, caution pause ring for blocked), the title and
+short relative age (`12m`, `2h`, `1d`), a colored status + outcome line (§3), a compact `Bot · Wake`
+caption and, in orange, what the Bot asked that still waits (`Needs you · …`), which opens Needs
+You. A tap anywhere else opens the run's detail (§4).
+
+### 1a. Nested artifact, session and card tree
+
+When a task produces or spawns follow-on items (`TaskFeedEntry.children`), a curved connector drops
+from its leading status indicator into nested cards (up to 3 inline, with `+N more` opening the
+run's detail):
+
+- **Artifacts, files, pictures, videos and links** scanned from the run's transcript with
+  `LibraryScanner` (excluding the person's own attachments). Files open in the run's chat Inspector;
+  links open via `WebLink`; artifacts open the run's chat.
+- **Script output documents** for script-only runs (`isScriptOnly` with output), opening the run's
+  detail Output card.
+- **Spawned Board cards** whose `session_id` matches the run's session (or any part of its
+  compression lineage), opening the card directly.
+- **Helper sessions** (`source == "subagent"`) folded under the run, opening the helper's chat.
+- **Created skills** (`skill_manage`), opening the run's detail Learned card.
 
 | Row | Header | Title | Outcome |
 |---|---|---|---|

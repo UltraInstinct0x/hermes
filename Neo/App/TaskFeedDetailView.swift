@@ -12,6 +12,7 @@ struct TaskFeedDetailView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.calendar) private var calendar
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let entry = model.entries(app: app, calendar: calendar).first { $0.id == entryID }
@@ -47,6 +48,13 @@ struct TaskFeedDetailView: View {
                     SkeletonRows(count: 2)
                 }
                 if !todos.isEmpty { todosCard(todos) }
+                let produced = entry.children.filter { child in
+                    switch child.kind {
+                    case .artifact, .file, .link, .card: return true
+                    case .output, .helper, .skill: return false
+                    }
+                }
+                if !produced.isEmpty { producedCard(produced, entry: entry) }
                 if !entry.helpers.isEmpty || !liveHelpers.isEmpty { helpersCard(entry, live: liveHelpers) }
                 if entry.isScriptOnly { outputCard(entry) }
                 if let skills = detail?.createdSkills, !skills.isEmpty { learnedCard(skills) }
@@ -72,10 +80,14 @@ struct TaskFeedDetailView: View {
             Text("\(TaskFeedFormat.bot(entry.bot, roster: workspace.roster)) · \(TaskFeedFormat.wake(entry.wake))")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
-            Text(VisibleText.of(entry.title))
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-            TaskFeedOutcomeLine(outcome: entry.outcome, lineLimit: nil)
+            HStack(alignment: .top, spacing: 10) {
+                TaskFeedStatusIndicator(status: entry.status)
+                    .padding(.top, 2)
+                Text(VisibleText.of(entry.title))
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: nil)
             if let asked = entry.asked {
                 Button {
                     model.openNeedsYou()
@@ -128,6 +140,32 @@ struct TaskFeedDetailView: View {
                 }
                 .font(.subheadline)
                 .accessibilityLabel(Text("\(VisibleText.of(item.content)), \(statusLabel(item.status))"))
+            }
+        }
+    }
+
+    private func producedCard(_ children: [TaskFeedEntry.Child], entry: TaskFeedEntry) -> some View {
+        let profile = entry.profile ?? entry.bot
+        return card(title: String(localized: "Produced")) {
+            ForEach(children) { child in
+                TaskFeedChildCard(child: child) {
+                    switch child.kind {
+                    case .file(_, let path, _):
+                        if let session = entry.sessionID {
+                            model.openFile(path: path, sessionID: session, profile: profile, title: entry.title)
+                        }
+                    case .artifact:
+                        if let session = entry.sessionID {
+                            model.openChat(session, profile: profile, title: entry.title)
+                        }
+                    case .link(_, let raw):
+                        if let url = URL(string: raw), WebLink.isWeb(url) { openURL(url) }
+                    case .card(let ref, _):
+                        model.openCard(ref)
+                    case .output, .helper, .skill:
+                        break
+                    }
+                }
             }
         }
     }

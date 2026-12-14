@@ -67,18 +67,24 @@ public enum TaskFeedBuilder {
     ///   - boardRequests: this gateway's cards waiting for an answer, matched by card id.
     ///   - replies: what each run said last, by session id; an empty string for a run read with no reply.
     ///   - deliveries: what each Bot's runs did with their results, by profile name, where the box says.
+    ///   - artifacts: artifacts, files, media and links scanned from each run's transcript, by session id.
+    ///   - skills: skills created during each run, by session id.
     public static func entries(
         bots: [String], routines: [String: [BotRoutine]], runs: [String: [CronRun]],
         sessions: [String: [HermesSession]], cards: [Card], ledger: [LedgerRow], boardRequests: [BoardRequest],
-        live: [LiveChat], replies: [String: String], deliveries: [String: CronDeliveries] = [:], now: Date,
-        calendar: Calendar
+        live: [LiveChat], replies: [String: String], deliveries: [String: CronDeliveries] = [:],
+        artifacts: [String: [LibraryEntry]] = [:], skills: [String: [String]] = [:],
+        now: Date, calendar: Calendar
     ) -> [TaskFeedEntry] {
         let since = TaskFeedSections.windowStart(now: now, calendar: calendar)
         let shown = Set(bots)
         var entries: [TaskFeedEntry] = []
+        var entrySessions: [String: [String]] = [:]
         for bot in bots {
-            entries += botEntries(bot, routines: routines[bot] ?? [], runs: runs, sessions: sessions[bot] ?? [],
-                                  replies: replies, deliveries: deliveries[bot] ?? .init(), now: now, since: since)
+            let built = botEntries(bot, routines: routines[bot] ?? [], runs: runs, sessions: sessions[bot] ?? [],
+                                   replies: replies, deliveries: deliveries[bot] ?? .init(), now: now, since: since)
+            entries += built.entries
+            for (id, ids) in built.sessionIDs { entrySessions[id] = ids }
         }
         entries += cards.compactMap { card in
             guard let assignee = card.card.assignee, shown.contains(assignee) else { return nil }
@@ -87,6 +93,7 @@ public enum TaskFeedBuilder {
         }
         apply(live.filter { shown.contains($0.bot) && $0.line.isLive }, to: &entries)
         askedLines(ledger: ledger, boardRequests: boardRequests, into: &entries)
+        attachChildren(cards: cards, artifacts: artifacts, skills: skills, entrySessions: entrySessions, into: &entries)
         var seen = Set<String>()
         return entries.filter { seen.insert($0.id).inserted }
             .sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }
@@ -96,9 +103,10 @@ public enum TaskFeedBuilder {
 
     private static func botEntries(_ bot: String, routines: [BotRoutine], runs: [String: [CronRun]],
                                    sessions: [HermesSession], replies: [String: String], deliveries: CronDeliveries,
-                                   now: Date, since: Date) -> [TaskFeedEntry] {
+                                   now: Date, since: Date) -> (entries: [TaskFeedEntry], sessionIDs: [String: [String]]) {
         let rows = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var entries: [TaskFeedEntry] = []
+        var entrySessions: [String: [String]] = [:]
         var claimed = Set<String>()
         for routine in routines {
             for run in runs[routine.id] ?? [] {
@@ -125,6 +133,7 @@ public enum TaskFeedBuilder {
                 entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil)
                     : run.failed ? .failed(run.error ?? String(localized: "The run stopped with an error."))
                     : outcome(delivery, job: deliveries.jobs[routine.id], reply: reply)
+                if let sid = run.sessionID { entrySessions[entry.id] = [sid] }
                 entries.append(entry)
             }
         }
@@ -160,6 +169,7 @@ public enum TaskFeedBuilder {
                 entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil)
                     : outcome(delivery, job: job.flatMap { deliveries.jobs[$0] }, reply: replies[tip.id])
                 for member in lineage { members[member.id] = entries.count }
+                entrySessions[entry.id] = lineage.reversed().map(\.id)
                 entries.append(entry)
             case .card, nil:
                 // The card stands for its worker; everything else is a chat, not a task.
@@ -181,9 +191,10 @@ public enum TaskFeedBuilder {
                                       sessionID: helper.id, profile: bot)
             if live { entry.outcome = .working(String(localized: "Working"), detail: nil) }
             members[helper.id] = entries.count
+            entrySessions[entry.id] = [helper.id]
             entries.append(entry)
         }
-        return entries
+        return (entries, entrySessions)
     }
 
     /// Sessions grouped by compression lineage, root first: a session whose parent is in the list
@@ -226,6 +237,7 @@ public enum TaskFeedBuilder {
         var entry = TaskFeedEntry(id: "card:\(item.board):\(card.id)", bot: bot, wake: .card, title: card.title,
                                   startedAt: finished ?? started ?? card.createdAt, endedAt: finished,
                                   card: .init(board: item.board, id: card.id, projectID: item.projectID ?? card.projectID))
+        entry.cardColumn = card.column
         switch card.column {
         case "running":
             // Progress counts the cards it was split into, not its to-dos.
@@ -274,6 +286,71 @@ public enum TaskFeedBuilder {
 
     private static func askedFallback(_ kind: String) -> String {
         kind == "approval" ? String(localized: "An approval") : String(localized: "A question")
+    }
+
+    /// Attaches nested artifacts, files, links, script outputs, spawned Board cards, helper sessions
+    /// and created skills under each entry (`docs/neo-tasks.md` §1a).
+    private static func attachChildren(
+        cards: [Card], artifacts: [String: [LibraryEntry]], skills: [String: [String]],
+        entrySessions: [String: [String]], into entries: inout [TaskFeedEntry]
+    ) {
+        let cardsBySession: [String: [Card]] = Dictionary(grouping: cards.filter { $0.card.sessionID != nil }) {
+            $0.card.sessionID ?? ""
+        }
+        for index in entries.indices {
+            let entry = entries[index]
+            let sids = entrySessions[entry.id] ?? (entry.sessionID.map { [$0] } ?? [])
+            var children: [TaskFeedEntry.Child] = []
+            var seen = Set<String>()
+            func append(_ child: TaskFeedEntry.Child) {
+                if seen.insert(child.id).inserted { children.append(child) }
+            }
+            for sid in sids {
+                for item in artifacts[sid] ?? [] where !item.fromPerson {
+                    switch item.kind {
+                    case .artifact:
+                        append(.init(id: "artifact:\(item.ref)", title: item.title,
+                                     kind: .artifact(format: item.format, ref: item.ref, versions: item.versions)))
+                    case .file:
+                        append(.init(id: "file:\(item.ref)", title: item.title,
+                                     kind: .file(format: item.format, path: item.ref, media: nil)))
+                    case .picture:
+                        append(.init(id: "media:\(item.ref)", title: item.title,
+                                     kind: .file(format: item.format, path: item.ref, media: .picture)))
+                    case .video:
+                        append(.init(id: "media:\(item.ref)", title: item.title,
+                                     kind: .file(format: item.format, path: item.ref, media: .video)))
+                    case .link:
+                        append(.init(id: "link:\(item.ref)", title: item.title,
+                                     kind: .link(host: item.format, url: item.ref)))
+                    }
+                }
+            }
+            if entry.isScriptOnly, entry.output != nil {
+                let docTitle = entry.title.isEmpty ? String(localized: "Run output") : String(localized: "\(entry.title) output")
+                append(.init(id: "output:\(entry.outputID ?? entry.id)", title: docTitle,
+                             kind: .output(outputID: entry.outputID)))
+            }
+            for sid in sids {
+                for spawned in cardsBySession[sid] ?? [] {
+                    if entry.card?.id == spawned.card.id && entry.card?.board == spawned.board { continue }
+                    let ref = TaskFeedEntry.CardRef(board: spawned.board, id: spawned.card.id,
+                                                    projectID: spawned.projectID ?? spawned.card.projectID)
+                    append(.init(id: "card:\(spawned.board):\(spawned.card.id)", title: spawned.card.title,
+                                 kind: .card(ref, column: spawned.card.column)))
+                }
+            }
+            for helper in entry.helpers {
+                append(.init(id: "helper:\(helper.sessionID)", title: helper.title,
+                             kind: .helper(sessionID: helper.sessionID, isLive: helper.isLive)))
+            }
+            for sid in sids {
+                for skill in skills[sid] ?? [] {
+                    append(.init(id: "skill:\(skill)", title: skill, kind: .skill(name: skill)))
+                }
+            }
+            entries[index].children = children
+        }
     }
 
     // MARK: Pieces

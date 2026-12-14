@@ -612,3 +612,112 @@ private func job(_ id: String, setByBot: Bool = false, localOnly: Bool = false) 
     }
 
 }
+
+@Suite struct TaskFeedStatusAndTreeTests {
+    @Test func statusMapsEveryOutcomeAndAskedTakesPrecedence() {
+        var entry = TaskFeedEntry(id: "e", bot: "researcher", wake: .routine(oneTime: false), title: "T", startedAt: now)
+        #expect(entry.status == .idle)
+
+        entry.outcome = .stayedQuiet
+        #expect(entry.status == .idle)
+
+        entry.outcome = .replied("Summary")
+        #expect(entry.status == .readyForReview)
+
+        entry.outcome = .sent("Summary")
+        #expect(entry.status == .readyForReview)
+
+        entry.outcome = .cardDone("Merged")
+        #expect(entry.status == .readyForReview)
+
+        entry.outcome = .note("In review")
+        entry.cardColumn = "review"
+        #expect(entry.status == .readyForReview)
+
+        entry.outcome = .note("Blocked")
+        entry.cardColumn = "blocked"
+        #expect(entry.status == .blocked)
+
+        entry.outcome = .failed("Timed out")
+        #expect(entry.status == .failed)
+
+        entry.outcome = .notSent
+        #expect(entry.status == .failed)
+
+        entry.outcome = .working("Running", detail: nil)
+        #expect(entry.status == .running)
+
+        entry.asked = "Approve?"
+        #expect(entry.status == .needsYou, "waiting on the user wins over running/sent")
+    }
+
+    @Test func treeAttachesArtifactsFilesLinksCardsHelpersOutputAndSkills() throws {
+        let digest = try routine("job_digest", title: "Daily digest")
+        let spawned = BoardCard(id: "t_spawn", title: "Follow up on KV cache", column: "review",
+                                assignee: "researcher", createdAt: now.addingTimeInterval(-600),
+                                startedAt: now.addingTimeInterval(-600), sessionID: "cron_1")
+        let scanned: [LibraryEntry] = [
+            LibraryEntry(kind: .artifact, title: "Benchmark Chart", format: "html", ref: "benchmark-chart",
+                         versions: 2, sessionID: "cron_1", profile: "researcher", chatTitle: "Daily digest", at: now),
+            LibraryEntry(kind: .file, title: "daily-digest.md", format: "md", ref: "/workspace/reports/daily-digest.md",
+                         sessionID: "cron_1", profile: "researcher", chatTitle: "Daily digest", at: now),
+            LibraryEntry(kind: .file, title: "prompt.txt", format: "txt", ref: "/tmp/prompt.txt",
+                         sessionID: "cron_1", profile: "researcher", chatTitle: "Daily digest", at: now, fromPerson: true),
+            LibraryEntry(kind: .link, title: "KV Cache Paper", format: "arxiv.org", ref: "https://arxiv.org/abs/2612.01420",
+                         sessionID: "cron_1", profile: "researcher", chatTitle: "Daily digest", at: now),
+        ]
+        let entries = TaskFeedBuilder.entries(
+            bots: ["researcher"],
+            routines: ["researcher": [digest]],
+            runs: ["job_digest": [run("cron_1", minutesAgo: 30)]],
+            sessions: ["researcher": [
+                session("cron_1", source: "cron", title: "Daily digest", startedMinutesAgo: 30),
+                session("sub_1", source: "subagent", title: "Compare KV papers", startedMinutesAgo: 29, ended: false, parent: "cron_1"),
+            ]],
+            cards: [.init(board: "app", projectID: "p1", card: spawned)],
+            ledger: [], boardRequests: [], live: [],
+            replies: ["cron_1": "Three new papers."],
+            deliveries: [:],
+            artifacts: ["cron_1": scanned],
+            skills: ["cron_1": ["kv-cache-notes"]],
+            now: now, calendar: utc
+        )
+        let digestRow = try #require(entries.first { $0.sessionID == "cron_1" })
+        #expect(digestRow.children.map(\.id) == [
+            "artifact:benchmark-chart",
+            "file:/workspace/reports/daily-digest.md",
+            "link:https://arxiv.org/abs/2612.01420",
+            "card:app:t_spawn",
+            "helper:sub_1",
+            "skill:kv-cache-notes",
+        ], "person attachments are skipped; produced artifacts, links, spawned cards, helpers and skills attach in order")
+
+        let cardRow = try #require(entries.first { $0.id == "card:app:t_spawn" })
+        #expect(cardRow.cardColumn == "review")
+        #expect(cardRow.status == .readyForReview)
+        #expect(cardRow.children.isEmpty, "a card never nests under itself")
+    }
+
+    @Test func scriptOnlyRunAddsOutputDocumentChild() throws {
+        let heartbeat = try routine("job_hb", title: "NAS heartbeat")
+        var scriptRun = CronRun(sessionID: nil, startedAt: now.addingTimeInterval(-600),
+                                endedAt: now.addingTimeInterval(-595), summary: "tank ONLINE 71%",
+                                failed: false, error: nil, messageCount: 0)
+        scriptRun.outputID = "cron_output:job_hb:2026-12-09_14-50-00"
+        let entries = build(bots: ["ops"], routines: ["ops": [heartbeat]], runs: ["job_hb": [scriptRun]])
+        let row = try #require(entries.first)
+        #expect(row.children.count == 1)
+        #expect(row.children[0].kind == .output(outputID: "cron_output:job_hb:2026-12-09_14-50-00"))
+        #expect(row.status == .readyForReview)
+    }
+
+    @Test func detailScansProducedArtifactsAndSkipsPersonAttachments() {
+        let transcript = SessionTranscript(sessionID: "cron_1", messages: [
+            SessionMessage(id: 1, role: "user", content: .text("Please check @file:/tmp/input.csv")),
+            SessionMessage(id: 2, role: "assistant",
+                           content: .text("Done. Saved report to `/workspace/reports/out.md` and see [arXiv](https://arxiv.org/abs/1234).")),
+        ])
+        let detail = TaskFeedDetail(transcript: transcript, profile: "researcher", chatTitle: "Digest")
+        #expect(detail.artifacts.map(\.ref) == ["/workspace/reports/out.md", "https://arxiv.org/abs/1234"])
+    }
+}
