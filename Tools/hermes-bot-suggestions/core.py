@@ -35,7 +35,17 @@ def _run(command, arguments):
     from cron import suggestions
 
     if command == "accept":
-        job = suggestions.accept_suggestion(ref)
+        if "origin" in arguments:
+            origin = arguments["origin"]
+            if not isinstance(origin, dict):
+                return _failure("invalid_arguments")
+            job = suggestions.accept_suggestion(ref, origin=origin)
+        else:
+            job = suggestions.accept_suggestion(ref)
+            if job is not None and job.get("deliver") == "origin" and not job.get("origin"):
+                from cron.jobs import update_job
+
+                job = update_job(job["id"], {"deliver": "local"})
         return {"ok": True, "job": job} if job is not None else _failure("not_found")
     return {"ok": True, "dismissed": True} if suggestions.dismiss_suggestion(ref) else _failure("not_found")
 

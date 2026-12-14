@@ -21,7 +21,9 @@ class SuggestionsCommandTests(unittest.TestCase):
         cron = ModuleType("cron")
         cron.suggestion_catalog = self.catalog = Mock()
         cron.suggestions = self.store = Mock()
-        modules = patch.dict(sys.modules, {"cron": cron})
+        cron.jobs = self.jobs = ModuleType("cron.jobs")
+        self.jobs.update_job = Mock()
+        modules = patch.dict(sys.modules, {"cron": cron, "cron.jobs": cron.jobs})
         modules.start()
         self.addCleanup(modules.stop)
 
@@ -52,6 +54,37 @@ class SuggestionsCommandTests(unittest.TestCase):
         self.assertEqual(self.call('dismiss {"id":"s2"}'), {"ok": True, "dismissed": True})
         self.store.dismiss_suggestion.assert_called_once_with("s2")
         self.assertEqual(self.call('dismiss {"id":"missing"}'), {"ok": False, "error": "not_found"})
+
+    def test_accept_catalog_without_origin_saves_job_for_local_delivery(self):
+        job = {"id": "job-id", "deliver": "origin", "origin": None}
+        self.store.accept_suggestion.return_value = job
+        self.jobs.update_job.return_value = dict(job, deliver="local")
+        self.assertEqual(self.call('accept {"id":"daily-briefing"}'),
+                         {"ok": True, "job": {"id": "job-id", "deliver": "local", "origin": None}})
+        self.jobs.update_job.assert_called_once_with("job-id", {"deliver": "local"})
+
+    def test_accept_forwards_explicit_origin(self):
+        origin = {"platform": "telegram", "chat_id": "42"}
+        job = {"id": "job-id", "deliver": "origin", "origin": origin}
+        self.store.accept_suggestion.return_value = job
+        self.assertEqual(self.call("accept " + json.dumps({"id": "s1", "origin": origin})),
+                         {"ok": True, "job": job})
+        self.store.accept_suggestion.assert_called_once_with("s1", origin=origin)
+        self.jobs.update_job.assert_not_called()
+
+    def test_accept_keeps_existing_delivery_targets_without_an_explicit_origin(self):
+        for target in ({"deliver": "origin", "origin": {"platform": "telegram", "chat_id": "42"}},
+                       {"deliver": "telegram:42", "origin": None}):
+            with self.subTest(target=target):
+                job = dict(target, id="job-id")
+                self.store.accept_suggestion.return_value = job
+                self.assertEqual(self.call('accept {"id":"s1"}'), {"ok": True, "job": job})
+        self.jobs.update_job.assert_not_called()
+
+    def test_accept_rejects_an_origin_that_is_not_an_object(self):
+        self.assertEqual(self.call('accept {"id":"s1","origin":"telegram"}'),
+                         {"ok": False, "error": "invalid_arguments"})
+        self.store.accept_suggestion.assert_not_called()
 
     def test_invalid_input_does_not_call_hermes(self):
         for arg in ("", "list [", "list []", 'list {"seed":0}', "accept", 'dismiss {"id":" "}', 'dismiss {"id":1}'):
