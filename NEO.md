@@ -6,7 +6,7 @@ Hermes Neo is a fork of [vburojevic/hermes](https://github.com/vburojevic/hermes
 
 ### Home and Composer
 
-**Home** is a Bot inbox. Open Needs You cards appear at the top only when there's something to answer. Expand a Bot to open its Bot Chat, recent sessions or subagents the gateway includes in its session list.
+**Home** is a Bot inbox. Open Needs You cards appear at the top only when there's something to answer. Tap a Bot to open its Bot Chat, or use its chevron to show recent sessions and subagents the gateway includes in its session list. Scheduled and automated runs aren't listed here.
 
 The same **Search or ask** Composer is available on Home, Tasks, Library and Needs You. Typing filters the screen you're on; sending asks the gateway's default Bot. Home and Library send to the Bot's regular chat. Tasks and Needs You start a fresh management chat and archive it after its first turn, keeping the transcript without adding it to recents. Scroll down to tuck away the empty Composer and scroll up or tap its icon to bring it back.
 

@@ -97,6 +97,31 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testHomeBotChatAndSessionDisclosureAreSeparateActions() {
+        let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let bot = app.buttons["neoHome.bot.researcher"]
+        if !bot.waitForExistence(timeout: 30) || !bot.isHittable { app.swipeUp() }
+        XCTAssertTrue(bot.waitForExistence(timeout: 10))
+
+        let disclosure = app.buttons["neoHome.bot.sessions.researcher"]
+        let recent = app.buttons["New preprint on speculative decoding"]
+        let chat = app.buttons["botChatTitle"]
+        XCTAssertEqual(disclosure.label, "Show sessions for Research Buddy")
+        XCTAssertFalse(recent.exists)
+        disclosure.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 15))
+        XCTAssertEqual(disclosure.label, "Hide sessions for Research Buddy")
+        XCTAssertFalse(chat.exists)
+        disclosure.tap()
+        XCTAssertTrue(recent.waitForNonExistence(timeout: 5))
+
+        bot.tap()
+        XCTAssertTrue(chat.waitForExistence(timeout: 15))
+        XCTAssertTrue(chat.label.hasPrefix("Research Buddy"))
+    }
+
+    @MainActor
     func testComposerFiltersBotsAndSendsToDefaultBot() {
         for appearance in ["light", "dark"] {
             let app = launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
