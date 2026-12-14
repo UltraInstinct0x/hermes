@@ -379,6 +379,7 @@ final class NeoInboxUITests: XCTestCase {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
         let field = app.textFields["neoNav.searchOrAsk"]
+        let add = app.buttons["neoNav.composer.new"]
         let expand = app.buttons["neoNav.expand"]
         let slots = (1...4).map { app.buttons["neoNav.slot\($0)"] }
         let bot = row("Hermes", in: app)
@@ -386,13 +387,18 @@ final class NeoInboxUITests: XCTestCase {
         bot.tap()
         XCTAssertTrue(app.buttons["Bot Chat"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(field.exists)
-        for slot in slots { XCTAssertTrue(slot.exists) }
+        for slot in slots {
+            XCTAssertTrue(slot.exists)
+            XCTAssertGreaterThanOrEqual(slot.frame.minY, field.frame.maxY)
+        }
         XCTAssertFalse(expand.exists)
         let expandedFieldWidth = field.frame.width
 
         app.swipeUp(velocity: .fast)
         XCTAssertTrue(expand.waitForExistence(timeout: 5))
         XCTAssertTrue(expand.label.hasPrefix("Home"))
+        XCTAssertLessThanOrEqual(expand.frame.maxX, add.frame.minX)
+        XCTAssertTrue(expand.frame.minY < add.frame.maxY && expand.frame.maxY > add.frame.minY)
         XCTAssertLessThan(expand.frame.maxX, field.frame.minX)
         XCTAssertGreaterThan(field.frame.width, expandedFieldWidth)
         XCTAssertTrue(field.isHittable)
@@ -402,7 +408,10 @@ final class NeoInboxUITests: XCTestCase {
 
         app.swipeDown(velocity: .fast)
         XCTAssertTrue(slots[0].waitForExistence(timeout: 5))
-        for slot in slots { XCTAssertTrue(slot.exists) }
+        for slot in slots {
+            XCTAssertTrue(slot.exists)
+            XCTAssertGreaterThanOrEqual(slot.frame.minY, field.frame.maxY)
+        }
         XCTAssertFalse(expand.exists)
         XCTAssertTrue(field.isHittable)
         XCTAssertEqual(field.frame.width, expandedFieldWidth, accuracy: 1)
@@ -451,6 +460,8 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertFalse(slot.exists)
             XCTAssertFalse(hideKeyboard.exists)
             XCTAssertTrue(field.exists)
+            XCTAssertTrue(field.isHittable)
+            XCTAssertLessThanOrEqual(expand.frame.maxX, app.buttons["neoNav.composer.new"].frame.minX)
             attachComposerScreenshot("composer-collapsed-\(appearance)")
 
             expand.tap()

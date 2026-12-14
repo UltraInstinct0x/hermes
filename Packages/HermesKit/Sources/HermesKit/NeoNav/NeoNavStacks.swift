@@ -256,6 +256,24 @@ public enum NeoSearchOrAsk {
     }
 }
 
+public struct NeoScrollSample: Equatable, Sendable {
+    public let position: Double
+    private let topInset: Double
+    private let bottomInset: Double
+    private let viewportHeight: Double
+
+    public init(offset: Double, topInset: Double, bottomInset: Double, viewportHeight: Double) {
+        position = offset + topInset
+        self.topInset = topInset
+        self.bottomInset = bottomInset
+        self.viewportHeight = viewportHeight
+    }
+
+    public func hasSameLayout(as previous: Self) -> Bool {
+        topInset == previous.topInset && bottomInset == previous.bottomInset && viewportHeight == previous.viewportHeight
+    }
+}
+
 public struct NeoHeaderVisibility: Sendable {
     public private(set) var isVisible = true
     private var reference: Double?
@@ -263,6 +281,10 @@ public struct NeoHeaderVisibility: Sendable {
     public init() {}
 
     public mutating func begin(at position: Double) { reference = max(0, position) }
+
+    public mutating func rebase(at position: Double) {
+        if reference != nil { begin(at: position) }
+    }
 
     public mutating func end() { reference = nil }
 

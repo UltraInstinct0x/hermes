@@ -140,8 +140,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   Bot Mode where available). Tasks and Needs You start a new chat in the
   default Bot's profile and archive it once the first turn ends, without closing the transcript.
   Chats keeps its existing search handoff and new-chat Send and Talk.
-  In compact iOS, the inset glass Composer and navigation float over the scrolling page. One
-  seamless fade starts transparent at the top and reaches the canvas at the bottom, with a
+  In compact iOS, the inset glass Composer floats over the scrolling page, with the four
+  expanded tabs in their own row below it. One seamless fade starts transparent at the top and
+  reaches the canvas at the bottom, with a
   stronger fade under Increase Contrast. Bottom clearance lets the last row scroll above the
   controls. **+** uses the same attachment
   menu as the receiving chat: Photos, Camera, Files and Paste, plus gateway files and
