@@ -16,6 +16,13 @@ struct NeoSidebarRows: View {
 
     var body: some View {
         if !isCompact {
+            if roster != nil {
+                SidebarNavRow(title: "Home", symbol: "house") {
+                    workspace.sidebarMode = .bots
+                    workspace.pick(nil)
+                }
+                .accessibilityIdentifier("neoHome.sidebar")
+            }
             DestinationRow(workspace: workspace, title: "Needs You", symbol: "hand.raised", item: .needsYou)
                 .accessibilityIdentifier("needsYou.hub")
             if let roster {
@@ -74,7 +81,7 @@ struct NeoSidebarRows: View {
             return pillsHeight - CGFloat(bots ? 3 : 2) * row
         }
         // Needs You, Tasks and Library in place of Skills, and in Bots mode of All Bots.
-        return bots ? row : 2 * row
+        return (bots ? row : 2 * row) + (botMode ? row : 0)
     }
 }
 

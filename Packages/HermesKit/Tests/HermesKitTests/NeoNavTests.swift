@@ -6,7 +6,7 @@ import Testing
 struct NeoNavPinsTests {
     @Test func defaultsFollowTheDesign() {
         let pins = NeoNavPins()
-        #expect(pins.destination(for: .one, botMode: true) == .chats)
+        #expect(pins.destination(for: .one, botMode: true) == .bots)
         #expect(pins.destination(for: .two, botMode: true) == .tasks)
         #expect(pins.destination(for: .three, botMode: true) == .library)
         #expect(pins.destination(for: .four, botMode: true) == .needsYou)

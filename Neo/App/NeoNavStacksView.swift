@@ -78,6 +78,9 @@ struct NeoNavStacksView: View {
 
     private var stacks: NeoNavStacks { model.stacks }
     private var botMode: Bool { workspace.roster != nil }
+    private var slotOneIsHome: Bool {
+        NeoNavPinsModel.shared.pins.destination(for: .one, botMode: botMode) == .bots
+    }
 
     var body: some View {
         // A tab view with its bar hidden: each slot's stack, its pages and its scroll stay as they
@@ -143,7 +146,8 @@ struct NeoNavStacksView: View {
     private func show() {
         let fromAnotherSlot = stacks.slot(for: workspace.selection, parentProject: workspace.navigation.parentProject) != stacks.current
         var next = stacks
-        next.show(workspace.selection, parentProject: workspace.navigation.parentProject) { model.root($0, in: workspace) }
+        next.show(workspace.selection, parentProject: workspace.navigation.parentProject,
+                  slotOneIsHome: slotOneIsHome && workspace.sidebarMode == .bots) { model.root($0, in: workspace) }
         guard next != stacks else { return }
         // Arriving from another slot, the screen is there at once, without the list sliding away
         // under it.
@@ -169,8 +173,12 @@ struct NeoNavStacksView: View {
     private func root(for slot: NeoNavSlot) -> some View {
         if slot == .one {
             // Dragging the chat list, or the search results that take its place, puts the keyboard away.
-            SidebarView(workspace: workspace)
-                .scrollDismissesKeyboard(.immediately)
+            if slotOneIsHome, let roster = workspace.roster {
+                NeoHome(workspace: workspace, roster: roster)
+            } else {
+                SidebarView(workspace: workspace)
+                    .scrollDismissesKeyboard(.immediately)
+            }
         } else {
             NeoPlaceRoot(workspace: workspace, selection: model.root(slot, in: workspace))
                 .sheet(item: fileShown(at: slot)) { file in
@@ -238,7 +246,7 @@ private struct NeoPlaceRoot: View {
             BoardScreen(workspace: workspace, projectID: id)
                 .id(id)
         case .needsYou?:
-            NeedsYouHub()
+            NeedsYouHub(workspace: workspace)
         case .library?:
             LibraryScreen(workspace: workspace)
         default:

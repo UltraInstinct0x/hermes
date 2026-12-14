@@ -68,6 +68,10 @@ def list_sessions(query, body):
                 if archived == "only" and not s.get("archived"):
                     continue
                 rows.append(dashboard_row(s, now))
+    if archived == "exclude":
+        rows = [r for r in rows if not r.get("archived") or r.get("pinned")]
+    elif archived == "only":
+        rows = [r for r in rows if r.get("archived")]
     # Source scoping (`_listing_filters`): `exclude_sources=cron` is Hermes Desktop's recents.
     excluded = {part.strip() for part in (arg("exclude_sources") or "").split(",") if part.strip()}
     if excluded:
@@ -98,7 +102,8 @@ def profile_row(s, profile, now):
         "started_at": s["started_at"], "ended_at": s.get("ended_at"), "end_reason": s.get("end_reason"),
         "message_count": len(s["messages"]), "parent_session_id": s.get("parent_session_id"),
         "last_active": last, "last_activity_at": last, "last_read_at": None, "preview": B["preview_of"](s),
-        "unread": False, "is_active": s.get("ended_at") is None and now - last < 300, "archived": False, "pinned": False,
+        "unread": False, "is_active": s.get("ended_at") is None and now - last < 300,
+        "archived": s.get("archived", False), "pinned": s.get("pinned", False),
         "profile": profile, "is_default_profile": False,
     }
 

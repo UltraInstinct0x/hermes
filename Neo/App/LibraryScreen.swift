@@ -29,10 +29,7 @@ enum LibraryPick {
 /// Library (`docs/neo-library.md`): what the chats and Bots made, newest first by section, and a
 /// search over it and the chats. The root of slot 3 on iPhone; a sidebar row on iPad and Mac.
 ///
-/// On iPhone it is the design's Library-Home (`docs/neo-library.md` §1): the gateway and Settings
-/// over a large title, the pills and the Any Bot / Any chat menus, Media, Artifacts, Files and Links,
-/// and the search at the bottom, above the nav, with the microphone. iPad and Mac keep the field at
-/// the top of the list.
+/// The shared Composer filters the Library index, including results handed off from Chats.
 struct LibraryScreen: View {
     let workspace: BotWorkspace
 
@@ -57,10 +54,6 @@ struct LibraryScreen: View {
     var body: some View {
         @Bindable var library = library
         List {
-            if !isCompact {
-                LibrarySearchField(text: $library.query)
-                    .modifier(SidebarRowInsets())
-            }
             if library.isSearching {
                 LibraryResults(workspace: workspace, library: library, search: library.search, query: library.query,
                                scope: $library.scope, place: .search) { pick in
@@ -75,6 +68,7 @@ struct LibraryScreen: View {
                 browse
             }
         }
+        .neoComposer(workspace: workspace, place: .library, query: $library.query)
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
@@ -98,13 +92,6 @@ struct LibraryScreen: View {
                     Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
                         .accessibilityIdentifier("library.settings")
                 }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isCompact {
-                LibrarySearchPill(text: $library.query)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
             }
         }
         #endif
@@ -324,107 +311,6 @@ private struct LibraryLayoutToggle: View {
 
     private func toggle() {
         layout = layout == .grid ? .list : .grid
-    }
-}
-
-#if os(iOS)
-/// Library's search on iPhone, at the bottom above the nav as the design has it: what's typed
-/// searches as it changes; the microphone dictates into it (`DictationController`, on device), and
-/// the clear button takes over once there's text.
-struct LibrarySearchPill: View {
-    @Binding var text: String
-
-    @State private var dictation = DictationController()
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.secondaryText)
-                .padding(.leading, 16)
-                .accessibilityHidden(true)
-            TextField("Search chats, files and media", text: $text)
-                .focused($focused)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("library.search")
-            if !text.isEmpty, !dictation.isActive {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.body)
-                        .foregroundStyle(Theme.tertiaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear search"))
-                .accessibilityIdentifier("library.search.clear")
-            } else {
-                Button {
-                    if dictation.isActive {
-                        Task { text = await dictation.finish() }
-                    } else {
-                        focused = false
-                        Task { await dictation.start() }
-                    }
-                } label: {
-                    Image(systemName: dictation.isActive ? "stop.circle.fill" : "mic")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(dictation.isActive ? Theme.primaryText : Theme.secondaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(dictation.isActive ? String(localized: "Stop dictation") : String(localized: "Dictate"))
-                .accessibilityIdentifier("library.search.dictate")
-                .padding(.trailing, 4)
-            }
-        }
-        .glassEffect(.regular, in: Capsule())
-        .onChange(of: dictation.transcript) { _, words in
-            if dictation.isActive, !words.isEmpty { text = words }
-        }
-        .onDisappear { if dictation.isActive { dictation.cancel() } }
-    }
-}
-#endif
-
-/// Library's search field, at the top of its list on iPad and Mac.
-struct LibrarySearchField: View {
-    @Binding var text: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.secondaryText)
-                .accessibilityHidden(true)
-            TextField("Search chats, files and media", text: $text)
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityIdentifier("library.search")
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.tertiaryText)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear search"))
-                .accessibilityIdentifier("library.search.clear")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 40)
-        .background(Capsule().fill(Theme.controlFill))
-        .padding(.vertical, 6)
     }
 }
 

@@ -9,7 +9,7 @@ extension NeoNavDestination {
     var title: String {
         switch self {
         case .chats: String(localized: "Chats")
-        case .bots: String(localized: "Bots")
+        case .bots: String(localized: "Home")
         case .tasks: String(localized: "Tasks")
         case .routines: String(localized: "Routines")
         case .library: String(localized: "Library")
@@ -23,7 +23,7 @@ extension NeoNavDestination {
     var symbol: String {
         switch self {
         case .chats: "bubble.left.and.bubble.right"
-        case .bots: "face.smiling"
+        case .bots: "house"
         case .tasks: "checklist"
         case .routines: "calendar.badge.clock"
         case .library: "books.vertical"
@@ -101,7 +101,9 @@ struct NeoNavShell: ViewModifier {
     private var botMode: Bool { workspace.roster != nil }
 
     private var showsComposer: Bool {
-        !stacks.stacks.showsDetail && (!keyboardIsUp || pillFocused)
+        stacks.stacks.current == .one
+            && pinsModel.pins.destination(for: .one, botMode: botMode) == .chats
+            && !stacks.stacks.showsDetail && (!keyboardIsUp || pillFocused)
     }
 
     private var composerQuery: ComposerQuery {
@@ -109,6 +111,7 @@ struct NeoNavShell: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        @Bindable var workspace = workspace
         VStack(spacing: 0) {
             Group {
                 // A compact window's slots each keep a stack of their own, in place of the
@@ -141,7 +144,8 @@ struct NeoNavShell: ViewModifier {
                     if showsComposer {
                         HStack(spacing: 8) {
                             if navCollapsed { expandNavigation }
-                            NeoSearchOrAskPill(workspace: workspace, focused: $pillFocused)
+                            NeoSearchOrAskPill(workspace: workspace, place: .chats,
+                                               text: $workspace.searchText, focused: $pillFocused)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
@@ -651,135 +655,4 @@ private struct NeoNavOption: View {
     }
 }
 
-/// The list's "Search or ask" composer, where the bottom bar's search and New Chat
-/// were. What's typed searches as it changes: the list shows its search results, with their
-/// filters, and comes back when the text is cleared. Send starts a new chat with the text, which
-/// opens over the list in slot 1. Empty, its button starts Talk in a new chat. The results are
-/// Library's (`LibraryHandOffResults`): a tap on one moves the search to Library in slot 3 and
-/// opens it there (`docs/neo-library.md` §3).
-/// On Bots, the text filters the roster and Send or Talk opens the default profile's Bot Chat.
-struct NeoSearchOrAskPill: View {
-    @Bindable var workspace: BotWorkspace
-    var focused: FocusState<Bool>.Binding
-
-    private var searchesBots: Bool { workspace.filtersBots }
-    private var defaultBot: BotProfile? { workspace.roster?.defaultBot }
-    private var hasText: Bool { NeoSearchOrAsk.message(workspace.searchText) != nil }
-    private var prompt: LocalizedStringKey {
-        if searchesBots, let defaultBot { return "Search or ask \(defaultBot.title)" }
-        return "Search or ask Hermes"
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let roster = workspace.roster { creationMenu(roster) }
-            TextField(prompt, text: $workspace.searchText)
-                .focused(focused)
-                .submitLabel(.send)
-                .onSubmit(send)
-                .padding(.leading, workspace.roster == nil ? 18 : 0)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("neoNav.searchOrAsk")
-                .accessibilityHint(searchesBots
-                    ? String(localized: "Filters Bots and group chats as you type. Send asks the default Bot.")
-                    : String(localized: "Searches your chats and Library as you type. Send asks Hermes in a new chat."))
-            if !workspace.searchText.isEmpty {
-                Button {
-                    workspace.searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.body)
-                        .foregroundStyle(Theme.tertiaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear search"))
-                .accessibilityIdentifier("neoNav.searchOrAsk.clear")
-            }
-            if focused.wrappedValue {
-                Button {
-                    focused.wrappedValue = false
-                } label: {
-                    Image(systemName: "keyboard.chevron.compact.down")
-                        .font(.body)
-                        .foregroundStyle(Theme.secondaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Hide Keyboard"))
-                .accessibilityIdentifier("neoNav.searchOrAsk.hideKeyboard")
-            }
-            sendOrTalk
-        }
-        .glassEffect(.regular, in: Capsule())
-    }
-
-    private func creationMenu(_ roster: BotRoster) -> some View {
-        Menu {
-            Button("New Bot", systemImage: "plus") { roster.isCreatingBot = true }
-                .disabled(!roster.isConnected)
-            if roster.groupRooms.isAvailable {
-                Button("New Group Chat", systemImage: "person.3") { roster.isCreatingGroup = true }
-                    .disabled(!roster.isConnected || roster.visibleBots.count < 2)
-            }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.secondaryText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "New"))
-        .accessibilityIdentifier("neoNav.composer.new")
-    }
-
-    private var sendOrTalk: some View {
-        Button {
-            if hasText { send() } else { talk() }
-        } label: {
-            Image(systemName: hasText ? "arrow.up" : "waveform")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.inkForeground)
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(Theme.ink))
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(searchesBots && defaultBot == nil)
-        .accessibilityLabel(hasText ? String(localized: "Send") : String(localized: "Talk"))
-        .accessibilityHint(searchesBots
-            ? (hasText ? String(localized: "Sends this message to the default Bot.") : String(localized: "Starts Talk with the default Bot."))
-            : (hasText ? String(localized: "Starts a new chat with this message.") : String(localized: "Starts a new chat and talks in it.")))
-        .padding(.trailing, 4)
-    }
-
-    private func send() {
-        guard let message = NeoSearchOrAsk.message(workspace.searchText) else { return }
-        if searchesBots {
-            guard let chat = workspace.openDefaultBotChat() else { return }
-            focused.wrappedValue = false
-            chat.sendComposerText(message)
-            return
-        }
-        workspace.searchText = ""
-        focused.wrappedValue = false
-        workspace.startNewChat()
-        workspace.draft.draft = message
-        workspace.draft.send()
-    }
-
-    private func talk() {
-        focused.wrappedValue = false
-        if searchesBots {
-            guard workspace.openDefaultBotChat() != nil else { return }
-        } else {
-            workspace.startNewChat()
-        }
-        workspace.voiceModeRequested = true
-    }
-}
 #endif

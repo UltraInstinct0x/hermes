@@ -1328,7 +1328,11 @@ struct DetailView: View {
         switch route {
         case .botsHome:
             if let roster = workspace.roster {
+                #if HERMES_NEO
+                NeoHome(workspace: workspace, roster: roster)
+                #else
                 BotsHomeView(roster: roster, workspace: workspace)
+                #endif
             }
         case .tasks:
             #if HERMES_NEO
@@ -1342,7 +1346,7 @@ struct DetailView: View {
             #endif
         case .needsYou:
             #if HERMES_NEO
-            NeedsYouHub()
+            NeedsYouHub(workspace: workspace)
             #else
             EmptyView()
             #endif

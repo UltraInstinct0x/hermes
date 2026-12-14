@@ -27,6 +27,19 @@ struct NeoNavStacksTests {
         #expect(NeoNavStacks.rootSelection(for: .library, lastBoard: "p") == .library)
     }
 
+    @Test func allBotsReturnsToHomeWithoutPushingADuplicate() {
+        var stacks = NeoNavStacks()
+        stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)
+        #expect(stacks.page == nil)
+        stacks.show(.library, parentProject: nil, root: libraryRoot)
+        stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)
+        #expect(stacks.current == .one)
+        #expect(stacks.page == nil)
+
+        stacks.show(nil, parentProject: nil, root: root)
+        #expect(stacks.page == .init(selection: nil))
+    }
+
     @Test func aChatLibraryOpensStaysOverLibrary() {
         var stacks = NeoNavStacks()
         stacks.show(.library, parentProject: nil, root: libraryRoot)
@@ -265,6 +278,8 @@ struct NeoNavStacksTests {
 struct NeoListTests {
     @Test func slotOnesPinIsTheListsSide() {
         var pins = NeoNavPins()
+        #expect(pins.listMode(botMode: true) == .bots)
+        pins.pin(.chats)
         #expect(pins.listMode(botMode: true) == .chats)
         pins.pin(.bots)
         #expect(pins.listMode(botMode: true) == .bots)
@@ -278,6 +293,16 @@ struct NeoListTests {
         #expect(NeoSearchOrAsk.searches(" nas "))
         #expect(NeoSearchOrAsk.message("  \n") == nil)
         #expect(NeoSearchOrAsk.message(" check the backups \n") == "check the backups")
+    }
+
+    @Test func composerFiltersTheCurrentPlacesText() {
+        #expect(NeoSearchOrAsk.matches("  ", in: nil))
+        #expect(NeoSearchOrAsk.matches(" cafe ", in: "Fix backups", "Check the Café"))
+        #expect(!NeoSearchOrAsk.matches("cafe", in: "Fix backups", nil))
+    }
+
+    @Test func onlyManagementPlacesOpenAutoArchivedChats() {
+        #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
     }
 
     @Test func onePillAtATime() {

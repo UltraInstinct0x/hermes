@@ -421,9 +421,17 @@ public actor BackendClient {
     }
 
     private func setUnread(_ unread: Bool, storedSessionID: String, profile: String?) async throws {
+        try await setSessionSidebarFlags(["unread": .bool(unread)], storedSessionID: storedSessionID, profile: profile)
+    }
+
+    public func archiveSession(storedSessionID: String, profile: String?) async throws {
+        try await setSessionSidebarFlags(["archived": .bool(true)], storedSessionID: storedSessionID, profile: profile)
+    }
+
+    private func setSessionSidebarFlags(_ flags: [String: JSONValue], storedSessionID: String, profile: String?) async throws {
         let id = Self.escape(storedSessionID)
         let profileQuery = Self.profileQuery(profile)
-        var plain: [String: JSONValue] = ["unread": .bool(unread)]
+        var plain = flags
         if let profile { plain["profile"] = .string(profile) }
         for attempt in 0..<2 {
             let data: Data
@@ -434,7 +442,10 @@ public actor BackendClient {
                 return
             }
             let snapshot = try JSONValue.decode(data)
-            guard snapshot["exists"]?.boolValue == true, let revision = snapshot["runtime_revision"]?.doubleValue else { return }
+            guard snapshot["exists"]?.boolValue == true, let revision = snapshot["runtime_revision"]?.doubleValue else {
+                if flags["archived"] != nil { throw Failure.http(404, "Session not found") }
+                return
+            }
             var body = plain
             body["request_id"] = .string(UUID().uuidString)
             body["expected_revision"] = .number(revision)
