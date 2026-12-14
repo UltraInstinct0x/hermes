@@ -97,7 +97,7 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
-    func testComposerChangesWithListSideAndReopensFromItsIcon() {
+    func testComposerFiltersBotsAndSendsToDefaultBot() {
         for appearance in ["light", "dark"] {
             let app = launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                               "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
@@ -106,11 +106,13 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertTrue(field.waitForExistence(timeout: 30))
             XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
             XCTAssertTrue(app.buttons["Talk"].exists)
+            XCTAssertTrue(app.buttons["neoNav.slot4"].exists)
+            XCTAssertFalse(app.buttons["neoNav.expand"].exists)
             attachComposerScreenshot("composer-chats-\(appearance)")
 
             pin("bots", in: app)
-            XCTAssertEqual(field.placeholderValue, "Search Bots")
-            XCTAssertFalse(app.buttons["Talk"].exists)
+            XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
+            XCTAssertTrue(app.buttons["Talk"].exists)
             XCTAssertFalse(app.buttons["sidebar.compose"].exists)
             XCTAssertTrue(row("Research Buddy", in: app).waitForExistence(timeout: 30))
             attachComposerScreenshot("composer-bots-\(appearance)")
@@ -120,21 +122,21 @@ final class NeoInboxUITests: XCTestCase {
             attachComposerScreenshot("composer-bots-menu-\(appearance)")
             app.navigationBars.firstMatch.tap()
 
-            app.buttons["neoNav.composer.collapse"].tap()
-            let expand = app.buttons["neoNav.composer.expand"]
-            XCTAssertTrue(expand.waitForExistence(timeout: 5))
-            XCTAssertFalse(field.exists)
-            attachComposerScreenshot("composer-collapsed-\(appearance)")
-
-            expand.tap()
-            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
             let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
-            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5), "The expanded field should take focus")
+            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
             field.typeText("Research")
             XCTAssertTrue(row("Research Buddy", in: app).exists)
             XCTAssertTrue(row("Ada", in: app).waitForNonExistence(timeout: 5))
             hideKeyboard.tap()
             XCTAssertEqual(field.value as? String, "Research")
+            if appearance == "light" {
+                app.buttons["Send"].tap()
+                let title = app.buttons["botChatTitle"]
+                XCTAssertTrue(title.waitForExistence(timeout: 15))
+                XCTAssertTrue(title.label.hasPrefix("Hermes"), "Send should open the default Bot, not the filtered Bot")
+                XCTAssertTrue(app.descendants(matching: .any)["You: Research"].firstMatch.waitForExistence(timeout: 15))
+            }
             app.terminate()
         }
     }
@@ -152,8 +154,8 @@ final class NeoInboxUITests: XCTestCase {
         app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
         XCTAssertTrue(hit.waitForExistence(timeout: 10))
         pin("bots", in: app)
-        XCTAssertEqual(field.placeholderValue, "Search Bots")
-        XCTAssertEqual(field.value as? String, "Search Bots", "The Chats draft must not filter Bots")
+        XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
+        XCTAssertEqual(field.value as? String, "Search or ask Hermes", "The Chats draft must not filter Bots")
         field.tap()
         field.typeText(draft)
         app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
@@ -164,15 +166,41 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
-    func testIdleComposerCollapsesWhenFlickingDownTheChatList() {
-        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
-                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let field = app.textFields["neoNav.searchOrAsk"]
-        XCTAssertTrue(field.waitForExistence(timeout: 30))
-        XCTAssertTrue(row("Swift 6 migration plan", in: app).waitForExistence(timeout: 30))
-        app.swipeUp(velocity: .fast)
-        XCTAssertTrue(app.buttons["neoNav.composer.expand"].waitForExistence(timeout: 5))
-        XCTAssertFalse(field.exists)
+    func testNavigationCollapsesAndExpandsWhenScrollingTheChatList() {
+        for appearance in ["light", "dark"] {
+            let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                              "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                              "-appearance", appearance])
+            let field = app.textFields["neoNav.searchOrAsk"]
+            XCTAssertTrue(field.waitForExistence(timeout: 30))
+            XCTAssertTrue(row("Swift 6 migration plan", in: app).waitForExistence(timeout: 30))
+            let slot = app.buttons["neoNav.slot1"]
+            let expand = app.buttons["neoNav.expand"]
+            let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
+            field.tap()
+            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
+            let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52))
+            lower.press(forDuration: 0, thenDragTo: upper, withVelocity: .fast, thenHoldForDuration: 0)
+            XCTAssertTrue(expand.waitForExistence(timeout: 5))
+            XCTAssertTrue(expand.label.contains("Chats"))
+            XCTAssertFalse(slot.exists)
+            XCTAssertFalse(hideKeyboard.exists)
+            XCTAssertTrue(field.exists)
+            attachComposerScreenshot("composer-collapsed-\(appearance)")
+
+            expand.tap()
+            XCTAssertTrue(slot.waitForExistence(timeout: 5))
+            XCTAssertFalse(expand.exists)
+            XCTAssertFalse(hideKeyboard.exists)
+            app.swipeDown(velocity: .fast)
+            app.swipeUp(velocity: .fast)
+            XCTAssertTrue(expand.waitForExistence(timeout: 5))
+            app.swipeDown(velocity: .fast)
+            XCTAssertTrue(slot.waitForExistence(timeout: 5))
+            XCTAssertFalse(expand.exists)
+            app.terminate()
+        }
     }
 
     @MainActor

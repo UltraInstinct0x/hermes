@@ -194,45 +194,49 @@ private struct NeoPill<Label: View>: View {
 }
 
 extension EnvironmentValues {
-    @Entry var neoListDidScrollDown: NeoListDidScrollDown?
+    @Entry var neoListScroll: NeoListScroll?
 }
 
-struct NeoListDidScrollDown {
-    let perform: () -> Void
+struct NeoListScroll {
+    let setCollapsed: (Bool) -> Void
 }
 
 struct NeoListComposerScroll: ViewModifier {
-    @Environment(\.neoListDidScrollDown) private var didScrollDown
-    @State private var dragStart: CGFloat?
+    @Environment(\.neoListScroll) private var scroll
+    @State private var reference: CGFloat?
 
     func body(content: Content) -> some View {
         content
             .onScrollPhaseChange { oldPhase, phase, context in
-                guard didScrollDown != nil else { return }
-                let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                guard scroll != nil else { return }
+                let position = max(0, context.geometry.contentOffset.y + context.geometry.contentInsets.top)
                 switch phase {
                 case .tracking:
-                    dragStart = max(0, position)
+                    reference = position
                 case .interacting:
-                    if oldPhase != .tracking { dragStart = max(0, position) }
+                    if oldPhase != .tracking { reference = position }
                 case .decelerating:
                     break
                 case .idle:
-                    collapseIfScrolled(to: position)
-                    dragStart = nil
+                    updateChrome(at: position)
+                    reference = nil
                 default:
-                    dragStart = nil
+                    reference = nil
                 }
             }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, position in
-                collapseIfScrolled(to: position)
+            .onScrollGeometryChange(for: CGFloat.self) {
+                max(0, $0.contentOffset.y + $0.contentInsets.top)
+            } action: { _, position in
+                updateChrome(at: position)
             }
     }
 
-    private func collapseIfScrolled(to position: CGFloat) {
-        guard let start = dragStart, position > start + 16 else { return }
-        dragStart = nil
-        didScrollDown?.perform()
+    private func updateChrome(at position: CGFloat) {
+        guard let reference else { return }
+        let delta = position - reference
+        guard abs(delta) > 16 || (position <= 1 && delta < 0) else { return }
+        self.reference = position
+        scroll?.setCollapsed(delta > 0)
     }
 }
 #endif

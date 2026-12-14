@@ -119,12 +119,13 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   a time, filled with ink; a tap on the one that's on shows everything again. Bots: the three Only
   pills and a Mark All as Read pill. The pills scroll sideways at large text sizes and hide while
   searching, where the search results have their own filters.
-- **List composer:** Chats and Bots share one composer (`NeoSearchOrAskPill`). The round button
-  beside the idle composer collapses it, as does scrolling down or leaving its empty field.
-  Tap the collapsed icon to reopen the pill and focus the field. With a linked roster, the plus
-  menu offers New Bot and, where supported, New Group Chat. On Bots the field reads "Search Bots"
-  and filters Bots and group chats without sending a message. Each side keeps its own text, so
-  creating a Bot or group does not lose an unsent Chats draft.
+- **List composer:** Chats and Bots share one composer (`NeoSearchOrAskPill`). Scrolling down
+  hides the keyboard and folds the four navigation icons into a round button showing the active
+  list beside the composer. Scroll back up or tap the active icon to bring back the row. The
+  composer stays available. With a linked roster, the plus menu offers New Bot and, where
+  supported, New Group Chat. On Bots, "Search or ask <Bot>" filters Bots and group chats as you
+  type. Send opens the default profile's Bot Chat and sends the text there; with an empty field,
+  Talk opens that same Bot Chat. Each side keeps its own text while switching in compact width.
 - **Search or ask:** on Chats the field reads "Search or ask Hermes". Typing searches as it
   changes: the list shows Library's results for it (`LibraryHandOffResults`: today's filters plus
   Artifacts, Media and Files; Chats, Artifacts, Media and Files sections) and comes back when the

@@ -34,6 +34,8 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 
 The compact layout defaults to **Chats**, **Tasks**, **Library** and **Needs You**. Long-press one of the first three slots to pin another destination; each slot remembers its own navigation stack. iPad and Mac use the sidebar at regular widths. [Navigation details](docs/neo-interface.md#bottom-navigation-iphone)
 
+On the Chats or Bots list, scroll down to fold the navigation row into the active list's icon beside **Search or ask**. Tap the icon or scroll back up to restore the row. On Bots, the composer filters the roster as you type; Send and Talk open the gateway's default Bot Chat.
+
 ## Voice and Phone
 
 - **Talk:** On iPhone and iPad, the [Codex Live lane](docs/neo-codex-live.md) can use the box's Codex sign-in when the gateway's usual Realtime voice is unavailable. [Grok Live](docs/neo-grok-live.md) is a separate Talk engine that uses the box's xAI credentials. Both require a configured box and can fall back to Hermes Voice.
