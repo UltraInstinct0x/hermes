@@ -105,4 +105,24 @@ struct BoardFollowUpTests {
         let entry = try #require(entries.first)
         #expect(TaskFeedSections.section(for: entry, now: now, calendar: utc) == .today)
     }
+
+    @Test func aNeedsYouCardShowsItsTasksRowHoweverOld() throws {
+        let gaveUp = try #require(TaskFeedBuilder.entry(
+            for: card("t_1", "blocked", kind: "transient", failures: 3, error: "timeout", daysAgo: 30),
+            board: "apollo", projectID: "p_1"))
+        #expect(gaveUp.status == .failed)
+        #expect(gaveUp.outcome == .failed("Stopped after 3 tries"))
+        #expect(gaveUp.bot == "apollo")
+        #expect(gaveUp.card == .init(board: "apollo", id: "t_1", projectID: "p_1"))
+
+        let stopped = try #require(TaskFeedBuilder.entry(for: card("t_2", "blocked", kind: "transient", daysAgo: 30),
+                                                         board: "apollo", projectID: nil))
+        #expect(stopped.status == .blocked)
+        #expect(stopped.outcome == .note("Stopped"))
+
+        let triage = try #require(TaskFeedBuilder.entry(for: card("t_3", "triage", assignee: "appdev", daysAgo: 30),
+                                                        board: "appdev", projectID: nil))
+        #expect(triage.status == .idle)
+        #expect(triage.outcome == .note("Triage"))
+    }
 }

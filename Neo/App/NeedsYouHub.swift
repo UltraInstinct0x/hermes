@@ -12,8 +12,9 @@ struct NeedsYouHub: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
 
-    private enum Item: Identifiable {
+    private indirect enum Item: Identifiable {
         enum ID: Hashable {
+            case openCards
             case pending, caughtUp, uncheckedSources, unreadBoards, unreadWidgets, waiting, history
             case day(RequestHistory.Day)
             case card(LedgerRow.ID)
@@ -30,6 +31,8 @@ struct NeedsYouHub: View {
             case unlinked(UUID)
         }
 
+        /// The cards waiting now, laid out side by side where the window is wide enough.
+        case openCards([Item])
         case pending(Int), caughtUp, uncheckedSources, unreadBoards, unreadWidgets, waiting, history
         case day(RequestHistory.Day)
         case card(LedgerRow, date: Date, pending: Bool)
@@ -48,6 +51,7 @@ struct NeedsYouHub: View {
 
         var id: ID {
             switch self {
+            case .openCards: .openCards
             case .pending: .pending
             case .caughtUp: .caughtUp
             case .uncheckedSources: .uncheckedSources
@@ -92,7 +96,7 @@ struct NeedsYouHub: View {
                             content(for: item)
                         }
                     } else {
-                        let results = items(open: openCards).filter { matches($0, query: query) }
+                        let results = items(open: openCards, grouped: false).filter { matches($0, query: query) }
                         if results.isEmpty {
                             Text("No requests match your search.").foregroundStyle(Theme.secondaryText)
                         }
@@ -112,7 +116,7 @@ struct NeedsYouHub: View {
             .animation(reduceMotion ? nil : Theme.cardMotion, value: feed.snapshot?.open.map(\.id))
             .animation(reduceMotion ? nil : Theme.cardMotion, value: boards.requests.map(\.id) + boards.followUps.map(\.id))
             .animation(reduceMotion ? nil : Theme.cardMotion, value: widgets.requests.map(\.id))
-            .frame(maxWidth: 660, alignment: .leading)
+            .frame(maxWidth: Self.wideWidth, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
         }
@@ -223,7 +227,13 @@ struct NeedsYouHub: View {
         }
     }
 
-    private func items(open: [Item]) -> [Item] {
+    /// Text and single cards keep to a reading width; the open cards' grid may use the window up
+    /// to this, three columns of `cardWidth` side by side.
+    private static let readingWidth: CGFloat = 660
+    private static let wideWidth: CGFloat = 1080
+    private static let cardWidth: CGFloat = 340
+
+    private func items(open: [Item], grouped: Bool = true) -> [Item] {
         let chats = Self.waitingChats(app: app)
         let unlinked = workspaces.filter { $0.roster == nil }
         let unreadBoards = !boards.unreadGateways.isEmpty
@@ -233,7 +243,11 @@ struct NeedsYouHub: View {
         if unreadBoards { items.append(.unreadBoards) }
         if unreadWidgets { items.append(.unreadWidgets) }
         items += unlinked.map(Item.unlinked)
-        items += open
+        if grouped {
+            if !open.isEmpty { items.append(.openCards(open)) }
+        } else {
+            items += open
+        }
         if feed.snapshot != nil, boards.hasLoaded, widgets.hasLoaded, open.isEmpty, chats.isEmpty,
            unlinked.isEmpty, !feed.hasUncheckedSources, !unreadBoards, !unreadWidgets {
             items.append(.caughtUp)
@@ -257,6 +271,68 @@ struct NeedsYouHub: View {
 
     @ViewBuilder
     private func content(for item: Item) -> some View {
+        switch item {
+        case .openCards(let open):
+            // One column on a phone, two or three on an iPad or a Mac window; each card shrinks and
+            // fades a little as it scrolls off, so the ones in view stand out.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth), spacing: 12, alignment: .top)],
+                      alignment: .leading, spacing: 12) {
+                ForEach(open) { card in
+                    openContent(for: card)
+                        .needsYouScrollCompacting(reduceMotion: reduceMotion)
+                }
+            }
+        case .card, .boardCard, .boardFollowUp, .widgetCard, .phoneChange:
+            openContent(for: item)
+                .frame(maxWidth: Self.readingWidth, alignment: .leading)
+        default:
+            listContent(for: item)
+                .frame(maxWidth: Self.readingWidth, alignment: .leading)
+        }
+    }
+
+    /// A card waiting now.
+    @ViewBuilder
+    private func openContent(for item: Item) -> some View {
+        switch item {
+        case .card(let row, let date, let pending):
+            NeedsYouCard(app: app, row: row, windowID: router?.windowID, pending: pending, hubDate: date)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(pending ? "needsYou.pending" : "needsYou.settled")
+                .task(id: pending ? feed.lookupRetries[row.id, default: 0] : -1) {
+                    if pending || row.state != "open" && feed.displayNames(for: row) == nil {
+                        await feed.loadRequestNames(row)
+                    }
+                }
+        case .boardCard(let request):
+            NeedsYouBoardCard(app: app, request: request, windowID: router?.windowID)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("needsYou.boardPending")
+        case .boardFollowUp(let followUp):
+            NeedsYouBoardFollowUpCard(app: app, followUp: followUp, windowID: router?.windowID)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("needsYou.boardFollowUp")
+        case .widgetCard(let request):
+            NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("needsYou.widgetPending")
+        case .phoneChange(let id):
+            #if os(iOS)
+            if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {
+                NeoPhoneChangeCard(change: change)
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("needsYou.phoneChange")
+            }
+            #else
+            EmptyView()
+            #endif
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func listContent(for item: Item) -> some View {
         switch item {
         case .pending(let count):
             Text("Waiting for you · \(count)")
@@ -330,41 +406,10 @@ struct NeedsYouHub: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
                 .accessibilityAddTraits(.isHeader)
-        case .card(let row, let date, let pending):
-            NeedsYouCard(app: app, row: row, windowID: router?.windowID, pending: pending, hubDate: date)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier(pending ? "needsYou.pending" : "needsYou.settled")
-                .task(id: pending ? feed.lookupRetries[row.id, default: 0] : -1) {
-                    if pending || row.state != "open" && feed.displayNames(for: row) == nil {
-                        await feed.loadRequestNames(row)
-                    }
-                }
-        case .boardCard(let request):
-            NeedsYouBoardCard(app: app, request: request, windowID: router?.windowID)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("needsYou.boardPending")
         case .boardReceipt(let receipt):
             NeedsYouBoardReceipt(app: app, receipt: receipt, windowID: router?.windowID)
-        case .boardFollowUp(let followUp):
-            NeedsYouBoardFollowUpCard(app: app, followUp: followUp, windowID: router?.windowID)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("needsYou.boardFollowUp")
-        case .widgetCard(let request):
-            NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("needsYou.widgetPending")
         case .widgetReceipt(let receipt):
             NeedsYouWidgetReceipt(app: app, receipt: receipt, windowID: router?.windowID)
-        case .phoneChange(let id):
-            #if os(iOS)
-            if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {
-                NeoPhoneChangeCard(change: change)
-                    .padding(.vertical, 4)
-                    .accessibilityIdentifier("needsYou.phoneChange")
-            }
-            #else
-            EmptyView()
-            #endif
         case .chat(let workspace, let session):
             waitingChat(session.displayTitle, symbol: "bubble.left", workspace: workspace) {
                 app.select(workspace.id, in: router?.windowID)
@@ -378,6 +423,8 @@ struct NeedsYouHub: View {
                 workspace.pick(.group(room.id))
             }
             .accessibilityIdentifier("needsYou.group")
+        default:
+            EmptyView()
         }
     }
 
@@ -402,6 +449,17 @@ struct NeedsYouHub: View {
         case .today: "Today"
         case .yesterday: "Yesterday"
         case .earlier: "Older"
+        }
+    }
+}
+
+private extension View {
+    /// Shrinks and fades a card a little as it scrolls toward an edge, unless Reduce Motion is on.
+    func needsYouScrollCompacting(reduceMotion: Bool) -> some View {
+        scrollTransition(.interactive, axis: .vertical) { [reduceMotion] content, phase in
+            content
+                .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.94, anchor: phase.value < 0 ? .bottom : .top)
+                .opacity(phase.isIdentity ? 1 : 0.65)
         }
     }
 }

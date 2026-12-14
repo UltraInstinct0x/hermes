@@ -3,8 +3,10 @@ import HermesPush
 import SwiftUI
 
 /// A stopped or Triage card in the Needs You hub (`docs/neo-requests.md`, Stopped and Triage
-/// cards). Nobody asked a question, so there is no answer field: a stopped card offers the
-/// Board's own Retry and Mark Done, and every card opens on its Board and in its chat.
+/// cards), drawn like its Tasks row: the status glyph, title and age, the outcome line, the failure
+/// or summary, and the tree of what its run made. Nobody asked a question, so there is no answer
+/// field: a stopped card offers the Board's own Retry and Mark Done, and every card opens on its
+/// Board and in its chat.
 struct NeedsYouBoardFollowUpCard: View {
     let app: AppModel
     let followUp: BoardFollowUp
@@ -13,17 +15,16 @@ struct NeedsYouBoardFollowUpCard: View {
     private var feed: NeedsYouBoardFeed { app.needsYouBoard }
     private var moving: Bool { feed.sending.contains(followUp.id) }
     private var workspace: BotWorkspace? { app.workspaces[followUp.id.gateway] }
+    private var entry: TaskFeedEntry? {
+        TaskFeedBuilder.entry(for: followUp.card, board: followUp.id.board, projectID: followUp.projectID)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                let badge = BoardCopy.badge(for: followUp.kind)
-                TagLabel(title: badge.title, symbol: badge.symbol, style: badge.style)
-                Text(VisibleText.of(followUp.card.title))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.primaryText)
-                    .multilineTextAlignment(.leading)
-                    .accessibilityIdentifier("needsYou.boardFollowUpTitle")
+            NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, since: followUp.since) {
+                if let entry {
+                    TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: 2)
+                }
                 if let detail = followUp.detail {
                     Text(VisibleText.of(detail))
                         .font(.footnote)
@@ -37,45 +38,162 @@ struct NeedsYouBoardFollowUpCard: View {
                         .foregroundStyle(Theme.danger)
                 }
             }
+            .accessibilityIdentifier("needsYou.boardFollowUpTitle")
+            NeedsYouCardTree(app: app, gateway: followUp.id.gateway, board: followUp.id.board, card: followUp.card,
+                             projectID: followUp.projectID, windowID: windowID)
             actions
             NeedsYouBoardSource(app: app, gateway: followUp.id.gateway, card: followUp.card,
-                                boardName: followUp.boardName ?? followUp.id.board, date: followUp.since)
+                                boardName: followUp.boardName ?? followUp.id.board, date: nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
     }
 
+    /// One row while it fits, else the Board's moves above the ways to open the card, each pair
+    /// sharing the card's width. Spelled out, not a ForEach: `ViewThatFits` measures both.
     private var actions: some View {
-        HStack(spacing: 16) {
-            if followUp.canRetry {
-                Button("Retry", systemImage: "arrow.clockwise") { move(to: "ready") }
-                    .accessibilityIdentifier("needsYou.boardRetry")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                moves
+                opens
             }
-            if followUp.canMarkDone {
-                Button("Mark Done", systemImage: "checkmark") { move(to: "done") }
-                    .accessibilityIdentifier("needsYou.boardMarkDone")
-            }
-            if let workspace {
-                Button("Open Card", systemImage: "rectangle.stack") {
-                    app.select(workspace.id, in: windowID)
-                    workspace.openCard(followUp.card.id, board: followUp.id.board, projectID: followUp.projectID)
+            VStack(alignment: .leading, spacing: 8) {
+                if followUp.canRetry || followUp.canMarkDone {
+                    HStack(spacing: 8) { moves }
                 }
-                .accessibilityIdentifier("needsYou.boardOpenCard")
-                if followUp.card.sessionID != nil {
-                    Button("Open Chat", systemImage: "bubble.left") {
-                        app.select(workspace.id, in: windowID)
-                        workspace.openCardChat(followUp.card, board: followUp.id.board)
-                    }
-                    .accessibilityIdentifier("needsYou.boardOpenChat")
-                }
+                HStack(spacing: 8) { opens }
             }
         }
-        .buttonStyle(.borderless)
-        .font(.subheadline)
+        .controlSize(.regular)
         .disabled(moving)
+    }
+
+    @ViewBuilder private var moves: some View {
+        if followUp.canRetry {
+            Button { move(to: "ready") } label: {
+                Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+            }
+            .inkFilledButton()
+            .accessibilityIdentifier("needsYou.boardRetry")
+        }
+        if followUp.canMarkDone {
+            Button { move(to: "done") } label: {
+                Label("Mark Done", systemImage: "checkmark").frame(maxWidth: .infinity)
+            }
+            .cardButton()
+            .accessibilityIdentifier("needsYou.boardMarkDone")
+        }
+    }
+
+    @ViewBuilder private var opens: some View {
+        if let workspace {
+            Button {
+                app.select(workspace.id, in: windowID)
+                workspace.openCard(followUp.card.id, board: followUp.id.board, projectID: followUp.projectID)
+            } label: {
+                Label("Open Card", systemImage: "rectangle.stack").frame(maxWidth: .infinity)
+            }
+            .cardButton()
+            .accessibilityIdentifier("needsYou.boardOpenCard")
+            if followUp.card.sessionID != nil {
+                Button {
+                    app.select(workspace.id, in: windowID)
+                    workspace.openCardChat(followUp.card, board: followUp.id.board)
+                } label: {
+                    Label("Open Chat", systemImage: "bubble.left").frame(maxWidth: .infinity)
+                }
+                .cardButton()
+                .accessibilityIdentifier("needsYou.boardOpenChat")
+            }
+        }
     }
 
     private func move(to column: String) {
         Task { await feed.move(followUp, to: column, workspaces: Array(app.workspaces.values)) }
+    }
+}
+
+/// A Needs You card's top, laid out like a Tasks row (`TaskFeedRow`): the status glyph in its own
+/// column, then the title with its short age and whatever the card says below it.
+struct NeedsYouTaskHeader<Detail: View>: View {
+    let title: String
+    let status: TaskFeedStatus
+    let since: Date?
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            TaskFeedStatusIndicator(status: status)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(VisibleText.of(title))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.primaryText)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    if let since {
+                        TimelineView(.everyMinute) { context in
+                            Text(TaskFeedFormat.shortAge(since, now: context.date))
+                                .font(.caption)
+                                .foregroundStyle(Theme.secondaryText)
+                                .monospacedDigit()
+                        }
+                    }
+                }
+                detail
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// What a Needs You card's run made, as its Tasks row shows it (`docs/neo-tasks.md` §1a): the card
+/// itself, then the artifacts, files, helpers and cards from the chat behind it, read once the card
+/// shows.
+struct NeedsYouCardTree: View {
+    let app: AppModel
+    let gateway: UUID
+    let board: String
+    let card: BoardCard
+    let projectID: String?
+    var windowID: UUID?
+
+    @Environment(\.openURL) private var openURL
+    @State private var chatOwner: String?
+
+    private static let maxInline = 3
+
+    var body: some View {
+        let workspace = app.workspaces[gateway]
+        let taskFeed = workspace.map { app.taskFeed(for: $0) }
+        let ref = TaskFeedEntry.CardRef(board: board, id: card.id, projectID: projectID)
+        let cardChild = TaskFeedEntry.Child(id: "card:\(board):\(card.id)", title: card.title,
+                                            kind: .card(ref, column: card.column))
+        let sessionChildren = card.sessionID.flatMap { taskFeed?.children(forSession: $0) } ?? []
+        let children = [cardChild] + sessionChildren.filter { $0.id != cardChild.id }
+        if let taskFeed {
+            TaskFeedChildTree(
+                children: Array(children.prefix(Self.maxInline)),
+                overflowCount: max(0, children.count - Self.maxInline),
+                trunkX: 11,
+                branchWidth: 34,
+                openChild: { child in
+                    taskFeed.openChild(child, sessionID: card.sessionID, profile: chatOwner ?? card.assignee,
+                                       title: card.title, app: app, windowID: windowID) { openURL($0) }
+                },
+                openMore: {
+                    if let workspace { app.select(workspace.id, in: windowID) }
+                    taskFeed.openCard(ref)
+                }
+            )
+            .task(id: card.sessionID) {
+                guard let session = card.sessionID else { return }
+                let owner = await workspace?.cardChatOwner(card, board: board)
+                chatOwner = owner
+                await taskFeed.loadSessionArtifacts(sessionID: session, profile: owner ?? card.assignee,
+                                                    title: card.title)
+            }
+        }
     }
 }
