@@ -285,11 +285,23 @@ struct NeoSearchOrAskPill: View {
         place.attachmentTarget(hasDefaultBot: defaultBot != nil)
     }
 
+    private struct CatalogRequest: Equatable {
+        let gateway: UUID
+        let profile: String?
+    }
+
+    private func attachmentProfile(for target: NeoSearchOrAsk.AttachmentTarget) -> String? {
+        target == .newChat ? workspace.bot.profileName : defaultBot?.name
+    }
+
     private var compactMenu: some View {
-        Menu {
+        let request = workspace.roster?.isConnected == true ? attachmentTarget.map {
+            CatalogRequest(gateway: workspace.id, profile: attachmentProfile(for: $0))
+        } : nil
+        return Menu {
             if let target = attachmentTarget {
                 let usesGateway = target == .botChat || workspace.roster?.isConnected == true
-                let profile = target == .newChat ? workspace.bot.profileName : defaultBot?.name
+                let profile = attachmentProfile(for: target)
                 NeoComposerMenuItems(
                     supportsImages: usesGateway || workspace.capabilities?.features.sessionChatStreaming == true,
                     showsGatewayFile: target != .botChat && usesGateway,
@@ -307,6 +319,10 @@ struct NeoSearchOrAskPill: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Attachments and actions")
         .accessibilityIdentifier("neoNav.composer.new")
+        .task(id: request) {
+            guard let request, let roster = workspace.roster, roster.isConnected else { return }
+            workspace.slashCatalog(profile: request.profile).load(roster: roster, profile: request.profile)
+        }
     }
 
     @ViewBuilder
