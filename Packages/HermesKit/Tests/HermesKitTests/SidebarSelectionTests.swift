@@ -116,6 +116,30 @@ struct SidebarSelectionTests {
 
 @Suite("Compact navigation")
 struct CompactNavigationTests {
+    @Test func aStandaloneBoardPickDoesNotReuseAnEarlierProjectBoardSwitch() {
+        let board = SidebarItem.board("board:saiyan")
+        var navigation = CompactNavigation()
+        navigation.selectionChanged(to: .board("p"), keepsPlace: false)
+        navigation.selectionChanged(to: board, keepsPlace: true)
+        navigation.didSwitchProjectBoard(from: "p")
+        #expect(navigation.switchedBoardProject == "p")
+
+        navigation.selectionChanged(to: .session("chat"), keepsPlace: false)
+        navigation.showPickedItem()
+        navigation.selectionChanged(to: board, keepsPlace: false)
+        navigation.showPickedItem()
+        #expect(navigation.switchedBoardProject == nil)
+    }
+
+    @Test func pickingTheBoardAlreadyOnScreenOpensItOutsideItsProject() {
+        let board = SidebarItem.board("board:saiyan")
+        var navigation = CompactNavigation()
+        navigation.selectionChanged(to: board, keepsPlace: true)
+        navigation.didSwitchProjectBoard(from: "p")
+        navigation.showPickedItem()
+        #expect(navigation.switchedBoardProject == nil)
+    }
+
     @Test func aNewSelectionOpensItsScreen() {
         var navigation = CompactNavigation()
         navigation.selectionChanged(to: .session("s1"), keepsPlace: false)

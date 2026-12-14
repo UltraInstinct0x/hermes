@@ -295,8 +295,9 @@ final class BotWorkspace: Identifiable {
     }
 
     #if HERMES_NEO
-    func switchBoardInPlace(to item: SidebarItem) {
+    func switchBoardInPlace(to item: SidebarItem, from projectID: String) {
         reselect(item)
+        navigation.didSwitchProjectBoard(from: projectID)
     }
 
     func openDefaultBotChat() -> ConversationModel? {

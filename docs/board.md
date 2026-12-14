@@ -186,8 +186,10 @@ tries the socket again. The socket stays open while any board or card view is on
     including those without a project. The menu marks the board on screen. A pick opens the exact
     board by slug (`BoardAddress`) and is remembered per gateway. The iPhone Board pin and
     View → Board (⇧⌘B) outside a project reopen that last board. On Mac, the default and other
-    standalone boards also have their own sidebar rows. Switching never creates a board or
-    changes the gateway's current board. A card added on a standalone board has no project.
+    standalone boards also have their own sidebar rows. Switching from a project's Board keeps
+    Back to that project until you leave the Board or open it independently from the sidebar.
+    Switching never creates a board or changes the gateway's current board. A card added on a
+    standalone board has no project.
 - A card the gateway warned about ("nothing will pick it up") shows the warning under it.
 - An action the gateway refuses shows a dismissible glass notice over the board, in the app's
   words. It leaves after 6 s, or stays until it's dismissed while VoiceOver runs; VoiceOver

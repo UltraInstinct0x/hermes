@@ -1260,21 +1260,13 @@ struct DetailView: View {
     @Bindable var workspace: BotWorkspace
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #if HERMES_NEO
-    @State private var switchedBoard: SwitchedBoard?
-
-    private struct SwitchedBoard {
-        let selection: SidebarItem
-        let sourceProjectID: String
-    }
-    #endif
 
     /// iPhone, and an iPad window too narrow for the sidebar: a chat opened from a project's home
     /// pushes over it.
     private var route: DetailRoute {
         #if HERMES_NEO
-        if let switchedBoard, workspace.selection == switchedBoard.selection {
-            return .board(switchedBoard.sourceProjectID)
+        if let projectID = workspace.navigation.switchedBoardProject {
+            return .board(projectID)
         }
         #endif
         #if os(iOS)
@@ -1397,8 +1389,7 @@ struct DetailView: View {
                 .navigationDestination(isPresented: boardShown(id)) {
                     #if HERMES_NEO
                     ProjectBoardDestination(workspace: workspace, sourceProjectID: id) { selection in
-                        switchedBoard = SwitchedBoard(selection: selection, sourceProjectID: id)
-                        workspace.switchBoardInPlace(to: selection)
+                        workspace.switchBoardInPlace(to: selection, from: id)
                     }
                     #else
                     BoardScreen(workspace: workspace, projectID: id)
@@ -1433,9 +1424,6 @@ struct DetailView: View {
             if shown {
                 if route != .board(id) { workspace.selection = .board(id) }
             } else if route == .board(id), let back = route.backSelection {
-                #if HERMES_NEO
-                switchedBoard = nil
-                #endif
                 // A compact window is already on the project's home, as from its chats.
                 if horizontalSizeClass == .compact { workspace.returnToProject(id) } else { workspace.selection = back }
             }
