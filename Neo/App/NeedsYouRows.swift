@@ -74,6 +74,7 @@ struct NeedsYouCard: View {
         .onChange(of: pending) { _, isPending in
             expanded = isPending
         }
+        .needsYouFollowsFocus($expanded)
     }
 
     @ViewBuilder
