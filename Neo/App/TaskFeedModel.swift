@@ -428,6 +428,81 @@ final class TaskFeedModel {
         roster.routinesFocus = entry.title
         roster.routinesBot = entry.bot
     }
+
+    /// Reads a stored session's transcript once so Needs You's Earlier cards can show the same
+    /// nested produced items when expanded.
+    func loadSessionArtifacts(sessionID: String, profile: String, title: String?) async {
+        guard artifacts[sessionID] == nil, !unreadableDetails.contains(sessionID),
+              let roster = workspace?.roster else { return }
+        do {
+            let transcript = try await roster.transcript(storedSessionID: sessionID, profile: profile)
+            let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: title ?? "")
+            artifacts[sessionID] = detail.artifacts
+            if !detail.createdSkills.isEmpty || createdSkills[sessionID] == nil {
+                createdSkills[sessionID] = detail.createdSkills
+            }
+        } catch {
+            unreadableDetails.insert(sessionID)
+        }
+    }
+
+    /// Nested artifacts, files, links, spawned Board cards, and learned skills linked to one session.
+    func children(forSession sessionID: String) -> [TaskFeedEntry.Child] {
+        var result: [TaskFeedEntry.Child] = []
+        var seen = Set<String>()
+        func add(_ child: TaskFeedEntry.Child) {
+            if seen.insert(child.id).inserted { result.append(child) }
+        }
+        for item in artifacts[sessionID] ?? [] {
+            guard !item.fromPerson else { continue }
+            switch item.kind {
+            case .artifact:
+                add(.init(id: "artifact:\(item.ref)", title: item.title,
+                          kind: .artifact(format: item.format, ref: item.ref, versions: item.versions)))
+            case .file:
+                add(.init(id: "file:\(item.ref)", title: item.title,
+                          kind: .file(format: item.format, path: item.ref, media: nil)))
+            case .picture:
+                add(.init(id: "media:\(item.ref)", title: item.title,
+                          kind: .file(format: item.format, path: item.ref, media: .picture)))
+            case .video:
+                add(.init(id: "media:\(item.ref)", title: item.title,
+                          kind: .file(format: item.format, path: item.ref, media: .video)))
+            case .link:
+                add(.init(id: "link:\(item.ref)", title: item.title,
+                          kind: .link(host: item.format, url: item.ref)))
+            }
+        }
+        for placed in cards where placed.card.sessionID == sessionID {
+            let ref = TaskFeedEntry.CardRef(board: placed.board, id: placed.card.id, projectID: placed.projectID)
+            add(.init(id: "card:\(placed.board):\(placed.card.id)", title: placed.card.title,
+                      kind: .card(ref, column: placed.card.column)))
+        }
+        for skill in createdSkills[sessionID] ?? [] {
+            add(.init(id: "skill:\(skill)", title: skill, kind: .skill(name: skill)))
+        }
+        return result
+    }
+
+    /// Routes a tap on a nested child card outside Tasks (e.g., from an expanded Needs You Earlier card).
+    func openChild(_ child: TaskFeedEntry.Child, sessionID: String?, profile: String, title: String?, openURL: (URL) -> Void) {
+        switch child.kind {
+        case .file(_, let path, _):
+            if let sessionID {
+                openFile(path: path, sessionID: sessionID, profile: profile, title: title)
+            }
+        case .artifact, .output, .skill:
+            if let sessionID {
+                openChat(sessionID, profile: profile, title: title)
+            }
+        case .link(_, let raw):
+            if let url = URL(string: raw), WebLink.isWeb(url) { openURL(url) }
+        case .helper(let helperSession, _):
+            openChat(helperSession, profile: profile, title: child.title)
+        case .card(let ref, _):
+            openCard(ref)
+        }
+    }
 }
 
 extension AppModel {

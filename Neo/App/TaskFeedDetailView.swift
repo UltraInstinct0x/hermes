@@ -9,6 +9,7 @@ struct TaskFeedDetailView: View {
     let model: TaskFeedModel
     let workspace: BotWorkspace
     let entryID: String
+    var onBack: (() -> Void)? = nil
 
     @Environment(AppModel.self) private var app
     @Environment(\.calendar) private var calendar
@@ -44,6 +45,18 @@ struct TaskFeedDetailView: View {
         } ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                if let onBack {
+                    Button {
+                        onBack()
+                    } label: {
+                        Label("Tasks", systemImage: "chevron.left")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .accessibilityIdentifier("tasks.detailBack")
+                }
                 header(entry)
                 wokeFor(entry)
                 if entry.sessionID != nil, detail == nil, conversation == nil,

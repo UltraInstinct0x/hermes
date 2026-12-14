@@ -48,8 +48,20 @@ struct NeedsYouCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var expanded = false
+    @Environment(\.openURL) private var openURL
+    @State private var expanded: Bool
     @State private var actionCount = 0
+
+    init(app: AppModel, row: LedgerRow, windowID: UUID?, pending: Bool = false, hubDate: Date? = nil) {
+        self.app = app
+        self.row = row
+        self.windowID = windowID
+        self.pending = pending
+        self.hubDate = hubDate
+        // Items that still need attention open expanded so their review block and actions are
+        // immediately visible; Earlier cards start collapsed and reveal their status tree on tap.
+        _expanded = State(initialValue: pending)
+    }
 
     private var feed: NeedsYouFeed { app.needsYou }
 
@@ -58,6 +70,9 @@ struct NeedsYouCard: View {
             actions
         }
         .sensoryFeedback(.selection, trigger: actionCount)
+        .onChange(of: pending) { _, isPending in
+            expanded = isPending
+        }
     }
 
     @ViewBuilder
@@ -142,7 +157,9 @@ struct NeedsYouCard: View {
         let chat = names?.chat ?? row.chatSessionID.flatMap { id in
             workspace?.session(forKey: workspace?.unreadKey(forStoredSession: id) ?? id)?.displayTitle
         }
-        let isExpanded = pending && expanded
+        let isExpanded = expanded
+        let taskFeed = workspace.map { app.taskFeed(for: $0) }
+        let children = (!pending && isExpanded) ? (row.chatSessionID.flatMap { taskFeed?.children(forSession: $0) } ?? []) : []
         let summary = VStack(alignment: .leading, spacing: hubDate == nil ? 5 : 8) {
             if hubDate == nil {
                 HStack(spacing: 6) {
@@ -164,9 +181,14 @@ struct NeedsYouCard: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("needsYou.request")
             } else {
-                TagLabel(title: title(row), symbol: row.kind == "approval" ? "exclamationmark.shield" : "questionmark.bubble",
-                         style: pending ? .warning : .neutral)
-                    .accessibilityIdentifier("needsYou.request")
+                HStack(spacing: 8) {
+                    if !pending {
+                        TaskFeedStatusIndicator(status: earlierStatus(row))
+                    }
+                    TagLabel(title: title(row), symbol: row.kind == "approval" ? "exclamationmark.shield" : "questionmark.bubble",
+                             style: pending ? .warning : .neutral)
+                        .accessibilityIdentifier("needsYou.request")
+                }
             }
             if isExpanded, let command = names?.approval?.command {
                 if hubDate == nil {
@@ -206,33 +228,58 @@ struct NeedsYouCard: View {
             }
         }
         let card = VStack(alignment: .leading, spacing: 12) {
-            if pending {
-                Button {
-                    withAnimation(hubDate != nil && !reduceMotion ? Theme.cardMotion : nil) { expanded.toggle() }
-                } label: {
-                    HStack(alignment: .top, spacing: 8) {
-                        summary.frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Theme.secondaryText)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
+            Button {
+                withAnimation(hubDate != nil && !reduceMotion ? Theme.cardMotion : nil) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    summary.frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
-                .accessibilityHint(isExpanded ? String(localized: "Hides request actions") : String(localized: "Shows request actions"))
-                .accessibilityIdentifier("needsYou.expand")
-                if isExpanded {
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityHint(
+                pending
+                    ? (isExpanded ? String(localized: "Hides request actions") : String(localized: "Shows request actions"))
+                    : (isExpanded ? String(localized: "Hides produced items") : String(localized: "Shows produced items"))
+            )
+            .accessibilityIdentifier(pending ? "needsYou.expand" : "needsYou.earlierExpand")
+            if isExpanded {
+                if pending {
                     if hubDate != nil { reviewBlock(names) }
                     actions()
+                } else {
+                    if !children.isEmpty, let taskFeed {
+                        TaskFeedChildTree(
+                            children: Array(children.prefix(4)),
+                            overflowCount: max(0, children.count - 4),
+                            trunkX: 11,
+                            branchWidth: 32,
+                            openChild: { child in
+                                taskFeed.openChild(child, sessionID: row.chatSessionID,
+                                                   profile: row.profileID ?? row.profile,
+                                                   title: chat) { openURL($0) }
+                            },
+                            openMore: {
+                                if let session = row.chatSessionID {
+                                    taskFeed.openChat(session, profile: row.profileID ?? row.profile, title: chat)
+                                }
+                            }
+                        )
+                    }
                 }
-            } else {
-                summary
             }
             if let hubDate {
                 sourceLine(asker: asker, chat: chat, workspace: workspace, date: hubDate)
             }
+        }
+        .task(id: !pending && isExpanded) {
+            guard !pending, isExpanded, let session = row.chatSessionID, let taskFeed else { return }
+            await taskFeed.loadSessionArtifacts(sessionID: session, profile: row.profileID ?? row.profile, title: chat)
         }
         return Group {
             if hubDate != nil {
@@ -305,6 +352,14 @@ struct NeedsYouCard: View {
         case "clarify": String(localized: "Question")
         case "sudo", "secret": String(localized: "Password needed")
         default: String(localized: "Request")
+        }
+    }
+
+    private func earlierStatus(_ row: LedgerRow) -> TaskFeedStatus {
+        switch row.state {
+        case "answered", "settled": .readyForReview
+        case "expired", "lost_on_restart": .failed
+        default: .idle
         }
     }
 

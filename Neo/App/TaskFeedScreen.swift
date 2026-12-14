@@ -20,10 +20,45 @@ struct TaskFeedScreen: View {
 
     var body: some View {
         let model = model
+        #if os(macOS)
+        Group {
+            if let id = opened {
+                TaskFeedDetailView(model: model, workspace: workspace, entryID: id) {
+                    opened = nil
+                }
+            } else {
+                feedView(model: model)
+            }
+        }
+        .onAppear { model.start() }
+        .onDisappear { model.stop() }
+        .onChange(of: workspace.roster?.isConnected) { _, connected in
+            if connected == true { Task { await model.refresh() } }
+        }
+        .navigationDestination(isPresented: $showsRoutines) {
+            RoutineBoardScreen(workspace: workspace)
+        }
+        #else
+        feedView(model: model)
+            .onAppear { model.start() }
+            .onDisappear { model.stop() }
+            .onChange(of: workspace.roster?.isConnected) { _, connected in
+                if connected == true { Task { await model.refresh() } }
+            }
+            .navigationDestination(item: $opened) { id in
+                TaskFeedDetailView(model: model, workspace: workspace, entryID: id)
+            }
+            .navigationDestination(isPresented: $showsRoutines) {
+                RoutineBoardScreen(workspace: workspace)
+            }
+        #endif
+    }
+
+    private func feedView(model: TaskFeedModel) -> some View {
         let now = Date.now
         let entries = model.entries(app: app, now: now, calendar: calendar)
         let sections = TaskFeedSections.sections(entries, now: now, calendar: calendar)
-        ScrollView {
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if workspace.roster == nil {
                     unlinked
@@ -69,17 +104,6 @@ struct TaskFeedScreen: View {
         .neoPlaceScroll("tasks.\(workspace.id)")
         .accessibilityIdentifier("tasks.feedContent")
         .refreshable { await model.refresh() }
-        .onAppear { model.start() }
-        .onDisappear { model.stop() }
-        .onChange(of: workspace.roster?.isConnected) { _, connected in
-            if connected == true { Task { await model.refresh() } }
-        }
-        .navigationDestination(item: $opened) { id in
-            TaskFeedDetailView(model: model, workspace: workspace, entryID: id)
-        }
-        .navigationDestination(isPresented: $showsRoutines) {
-            RoutineBoardScreen(workspace: workspace)
-        }
     }
 
     private var routinesRow: some View {
