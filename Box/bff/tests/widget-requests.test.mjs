@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createWidgetRequests, waitingWidgetEvents } from '../widget-requests.mjs'
+import { createWidgetRequests, waitingWidgetEvents, widgetOutcome, widgetStoreDir } from '../widget-requests.mjs'
 import { normalizeEvent } from '../push-planner.mjs'
 
 const NOW_S = 1_800_000_000
@@ -15,7 +15,7 @@ function choice(id, changes = {}, record = {}) {
     id,
     revisions: [{ id, rev: 1, type: 'choice', title: 'Flights to San Francisco', question: 'Which flight?',
       options: [{ id: 'a', label: 'UA 1187' }, { id: 'b', label: 'DL 1213' }], ...changes }],
-    answered: {}, producer: { bot: 'hermesbot', name: 'Hermesbot' }, session_id: 'sess-1', created_at: NOW_S - 60,
+    answered: {}, producer: { bot: 'ops', name: 'Ops' }, session_id: 'sess-1', created_at: NOW_S - 60,
     ...record,
   }
 }
@@ -29,7 +29,7 @@ test('an open question becomes a request event that opens the app', () => {
   const event = events.get('widget-w_flights01-1')
   assert.equal(events.size, 1)
   assert.equal(event.kind, 'clarify')
-  assert.equal(event.profile, 'hermesbot')
+  assert.equal(event.profile, 'ops')
   assert.equal(event.sessionId, 'sess-1')
   assert.equal(event.needsApp, true)
   assert.deepEqual(event.choices, [])
@@ -80,4 +80,27 @@ test('the poller announces new questions once and resolves the ones that stop wa
   await poller.poll()
   assert.deepEqual(sent.at(-1), { type: 'request.resolved', requestId: 'widget-w_flights01-1', outcome: 'answeredElsewhere' })
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('the store is read from the Hermes root, also when the BFF runs as a profile', () => {
+  assert.equal(widgetStoreDir('/home/u/.hermes'), path.join('/home/u/.hermes', 'widgets'))
+  assert.equal(widgetStoreDir('/home/u/.hermes/profiles/ops'), path.join('/home/u/.hermes', 'widgets'))
+})
+
+test('every outcome a question stops with is one the planner keeps', () => {
+  const records = new Map([
+    ['w_answered01', { ...choice('w_answered01'), answered: { 1: { at: NOW_S } } }],
+    ['w_expired001', choice('w_expired001', { expires_at: new Date((NOW_S - 1) * 1000).toISOString() })],
+  ])
+  const outcomes = [
+    widgetOutcome(records, 'widget-w_answered01-1', NOW_S),
+    widgetOutcome(records, 'widget-w_expired001-1', NOW_S),
+    widgetOutcome(records, 'widget-w_missing001-1', NOW_S),
+  ]
+  assert.deepEqual(outcomes, ['answeredElsewhere', 'expired', 'noLongerWaiting'])
+  for (const [index, outcome] of outcomes.entries()) {
+    const result = normalizeEvent({ type: 'request.resolved', requestId: `widget-w_x${index}abcdefg-1`, outcome })
+    assert.equal(result.ok, true)
+    assert.equal(result.event.outcome, outcome)
+  }
 })

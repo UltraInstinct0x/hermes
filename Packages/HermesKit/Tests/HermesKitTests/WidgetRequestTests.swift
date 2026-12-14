@@ -14,7 +14,7 @@ struct WidgetRequestTests {
             "id": "w_flights21", "rev": 1, "type": "choice", "style": "list", "select": "one", "other": false,
             "title": "Flights to San Francisco", "question": "Which flight should I book for Tuesday?",
             "options": .array(labels.map(JSONValue.string)), "details": .array(details.map(JSONValue.string)),
-            "bot": "hermesbot", "bot_name": "Hermesbot",
+            "bot": "ops", "bot_name": "Ops",
             "session_id": "20261001_120000_abcdef", "platform": "local", "created_at": 1_800_000_000,
             "private": false, "requires_signature": false, "state": "open",
         ]
@@ -34,7 +34,7 @@ struct WidgetRequestTests {
         #expect(request.question == "Which flight should I book for Tuesday?")
         #expect(request.options == labels)
         #expect(request.details == details)
-        #expect(request.profile == "hermesbot")
+        #expect(request.profile == "ops")
         #expect(request.sessionID == "20261001_120000_abcdef")
         #expect(request.createdAt == Date(timeIntervalSince1970: 1_800_000_000))
         #expect(request.state == .open)
@@ -153,7 +153,7 @@ struct WidgetRequestTests {
 
     @Test func aQuestionTheCardAnswersIsAnsweredOnTheWatch() throws {
         let request = try #require(WidgetRequest(json: entry(), gateway: gateway))
-        let card = WatchCompanion.RequestCard(widget: request, source: "Hermesbot · Flights to San Francisco")
+        let card = WatchCompanion.RequestCard(widget: request, source: "Ops · Flights to San Francisco")
         #expect(card.id.widget == request.id && card.id.requestID == "widget-w_flights21-1")
         guard case .clarify(let questions) = card.content else { Issue.record("not a question"); return }
         #expect(questions.first?.choices == labels && questions.first?.multiSelect == false)
@@ -175,7 +175,7 @@ struct WidgetRequestTests {
         ]
         for change in cases {
             let request = try #require(WidgetRequest(json: entry(change), gateway: gateway))
-            let card = WatchCompanion.RequestCard(widget: request, source: "Hermesbot")
+            let card = WatchCompanion.RequestCard(widget: request, source: "Ops")
             #expect(card.content == .openOnPhone(isApproval: request.type == "approval"), "\(change)")
         }
     }

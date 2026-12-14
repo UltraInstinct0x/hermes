@@ -104,11 +104,21 @@ export function widgetOutcome(records, requestId, nowS) {
 }
 
 /**
+ * The widget store's folder. The plugin keeps it in the Hermes root (`get_default_hermes_root()`), while the
+ * BFF may run with `HERMES_HOME` set to a profile (`<root>/profiles/<name>`), whose own home has none.
+ */
+export function widgetStoreDir(hermesHome) {
+  const home = path.resolve(hermesHome)
+  const parent = path.dirname(home)
+  return path.basename(parent) === 'profiles' ? path.join(path.dirname(parent), 'widgets') : path.join(home, 'widgets')
+}
+
+/**
  * Polls the store and sends the differences to `intake` (the APNs push's). The first read after a start
  * announces everything waiting, as the planner keeps no requests across a restart.
  */
 export function createWidgetRequests({ hermesHome, intake, now = Date.now, log = () => {}, pollMs = WIDGET_POLL_MS }) {
-  const dir = path.join(hermesHome, 'widgets')
+  const dir = widgetStoreDir(hermesHome)
   let known = new Set()
   let timer = null
   let busy = false
