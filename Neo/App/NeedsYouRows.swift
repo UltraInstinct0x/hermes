@@ -50,6 +50,7 @@ struct NeedsYouCard: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) private var openURL
     @State private var expanded: Bool
+    @State private var loadingChildren = false
     @State private var actionCount = 0
 
     init(app: AppModel, row: LedgerRow, windowID: UUID?, pending: Bool = false, hubDate: Date? = nil) {
@@ -271,6 +272,10 @@ struct NeedsYouCard: View {
                                 }
                             }
                         )
+                    } else if !loadingChildren {
+                        Text("No produced items")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
                     }
                 }
             }
@@ -280,6 +285,8 @@ struct NeedsYouCard: View {
         }
         .task(id: !pending && isExpanded) {
             guard !pending, isExpanded, let session = row.chatSessionID, let taskFeed else { return }
+            loadingChildren = true
+            defer { loadingChildren = false }
             await taskFeed.loadSessionArtifacts(sessionID: session, profile: row.profileID ?? row.profile, title: chat)
         }
         return Group {

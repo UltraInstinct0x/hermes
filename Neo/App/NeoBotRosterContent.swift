@@ -40,6 +40,7 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                 NeedsYouRows(app: app, windowID: router?.windowID, pendingRows: requests)
                 ForEach(widgets) { request in
                     NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
+                        .padding(.vertical, 6)
                         .modifier(SidebarRowInsets())
                 }
                 #if os(iOS)
@@ -83,6 +84,7 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                 SidebarSectionTitle(title: String(localized: "Earlier"))
                 ForEach(widgetReceipts) { receipt in
                     NeedsYouWidgetReceipt(app: app, receipt: receipt, windowID: router?.windowID)
+                        .padding(.vertical, 6)
                         .modifier(SidebarRowInsets())
                 }
             }

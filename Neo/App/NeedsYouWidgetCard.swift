@@ -123,6 +123,7 @@ struct NeedsYouWidgetReceipt: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @State private var expanded = false
+    @State private var loadingChildren = false
 
     var body: some View {
         let workspace = app.workspaces[receipt.request.id.gateway]
@@ -142,17 +143,7 @@ struct NeedsYouWidgetReceipt: View {
                         Text(VisibleText.of(receipt.request.title ?? String(localized: "Private request")))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.secondaryText)
-                        if let question = receipt.request.question {
-                            Text(VisibleText.of(question))
-                                .font(.footnote)
-                                .foregroundStyle(Theme.secondaryText)
-                                .lineLimit(expanded ? nil : 3)
-                        }
-                        if let answer = receipt.answer {
-                            Text("You answered: \(VisibleText.of(answer))")
-                                .font(.footnote)
-                                .accessibilityIdentifier("needsYou.widgetSentAnswer")
-                        }
+                            .multilineTextAlignment(.leading)
                         Label(receipt.line, systemImage: "checkmark.circle")
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(Theme.secondaryText)
@@ -167,26 +158,49 @@ struct NeedsYouWidgetReceipt: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityHint(expanded ? String(localized: "Hides request details") : String(localized: "Shows request details"))
             .accessibilityIdentifier("needsYou.widgetReceiptExpand")
-            if expanded, !children.isEmpty, let taskFeed {
-                let profile = receipt.request.profile ?? "default"
-                TaskFeedChildTree(
-                    children: Array(children.prefix(4)),
-                    overflowCount: max(0, children.count - 4),
-                    trunkX: 11,
-                    branchWidth: 32,
-                    openChild: { child in
-                        taskFeed.openChild(child, sessionID: receipt.request.sessionID,
-                                           profile: profile, title: receipt.request.title,
-                                           app: app, windowID: windowID) { openURL($0) }
-                    },
-                    openMore: {
-                        if let session = receipt.request.sessionID {
-                            if let workspace { app.select(workspace.id, in: windowID) }
-                            taskFeed.openChat(session, profile: profile, title: receipt.request.title)
-                        }
+            if expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let question = receipt.request.question {
+                        Text(VisibleText.of(question))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                )
+                    if let answer = receipt.answer {
+                        Text("You answered: \(VisibleText.of(answer))")
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("needsYou.widgetSentAnswer")
+                    }
+                    if !children.isEmpty, let taskFeed {
+                        let profile = receipt.request.profile ?? "default"
+                        TaskFeedChildTree(
+                            children: Array(children.prefix(4)),
+                            overflowCount: max(0, children.count - 4),
+                            trunkX: 11,
+                            branchWidth: 32,
+                            openChild: { child in
+                                taskFeed.openChild(child, sessionID: receipt.request.sessionID,
+                                                   profile: profile, title: receipt.request.title,
+                                                   app: app, windowID: windowID) { openURL($0) }
+                            },
+                            openMore: {
+                                if let session = receipt.request.sessionID {
+                                    if let workspace { app.select(workspace.id, in: windowID) }
+                                    taskFeed.openChat(session, profile: profile, title: receipt.request.title)
+                                }
+                            }
+                        )
+                    } else if receipt.request.question == nil, receipt.answer == nil, !loadingChildren {
+                        Text("No additional details")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                }
+                .accessibilityIdentifier("needsYou.widgetReceiptDetails")
             }
             NeedsYouWidgetSource(app: app, request: receipt.request, date: receipt.date, windowID: windowID)
         }
@@ -196,6 +210,8 @@ struct NeedsYouWidgetReceipt: View {
         .accessibilityIdentifier("needsYou.widgetReceipt")
         .task(id: expanded) {
             guard expanded, let session = receipt.request.sessionID, let taskFeed else { return }
+            loadingChildren = true
+            defer { loadingChildren = false }
             await taskFeed.loadSessionArtifacts(sessionID: session,
                                                 profile: receipt.request.profile ?? "default",
                                                 title: receipt.request.title)
