@@ -71,3 +71,13 @@ card back to Ready, after the iPhone checks that the card still waits on the sam
 the card was answered elsewhere, moved or asked something new, the Watch says it is no longer
 pending. A Board the iPhone couldn't read, or one that doesn't answer within 15 seconds, marks the
 list as partly checked; the chat requests already checked still show.
+
+Widget questions ([Neo requests](neo-requests.md), Widget questions) are listed after them, from
+every Bot and chat, hidden Bot Chats included, with the Bot and the title as the source (a private
+one says only "Private request"). A single-select question that Needs You answers on its card,
+with labels that tell its options apart, shows its options; picking one goes through the same
+check and the same answer message as the card, so a changed, replaced or answered question says it
+is no longer pending. A typed answer isn't sent: it belongs in the chat. An approval, a form, a
+private widget, one with an answer behind Face ID, a multi-select or a longer list says to open it
+on the iPhone. A gateway whose questions couldn't be read within 15 seconds marks the list as
+partly checked.

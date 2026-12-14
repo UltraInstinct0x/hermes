@@ -66,7 +66,7 @@ final class NeedsYouBoardFeed {
     /// so a Board that stalls must not hold back the chat requests already checked: past this the
     /// list keeps the cards from the last read and is marked incomplete, and the read finishes
     /// for the hub.
-    private static let watchReadBudget: Duration = .seconds(15)
+    static let watchReadBudget: Duration = .seconds(15)
 
     /// The Watch's rows: every waiting card, after a fresh read, and whether a Board couldn't be read
     /// (or didn't answer in time).
@@ -81,7 +81,7 @@ final class NeedsYouBoardFeed {
     }
 
     /// Whether `task` finishes within `budget`; it keeps running either way.
-    private static func finishes(_ task: Task<Void, Never>, within budget: Duration) async -> Bool {
+    static func finishes(_ task: Task<Void, Never>, within budget: Duration) async -> Bool {
         let race = Race()
         return await withCheckedContinuation { continuation in
             race.continuation = continuation

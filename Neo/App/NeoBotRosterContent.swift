@@ -16,12 +16,22 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
     var body: some View {
         let requests = workspace.botInboxFilter == .needsYou
             ? app.needsYou.pendingRows(in: workspace, app: app, matching: query) : []
-        let represented = Set(requests.map { $0.profileID ?? $0.profile })
+        // Widget questions for the gateway's listed Bots, as the hub shows them (`docs/neo-requests.md`).
+        let listed = Set((roster.visibleBots).filter { $0.matchesInboxQuery(query) }.map(\.name))
+        let widgets = workspace.botInboxFilter == .needsYou
+            ? app.needsYouWidgets.requests(in: workspace, profiles: listed) : []
+        let widgetReceipts = workspace.botInboxFilter == .needsYou
+            ? app.needsYouWidgets.receipts.filter { $0.id.gateway == workspace.id && listed.contains($0.request.profile ?? "default") } : []
+        let represented = Set(requests.map { $0.profileID ?? $0.profile } + widgets.map { $0.profile ?? "default" })
         let visible = workspace.inboxBots.filter { $0.matchesInboxQuery(query) && !represented.contains($0.name) }
         let hidden = workspace.botInboxFilter == .all ? roster.hiddenBots.filter { $0.matchesInboxQuery(query) } : []
         Group {
             if workspace.botInboxFilter == .needsYou {
                 NeedsYouRows(app: app, windowID: router?.windowID, pendingRows: requests)
+                ForEach(widgets) { request in
+                    NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
+                        .modifier(SidebarRowInsets())
+                }
             }
             let rooms = workspace.inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
             if !visible.isEmpty || !rooms.isEmpty {
@@ -35,7 +45,7 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                     botRow(bot)
                 }
             }
-            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, roster.state.isOnline {
+            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, widgets.isEmpty, roster.state.isOnline {
                 Group {
                     if query.isEmpty {
                         CaughtUpState(filter: workspace.botInboxFilter, bots: true)
@@ -49,6 +59,13 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                 }
                 .modifier(SidebarRowInsets())
                 .accessibilityIdentifier("bots.filter.empty")
+            }
+            if !widgetReceipts.isEmpty {
+                SidebarSectionTitle(title: String(localized: "Earlier"))
+                ForEach(widgetReceipts) { receipt in
+                    NeedsYouWidgetReceipt(app: app, receipt: receipt, windowID: router?.windowID)
+                        .modifier(SidebarRowInsets())
+                }
             }
             if !hidden.isEmpty {
                 hiddenToggle(hidden.count)

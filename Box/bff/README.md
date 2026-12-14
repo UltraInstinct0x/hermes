@@ -194,6 +194,10 @@ The design, limits and payloads are in `specs/S22-push-and-always-on.md`. Moving
   the owner dismissed it) and the call morph.
 - Inputs: `Tools/hermes-bot-push` (request events) and the call hub (`BFF_EVENT_URL`, call events), both to
   `POST /bff/internal/push-event` with the intake secret.
+- `widget-requests.mjs`: widget questions (an approval, a `choice` question or a form a Bot asked with a widget) never
+  reach the ledger, so every 10 s the BFF reads `$HERMES_HOME/widgets/w_*.json` as `/app-widgets open` decides what
+  waits and hands the planner `request.opened` (`widget-<id>-<rev>`, `clarify`, `needsApp`, no choices: they open the
+  chat) and `request.resolved`. A private widget's words are "Private request". Nothing is logged but counts and codes.
 - S25 (`specs/S25-live-activity-session-summary.md`): `running-summary.mjs` words the base bubble's running rows
   (at most 2 plus `+N more`) from the plugin's `running.state` snapshots (one per Hermes process, dropped after 3
   silent minutes). A paired phone's `POST /bff/presence` beat marks its app in front for 90 s: no base update goes to

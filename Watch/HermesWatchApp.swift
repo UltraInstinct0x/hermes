@@ -369,7 +369,8 @@ private struct WatchRequestDetail: View {
                 }
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
-            if !question.multiSelect {
+            // A widget question takes one of its options: a typed answer belongs in its chat.
+            if !question.multiSelect, card.id.widget == nil {
                 TextField(question.choices.isEmpty ? "Your answer" : "Other answer", text: typedAnswer(for: question))
             }
             Button(last ? "Send" : "Next") {

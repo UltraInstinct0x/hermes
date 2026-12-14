@@ -98,7 +98,11 @@ EXAMPLES = HERE.parent.parent / "Packages/HermesKit/Sources/HermesKit/Widgets/Sp
 VERSION = "1.6.1"
 # The installed plugin: version "1.5.0" plays one without `client`; `open` False plays upstream's copy,
 # which has no `/app-widgets open` (Neo's copy has it).
-PLUGIN = {"version": VERSION, "open": True}
+# `platform`: the chat's platform as Hermes binds it (`HERMES_SESSION_PLATFORM`): the app sends its commands
+# through a Bot's open Bot Chat, which Hermes binds as `gui`; a messaging platform plays a refused chat.
+PLUGIN = {"version": VERSION, "open": True, "platform": "gui"}
+# The app's own chats, as the plugin's core.py allows its commands (`APP_SURFACES`).
+APP_SURFACES = ("cli", "tui", "gui", "desktop", "local", "api_server")
 # `/app-widgets open` (docs/widgets.md §11), as the plugin's core.py lists them.
 ASKING_TYPES = ("approval", "choice", "form")
 OPEN_LIMIT, RECENT_LIMIT, RECENT_S = 50, 20, 86400
@@ -659,6 +663,9 @@ def command(raw):
             raise ValueError("arguments must be a JSON object")
     except ValueError as exc:
         return dump({"ok": False, "error": str(exc)})
+    platform = str(PLUGIN.get("platform") or "").lower()
+    if name in ("session", "client", "room", "open", "keys.register", "keys.remove") and platform and platform not in APP_SURFACES:
+        return dump({"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"})
     with LOCK:
         if name == "session":
             # One chat by both ids, or every chat the app knows (`session_ids`, up to 500), as 1.1.1 takes them.

@@ -150,4 +150,42 @@ struct WidgetRequestTests {
         #expect(request.answer(option: 0, in: payload) == nil)
         #expect(!request.isStillAsked(by: WidgetRequest(json: entry(["requires_signature": true]), gateway: gateway)))
     }
+
+    @Test func aQuestionTheCardAnswersIsAnsweredOnTheWatch() throws {
+        let request = try #require(WidgetRequest(json: entry(), gateway: gateway))
+        let card = WatchCompanion.RequestCard(widget: request, source: "Hermesbot · Flights to San Francisco")
+        #expect(card.id.widget == request.id && card.id.requestID == "widget-w_flights21-1")
+        guard case .clarify(let questions) = card.content else { Issue.record("not a question"); return }
+        #expect(questions.first?.choices == labels && questions.first?.multiSelect == false)
+        #expect(card.widgetOption(for: .clarify(["choice": .text(labels[1])])) == 1)
+        // A typed answer belongs in the chat.
+        #expect(card.widgetOption(for: .clarify(["choice": .text("Something else")])) == nil)
+        // Codable, as the Watch link sends it.
+        let decoded = try JSONDecoder().decode(WatchCompanion.RequestCard.self, from: JSONEncoder().encode(card))
+        #expect(decoded == card)
+    }
+
+    @Test func otherWidgetQuestionsOpenOnTheIPhone() throws {
+        let cases: [[String: JSONValue]] = [
+            ["type": "approval", "style": .null, "options": .array([])],
+            ["private": true],
+            ["requires_signature": true],
+            ["select": "many"],
+            ["options": .array(["Same", "Same"]), "details": .array(["One", "Two"])],
+        ]
+        for change in cases {
+            let request = try #require(WidgetRequest(json: entry(change), gateway: gateway))
+            let card = WatchCompanion.RequestCard(widget: request, source: "Hermesbot")
+            #expect(card.content == .openOnPhone(isApproval: request.type == "approval"), "\(change)")
+        }
+    }
+
+    @Test func widgetCardsJoinTheWatchList() {
+        let chat = WatchCompanion.RequestCard(requestID: "r1", source: "Ops", content: .openOnPhone(isApproval: true))
+        let widget = WatchCompanion.RequestCard(requestID: "w1", source: "Ops", content: .openOnPhone(isApproval: false))
+        #expect(WatchCompanion.Response.merging(.openRequests([chat], incomplete: false), widgetCards: [widget], widgetsIncomplete: false)
+                == .openRequests([chat, widget], incomplete: false))
+        #expect(WatchCompanion.Response.merging(.unavailable, widgetCards: [widget], widgetsIncomplete: false)
+                == .openRequests([widget], incomplete: true))
+    }
 }

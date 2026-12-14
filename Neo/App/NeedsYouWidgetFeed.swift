@@ -1,5 +1,6 @@
 import Foundation
 import HermesKit
+import HermesPush
 import Observation
 import os
 
@@ -34,15 +35,19 @@ final class NeedsYouWidgetFeed {
     /// What the gateways report settled in the last day.
     private var settled: [WidgetRequest] = []
 
+    /// Called when the waiting questions change: the Watch is told to read them again, and the app
+    /// badge follows (`docs/neo-requests.md`, Widget questions).
+    @ObservationIgnored var requestsDidChange: (() -> Void)?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var needsRefresh = false
     @ObservationIgnored private var latestWorkspaces: [BotWorkspace] = []
     private nonisolated static let log = Logger(subsystem: "co.caffeinatedcode.hermes", category: "needs-you-widgets")
 
-    /// Earlier: this device's answers, then what settled elsewhere, one entry per question.
+    /// Earlier: this device's answers, then what settled elsewhere, one entry per question: the
+    /// Bot's later revision of a question answered here (it resolves it) doesn't add a second.
     var receipts: [Receipt] {
-        let mine = Set(sent.map(\.id))
-        return sent + settled.filter { !mine.contains($0.id) }.map {
+        let mine = Set(sent.map { "\($0.id.gateway):\($0.id.widget)" })
+        return sent + settled.filter { !mine.contains("\($0.id.gateway):\($0.id.widget)") }.map {
             Receipt(request: $0, answer: nil, line: Self.line(for: $0), date: $0.settledAt ?? $0.createdAt)
         }
     }
@@ -104,12 +109,73 @@ final class NeedsYouWidgetFeed {
         guard !Task.isCancelled else { return }
         // An answer this device just sent reads as open until the Bot claims it.
         let mine = Set(sent.map(\.id))
-        requests = found.filter { !mine.contains($0.id) }.sorted { $0.createdAt > $1.createdAt }
+        let waiting = found.filter { !mine.contains($0.id) }.sorted { $0.createdAt > $1.createdAt }
+        let changed = waiting.map(\.id) != requests.map(\.id)
+        requests = waiting
         settled = done
         errors = errors.filter { id, _ in requests.contains { $0.id == id } }
         unreadGateways = unread
         hasLoaded = true
+        if changed { announceChange() }
     }
+
+    private func announceChange() {
+        requestsDidChange?()
+        #if HERMES_PUSH
+        Task { await PushCenter.shared.applyBadge() }
+        #endif
+    }
+
+    /// The questions for one gateway's Bots, as Bots → Needs You lists them: those asked by a Bot
+    /// in `profiles` (the gateway's own as `default`).
+    func requests(in workspace: BotWorkspace, profiles: Set<String>) -> [WidgetRequest] {
+        requests.filter { $0.id.gateway == workspace.id && profiles.contains($0.profile ?? "default") }
+    }
+
+    /// The questions waiting in a gateway, by the chat key the app counts them under (the badge's
+    /// `ShownRequests`), so a chat whose row also waits counts its questions once.
+    func shownRequests(in workspace: BotWorkspace) -> [String: [String]] {
+        var cards: [String: [String]] = [:]
+        for request in requests where request.id.gateway == workspace.id {
+            let key = request.sessionID.map { workspace.unreadKey(forStoredSession: $0) } ?? "widget:" + request.id.widget
+            cards[key, default: []].append("widget:\(request.id.widget):\(request.id.rev)")
+        }
+        return cards
+    }
+
+    // MARK: Watch
+
+    #if os(iOS)
+    /// The Watch's list (`docs/watch.md` §3): every waiting question, read again within the Watch's
+    /// budget, each answered there when the card would answer it inline, else opened on the iPhone.
+    func watchCards(_ workspaces: [BotWorkspace]) async -> (cards: [WatchCompanion.RequestCard], incomplete: Bool) {
+        let read = Task { await refresh(workspaces) }
+        let finished = await NeedsYouBoardFeed.finishes(read, within: NeedsYouBoardFeed.watchReadBudget)
+        let cards = requests.map { request in
+            WatchCompanion.RequestCard(widget: request, source: watchSource(request, in: workspaces))
+        }
+        return (cards, !finished || !unreadGateways.isEmpty)
+    }
+
+    /// A Watch answer: the option it picked, sent as the card sends it, after the same check.
+    func answerFromWatch(_ card: WatchCompanion.RequestCard, answer: WatchCompanion.RequestAnswer,
+                         app: AppModel) async -> WatchCompanion.AnswerStatus {
+        guard let id = card.id.widget else { return .noLongerPending }
+        guard let option = card.widgetOption(for: answer) else { return .invalidAnswer }
+        guard let request = requests.first(where: { $0.id == id }), request.answersOnWatch,
+              WatchCompanion.RequestCard(widget: request, source: card.source) == card else { return .noLongerPending }
+        guard await self.answer(request, option: option, app: app) else { return .unavailable }
+        return receipts.first { $0.id == id }?.answer == nil ? .noLongerPending : .sent
+    }
+
+    private func watchSource(_ request: WidgetRequest, in workspaces: [BotWorkspace]) -> String {
+        let bot = workspaces.first { $0.id == request.id.gateway }?.roster?.bot(named: request.profile ?? "default")
+        let asker = bot?.title ?? request.botName ?? request.profile ?? String(localized: "Hermes")
+        return [asker, request.title ?? (request.isPrivate ? String(localized: "Private request") : nil)]
+            .compactMap { $0 }.map(VisibleText.of).joined(separator: " · ")
+    }
+
+    #endif
 
     /// Sends the option at `index` as the question's answer. The widget is read again first, and the
     /// answer goes only while the same revision still waits with the same options; otherwise the card
@@ -172,6 +238,7 @@ final class NeedsYouWidgetFeed {
 
     private func settle(_ request: WidgetRequest, answer: String?, line: String) {
         requests.removeAll { $0.id == request.id }
+        announceChange()
         sent.removeAll { $0.id == request.id }
         sent.insert(Receipt(request: request, answer: answer, line: line, date: .now), at: 0)
         errors[request.id] = nil

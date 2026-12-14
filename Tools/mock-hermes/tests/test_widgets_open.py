@@ -95,3 +95,17 @@ class OpenCommand(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_a_bot_chat_bound_as_gui_reads_open(self):
+        # Neo sends `/app-widgets open` through a Bot's open Bot Chat, which Hermes binds as `gui`.
+        self.assertEqual(self.widgets.PLUGIN["platform"], "gui")
+        self.assertTrue(self.run_command()["ok"])
+        for platform in ("desktop", "tui", "cli", "local", "api_server"):
+            self.widgets.PLUGIN["platform"] = platform
+            self.assertTrue(self.run_command()["ok"], platform)
+
+    def test_a_messaging_chat_cant_read_open(self):
+        self.widgets.PLUGIN["platform"] = "telegram"
+        reply = self.run_command()
+        self.assertFalse(reply["ok"])
+        self.assertIn("not telegram", reply["error"])

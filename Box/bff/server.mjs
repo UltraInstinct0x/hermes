@@ -41,6 +41,7 @@ import { GATEWAY_REASONS, createGatewayRegistry, isTlsUrl, probeAllGateways, res
 import { createPairing, clearDeviceCookie, timingSafeEqualStr } from './pair.mjs'
 import { writePresence, readPresence, freshSurfaces, isDesktopActive } from './presence.mjs'
 import { createPusher } from './push.mjs'
+import { createWidgetRequests } from './widget-requests.mjs'
 import { createSealedPushRelay, resolveSealedPushRelay } from './sealed-push-relay.mjs'
 import { DEFAULT_MAX_BYTES, createNodeFetch, proxyRequest } from './proxy.mjs'
 import { buildGatewayRoster, buildSnapshot } from './snapshot.mjs'
@@ -260,6 +261,10 @@ export function createServer(config = loadConfig()) {
     probe: () => probeAllGateways(registry.entries, { fetchImpl: upstreamFetch }),
     liveHandles: () => pairing.listDevices().map((d) => d.id),
   })
+  // Widget questions join the request Live Activity: read from the widget store, as Needs You reads them.
+  const widgetRequests = apns.enabled
+    ? createWidgetRequests({ hermesHome: config.hermesHome, intake: (event) => apns.intake(event), now: config.now, log })
+    : null
   let sealedPushRelay
   if (config.sealedPush && apns.enabled) {
     try {
@@ -1245,6 +1250,7 @@ export function createServer(config = loadConfig()) {
         server.listen(port, host, resolve)
       })
       apns.start?.()
+      widgetRequests?.start()
       if (sealedPushRelay) {
         try {
           const address = await sealedPushRelay.listen(config.sealedPush.port)
@@ -1258,6 +1264,7 @@ export function createServer(config = loadConfig()) {
     async close() {
       await sealedPushRelay?.close()
       apns.close?.()
+      widgetRequests?.close()
       return new Promise((resolve) => {
         server.close(() => resolve())
         // Upgraded sockets are not tracked by close(); force them down so the
