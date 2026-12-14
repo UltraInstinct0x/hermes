@@ -8,9 +8,9 @@ Hermes Neo is a fork of [vburojevic/hermes](https://github.com/vburojevic/hermes
 
 **Home** is a Bot inbox. Open Needs You cards appear at the top only when there's something to answer. Tap a Bot to open its Bot Chat, or use its chevron to show recent sessions and subagents the gateway includes in its session list. Scheduled and automated runs aren't listed here.
 
-On iPhone and iPad, the gateway picker and Settings gear sit at the right of **Your Bots**. In compact layouts, Home has no separate top bar.
+In compact iOS layouts, Home, Chats, Library, Board, Projects, Skills, Tasks, Needs You and Routines share a top header with their own actions. Scroll down to hide it, scroll up to bring it back, or tap empty content to toggle it. When hidden it leaves no empty bar. Home's gateway picker and Settings gear sit beside **Home**; on regular iPad they stay beside **Your Bots**.
 
-On iPhone, the **Search or ask** Composer stays visible on Home, Tasks, Library, Needs You, Board, Projects, Skills and Routines. Scroll down and the active tab's icon slides to the left of the Composer while the other three shrink away. Scroll back up or tap that icon to restore the four slots. With Reduce Motion, they switch without moving. Typing filters Home, Tasks, Library and Needs You; sending asks the gateway's default Bot. Tasks and Needs You start a fresh management chat that archives after its first turn, keeping the transcript without adding it to recents.
+On iPhone, the **Search or ask** Composer stays visible on Home, Tasks, Library, Needs You, Board, Projects, Skills and Routines. Scroll down and the active tab's icon slides to the left of the Composer while the other three shrink away. Scroll back up or tap that icon to restore the four slots. With Reduce Motion, they switch without moving. Typing filters Home, Tasks, Library, Needs You and Skills; sending asks the gateway's default Bot. Tasks and Needs You start a fresh management chat that archives after its first turn, keeping the transcript without adding it to recents.
 
 Mac screenshots: [Home](docs/neo-media/bot-home-mac-light.webp) · [Tasks](docs/neo-media/composer-tasks-mac-light.webp) · [Library](docs/neo-media/composer-library-mac-light.webp) · [Needs You](docs/neo-media/composer-needs-you-mac-light.webp).
 

@@ -161,7 +161,8 @@ The eight glyphs are `chevron.left.forwardslash.chevron.right` (Code), `server.r
   from the name, without making it active), then Archived (Restore, Delete). Pull to refresh. On
   the Mac (`macAllProjects`) and iPad it is a grid of project cards (tile, name, folder in mono,
   chats, its time), the found folders, and New Project… in the toolbar; Archived is a link on the
-  Mac and a row on iPad. While the list loads, card skeletons (Mac and iPad) or four row skeletons
+  Mac and a row on iPad. On compact Neo, New Project is in the shared hideable Projects header.
+  While the list loads, card skeletons (Mac and iPad) or four row skeletons
   (iPhone) stand in, each read as one "Loading".
 - Chats mode has no home row; a project home is reached from its row or the chip (§3).
 

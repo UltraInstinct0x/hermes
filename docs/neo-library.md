@@ -11,7 +11,7 @@ under Tasks. Hermes Neo only (`Neo/App/Library*.swift`, the logic in HermesKit `
 The design is Library-Home, Library-Search and Library-Sources in the Neo design project.
 
 - **The root on iPhone** (Library-Home): the gateway menu (`GatewayMenuContent`, as the chat
-  list's) and Settings in the top bar, the large title "Library", then the pills **All, Media,
+  list's) and Settings beside **Library** in the shared compact header, then the pills **All, Media,
   Artifacts, Files, Links** (the one on filled with ink), then **Any Bot ▾** and **Any chat ▾**
   (`LibraryFilter`: a Bot, then one of its chats, newest first; each narrows everything below and
   the search). The shared "Search or ask" Composer at the bottom filters the Library index as

@@ -6,6 +6,7 @@ import SwiftUI
 /// next wake, then Now, Today and Yesterday. A row opens its run's detail in place.
 struct TaskFeedScreen: View {
     let workspace: BotWorkspace
+    var showsBack = false
 
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -50,7 +51,7 @@ struct TaskFeedScreen: View {
                 TaskFeedDetailView(model: model, workspace: workspace, entryID: id)
             }
             .navigationDestination(isPresented: $showsRoutines) {
-                RoutineBoardScreen(workspace: workspace)
+                RoutineBoardScreen(workspace: workspace, showsBack: true)
             }
         #endif
     }
@@ -109,7 +110,13 @@ struct TaskFeedScreen: View {
             .frame(maxWidth: 660, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            NeoHeaderTapSurface().frame(height: 44)
+            #endif
         }
+        #if os(iOS)
+        .neoScreenHeader("Tasks", id: "tasks.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack)
+        #endif
         .neoComposer(workspace: workspace, place: .tasks, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Tasks")

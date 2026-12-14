@@ -6,6 +6,8 @@ base; Neo bundle identifiers, signing settings, and targets belong in `neo.yml`.
 
 ## Needs You
 
+On compact iOS the hub uses the [shared hideable header](neo-interface.md#inbox-and-gateway-header).
+
 Open **Needs You** directly from either sidebar mode. The hub shows open approvals and questions
 across connected profiles and gateways, including chats not open on this device. Waiting chats
 not already represented by a request and group chats waiting for approval appear below them.

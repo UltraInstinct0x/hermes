@@ -256,6 +256,27 @@ public enum NeoSearchOrAsk {
     }
 }
 
+public struct NeoHeaderVisibility: Sendable {
+    public private(set) var isVisible = true
+    private var reference: Double?
+
+    public init() {}
+
+    public mutating func begin(at position: Double) { reference = position }
+
+    public mutating func end() { reference = nil }
+
+    public mutating func toggle() { isVisible.toggle() }
+
+    public mutating func scroll(to position: Double) {
+        guard let reference else { return }
+        let delta = position - reference
+        guard abs(delta) > 16 || (position <= 1 && delta < 0) else { return }
+        self.reference = position
+        isVisible = delta < 0
+    }
+}
+
 /// The filter pills at the top of the chat list on iPhone, in place of the filter menu.
 public enum NeoListPills {
     /// The Only pills, in the menu's order. Chats lead with a Show pill (a menu) as well.

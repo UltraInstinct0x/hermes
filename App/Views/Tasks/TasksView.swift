@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TasksView: View {
     let workspace: BotWorkspace
+    var showsBack = false
 
     @State private var model = TasksModel()
     @State private var isCreating = false
@@ -30,6 +31,11 @@ struct TasksView: View {
     var body: some View {
         content
             #if os(iOS) && HERMES_NEO
+            .neoScreenHeader("Routines", id: "routines.header", enabled: !usesSplit, showsBack: showsBack) {
+                Button { isCreating = true } label: { NeoHeaderIcon("plus") }
+                    .accessibilityLabel("New task")
+                    .accessibilityIdentifier("routines.new")
+            }
             .neoComposer(workspace: workspace, place: .routines, query: $composerDraft, create: { isCreating = true })
             #endif
             .background(Theme.canvas)
@@ -40,16 +46,18 @@ struct TasksView: View {
             #endif
             .toolbar {
                 #if os(iOS)
-                // iPad: over the list, after the sidebar button, so the sidebar button keeps the
-                // top left and … keeps the detail's top right (`ipadTasks`).
-                ToolbarItem(placement: usesSplit ? .topBarLeading : .primaryAction) {
-                    Button {
-                        isCreating = true
-                    } label: {
-                        Image(systemName: "plus")
+                if showsNewTaskInToolbar {
+                    // iPad: over the list, after the sidebar button, so the sidebar button keeps the
+                    // top left and … keeps the detail's top right (`ipadTasks`).
+                    ToolbarItem(placement: usesSplit ? .topBarLeading : .primaryAction) {
+                        Button {
+                            isCreating = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New task")
+                        .help("New task")
                     }
-                    .accessibilityLabel("New task")
-                    .help("New task")
                 }
                 #else
                 // Mac: + leads the toolbar in every state (`macTasksEmpty`); once there are tasks
@@ -108,6 +116,14 @@ struct TasksView: View {
             } message: { refusal in
                 Text(refusal.message)
             }
+    }
+
+    private var showsNewTaskInToolbar: Bool {
+        #if os(iOS) && HERMES_NEO
+        usesSplit
+        #else
+        true
+        #endif
     }
 
     private var content: some View {
@@ -223,6 +239,9 @@ struct TasksView: View {
                 Text("Tasks are the gateway's scheduled jobs. Ask Hermes to “check the backups every morning” in any chat to add one.")
                 #endif
             }
+            #if HERMES_NEO && os(iOS)
+            NeoHeaderListTapRow()
+            #endif
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
@@ -609,4 +628,3 @@ struct TaskProblemSection: View {
         return String(localized: "Last run didn't start")
     }
 }
-

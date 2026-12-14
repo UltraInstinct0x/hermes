@@ -10,6 +10,7 @@ already follows live. It follows Anthropic's "Building always-on agents" (event 
 memory, permissions, outbox) and LangChain's "Building persistent agents".
 
 The sidebar's **Tasks** row sits below Routines, where Skills was ([Neo interface](neo-interface.md)).
+On compact iOS, Tasks and Routines use the shared hideable header. Routines keeps its New action there.
 `SidebarItem.feed` and `DetailRoute.feed` (stored `"feed"`) name it, `-HERMES_OPEN feed` opens it,
 and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskFeed/`,
 `Neo/App/TaskFeed*.swift`). `SidebarItem.tasks` and [tasks.md](tasks.md) are Routines.

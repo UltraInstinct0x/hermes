@@ -35,6 +35,7 @@ enum LibraryPick {
 /// The shared Composer filters the Library index, including results handed off from Chats.
 struct LibraryScreen: View {
     let workspace: BotWorkspace
+    var showsBack = false
 
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -70,7 +71,15 @@ struct LibraryScreen: View {
                     .modifier(SidebarRowInsets())
                 browse
             }
+            #if os(iOS)
+            NeoHeaderListTapRow()
+            #endif
         }
+        #if os(iOS)
+        .neoScreenHeader("Library", id: "library.header", enabled: isCompact, showsBack: showsBack) {
+            NeoInlineGatewayActions(workspace: workspace, identifier: "library")
+        }
+        #endif
         .neoComposer(workspace: workspace, place: .library, query: $library.query)
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -79,24 +88,7 @@ struct LibraryScreen: View {
         .environment(\.references, ReferenceContext(workspace: workspace))
         .navigationTitle("Library")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(isCompact && !library.isSearching ? .large : .inline)
-        .toolbar {
-            if isCompact {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        GatewayMenuContent(workspace: workspace)
-                    } label: {
-                        Label(workspace.bot.name, systemImage: "server.rack")
-                    }
-                    .accessibilityLabel(Text("Gateway, \(workspace.bot.name)"))
-                    .accessibilityIdentifier("library.gatewayMenu")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
-                        .accessibilityIdentifier("library.settings")
-                }
-            }
-        }
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .accessibilityIdentifier("library.screen")
         .refreshable { await library.refreshFromPull() }

@@ -3,15 +3,8 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Tasks, Routines and Needs You (`docs/neo-interface.md`, Titles and scroll): each opens where it
-/// was left, with the large title that collapses into the bar as it scrolls, the same on all three.
-///
-/// On iPhone the three are one page: the split view's detail, whose content the selection swaps
-/// (`DetailView`). The page's navigation item and bar are shared, so a screen that set no title mode
-/// kept the last screen's (a chat's small title, All Bots' large one), and the bar stayed as the last
-/// screen's scroll left it: a small title over a screen at its top, or a large bar with the small
-/// title and an empty band under it. Each screen now sets its mode, and on appearing its scroll view
-/// goes back to where it was left, which lays the bar out for it, as a person's scroll would.
+/// Tasks, Routines and Needs You (`docs/neo-interface.md`, Titles and scroll) each open where they
+/// were left. Regular iPad shares a navigation item across these pages, so each sets its title mode.
 struct NeoPlaceScroll: ViewModifier {
     /// The screen and its gateway: a place's offset is its own.
     let key: String
@@ -20,13 +13,14 @@ struct NeoPlaceScroll: ViewModifier {
     /// where the person left it.
     @State private var reopened = false
     #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var anchor = NeoScreenAnchor()
     #endif
 
     func body(content: Content) -> some View {
         content
             #if os(iOS)
-            .toolbarTitleDisplayMode(.large)
+            .toolbarTitleDisplayMode(sizeClass == .compact ? .inline : .large)
             .background(NeoScreenAnchor.Probe(anchor: anchor).accessibilityHidden(true))
             #endif
             // Kept when a scroll comes to rest; the scroll view's own start on appearing never

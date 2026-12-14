@@ -15,6 +15,7 @@ struct BoardScreen: View {
     let projectID: String
     #if HERMES_NEO
     var switchBoard: ((SidebarItem) -> Void)? = nil
+    var showsBack = false
     #endif
     #if HERMES_NEO && os(iOS)
     @State private var composerDraft = ""
@@ -65,6 +66,14 @@ struct BoardScreen: View {
     /// The board has its workflow, so its columns can be drawn.
     private var isReady: Bool { model.workflow != nil }
 
+    private var usesInlineHeader: Bool {
+        #if HERMES_NEO && os(iOS)
+        isCompact
+        #else
+        false
+        #endif
+    }
+
     /// A board with no cards at all gets one note instead of an empty line in every column.
     private var isEmpty: Bool { isReady && model.allCards.isEmpty }
 
@@ -83,6 +92,16 @@ struct BoardScreen: View {
             }
         }
         #if HERMES_NEO && os(iOS)
+        .neoScreenHeader("Board", id: "board.header", enabled: isCompact, showsBack: showsBack, observesScroll: false) {
+            if !model.boardChoices.isEmpty {
+                boardSwitcher.labelStyle(NeoHeaderIconLabelStyle())
+            }
+            filterButton.labelStyle(NeoHeaderIconLabelStyle())
+                .accessibilityIdentifier("board.filter")
+            newCardButton.labelStyle(NeoHeaderIconLabelStyle())
+                .accessibilityLabel("New Card")
+                .accessibilityIdentifier("board.new")
+        }
         .neoComposer(workspace: workspace, place: .board, query: $composerDraft, observesScroll: false,
                      create: model.isOnline && isReady ? { model.newCard = BoardModel.NewCardTarget() } : nil)
         #endif
@@ -98,7 +117,9 @@ struct BoardScreen: View {
         .navigationTitle("")
         .toolbarTitleDisplayMode(.inline)
         #endif
-        .safeAreaBar(edge: .top) { ConnectionBanner(workspace: workspace) }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            if !usesInlineHeader { ConnectionBanner(workspace: workspace) }
+        }
         .overlay(alignment: .bottom) { noticeView }
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
@@ -247,11 +268,14 @@ struct BoardScreen: View {
 
     private var phoneBoard: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if usesInlineHeader { ConnectionBanner(workspace: workspace) }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Board")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Theme.primaryText)
-                    .accessibilityAddTraits(.isHeader)
+                if !usesInlineHeader {
+                    Text("Board")
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(Theme.primaryText)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if isReady {
                     // The tile stays beside the first line when the summary wraps.
                     HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 8) {
@@ -343,12 +367,19 @@ struct BoardScreen: View {
                     emptyColumn(column)
                 }
                 columnFootnote(column)
+                #if HERMES_NEO && os(iOS)
+                NeoHeaderTapSurface().frame(height: 44)
+                #endif
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
+            #if HERMES_NEO && os(iOS)
+            .background { NeoHeaderTapSurface() }
+            #endif
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         #if HERMES_NEO && os(iOS)
+        .modifier(NeoHeaderScroll(enabled: currentColumn == column.key))
         .modifier(NeoListComposerScroll())
         #endif
         .refreshable { await model.reload() }
@@ -640,53 +671,57 @@ struct BoardScreen: View {
         ToolbarSpacer(.flexible)
         #endif
         #if HERMES_NEO
-        if !model.boardChoices.isEmpty {
+        if !usesInlineHeader, !model.boardChoices.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 boardSwitcher
             }
         }
         #endif
-        if WindowLayout.boardBarShowsFilter(isCompact: isCompact, barIsVertical: barIsVertical) {
+        if !usesInlineHeader && WindowLayout.boardBarShowsFilter(isCompact: isCompact, barIsVertical: barIsVertical) {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Picker("Show", selection: Binding(get: { model.assigneeFilter }, set: { model.assigneeFilter = $0 })) {
-                        Text("Everyone's Cards").tag(String?.none)
-                        ForEach(model.assignableProfiles, id: \.self) { profile in
-                            Text(model.name(of: profile)).tag(String?.some(profile))
-                        }
-                    }
-                } label: {
-                    #if os(macOS)
-                    // The Mac names whose cards it shows (`macBoard`); the iPad keeps the glyph.
-                    Label(filterName, systemImage: "line.3.horizontal.decrease")
-                        .labelStyle(.titleAndIcon)
-                    #else
-                    // A Label, so the vertical bar shows it; a horizontal bar shows the glyph.
-                    Label("Show cards for", systemImage: "line.3.horizontal.decrease")
-                        .symbolVariant(model.assigneeFilter == nil ? .none : .circle.fill)
-                    #endif
-                }
-                .accessibilityLabel("Show cards for")
-                .accessibilityValue(filterName)
-                .help("Show cards for")
-                .disabled(!isReady)
+                filterButton
             }
         }
-        // Pinned only in the vertical bar, right under Back, where it never moves into More. A bar
-        // across the top keeps it in Filter's capsule, as before.
-        ToolbarItem(placement: barIsVertical ? ToolbarItemPlacement.pinnedAction : .primaryAction) {
+        if !usesInlineHeader {
+            // Pinned only in the vertical bar, right under Back, where it never moves into More.
+            ToolbarItem(placement: barIsVertical ? ToolbarItemPlacement.pinnedAction : .primaryAction) {
+                newCardButton
+            }
+            .keptInBar()
+        }
+    }
+
+    private var filterButton: some View {
+        Menu {
+            Picker("Show", selection: Binding(get: { model.assigneeFilter }, set: { model.assigneeFilter = $0 })) {
+                Text("Everyone's Cards").tag(String?.none)
+                ForEach(model.assignableProfiles, id: \.self) { profile in
+                    Text(model.name(of: profile)).tag(String?.some(profile))
+                }
+            }
+        } label: {
             #if os(macOS)
-            Button("New Card", systemImage: "plus") { model.newCard = BoardModel.NewCardTarget() }
+            Label(filterName, systemImage: "line.3.horizontal.decrease")
                 .labelStyle(.titleAndIcon)
-                .inkDefaultButton()
-                .help("New Card (⌘N)")
-                .disabled(!model.isOnline || !isReady)
             #else
-            Button("New Card", systemImage: "plus") { model.newCard = BoardModel.NewCardTarget() }
-                .disabled(!model.isOnline || !isReady)
+            Label("Show cards for", systemImage: "line.3.horizontal.decrease")
+                .symbolVariant(model.assigneeFilter == nil ? .none : .circle.fill)
             #endif
         }
-        .keptInBar()
+        .accessibilityLabel("Show cards for")
+        .accessibilityValue(filterName)
+        .help("Show cards for")
+        .disabled(!isReady)
+    }
+
+    private var newCardButton: some View {
+        Button("New Card", systemImage: "plus") { model.newCard = BoardModel.NewCardTarget() }
+            #if os(macOS)
+            .labelStyle(.titleAndIcon)
+            .inkDefaultButton()
+            .help("New Card (⌘N)")
+            #endif
+            .disabled(!model.isOnline || !isReady)
     }
 
     #if HERMES_NEO

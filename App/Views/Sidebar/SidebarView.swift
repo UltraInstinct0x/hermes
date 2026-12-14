@@ -136,7 +136,7 @@ struct SidebarView: View {
             .sensoryFeedback(.selection, trigger: workspace.sidebarMode)
             .refreshable { await refresh() }
             // Bars, not insets: rows scrolling under the header and footer get the soft scroll-edge
-            // effect. iPhone has neither: its navigation bar and toolbar say the same.
+            // effect. The compact layout supplies its own header.
             .safeAreaBar(edge: .top, spacing: 0) {
                 if !isCompact { header }
             }
@@ -151,6 +151,11 @@ struct SidebarView: View {
                 }
             }
             .toolbar { toolbar }
+            #if HERMES_NEO && os(iOS)
+            .neoScreenHeader(botRoster == nil ? "Chats" : "Bots", id: "sidebar.header", enabled: isCompact) {
+                NeoInlineGatewayActions(workspace: workspace, identifier: "sidebar")
+            }
+            #endif
             #if os(iOS)
             .modifier(CompactListChrome(workspace: workspace, isCompact: isCompact, statusPlacement: statusPlacement, prompt: searchPrompt))
             #endif
@@ -220,7 +225,12 @@ struct SidebarView: View {
     /// One list for every mode, filter and search, with no identity that changes when a reply
     /// arrives: VoiceOver's place and the scroll position survive (`docs/inbox.md` §6).
     private var lists: some View {
-        List { rowContent(roster: botRoster, searching: isSearching) }
+        List {
+            rowContent(roster: botRoster, searching: isSearching)
+            #if HERMES_NEO
+            NeoHeaderListTapRow()
+            #endif
+        }
             .animation(listMotion, value: botOrder)
             .animation(listMotion, value: chatOrder)
             #if HERMES_NEO
@@ -233,6 +243,13 @@ struct SidebarView: View {
     /// roster filters itself by the search.
     @ViewBuilder
     private func rowContent(roster botRoster: BotRoster?, searching isSearching: Bool) -> some View {
+        #if HERMES_NEO && os(iOS)
+        if isCompact, !isSearching {
+            ConnectionStatusLabel(workspace: workspace)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(SidebarRowInsets())
+        }
+        #else
         if isCompact, statusPlacement.showsRow {
             // The connection below the toolbar at the accessibility sizes, above the Chats /
             // Bots switch, or above Tasks without Bot Mode. It isn't a button.
@@ -241,6 +258,7 @@ struct SidebarView: View {
                 .padding(.bottom, 10)
                 .modifier(SidebarRowInsets())
         }
+        #endif
         #if HERMES_NEO && os(iOS)
         // The filters as pills; slot 1's pin is the Chats | Bots switch (`NeoListPillsRow`).
         if isCompact, !isSearching { NeoListPillsRow(workspace: workspace) }
@@ -314,19 +332,23 @@ struct SidebarView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         #if os(iOS)
+        #if HERMES_NEO
+        if !isCompact {
+            ToolbarItem(placement: .topBarTrailing) { InboxFilterButton(workspace: workspace) }
+        }
+        #else
         if isCompact {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
             }
-            #if !HERMES_NEO
             // Both tabs filter: Chats by Show and Only, Bots by Only (`docs/inbox.md` §5a).
             ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) { compose }
-            #endif
         } else {
             ToolbarItem(placement: .topBarTrailing) { InboxFilterButton(workspace: workspace) }
         }
+        #endif
         #else
         // In a narrow window the filter sits in the top row of the sidebar over the chat; in the
         // toolbar it would only wait in the » overflow while the sidebar is put away.
@@ -972,7 +994,6 @@ private struct CompactListChrome: ViewModifier {
                 .navigationBarTitleDisplayMode(.inline)
                 #else
                 .navigationBarTitleDisplayMode(.large)
-                #endif
                 // The system draws the subtitle on one line, so at the accessibility sizes it would
                 // stop mid-word: it stays empty there and the list's first row says it in full.
                 .navigationSubtitle(statusPlacement.showsSubtitle ? ConnectionStatus(workspace).line : "")
@@ -981,7 +1002,6 @@ private struct CompactListChrome: ViewModifier {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { GatewayToolbarMenu(workspace: workspace) }
                 }
-                #if !HERMES_NEO
                 .toolbarTitleMenu { GatewayMenuContent(workspace: workspace) }
                 .searchable(text: $workspace.searchText, prompt: prompt)
                 .searchFocused($searchFocused)
@@ -991,9 +1011,11 @@ private struct CompactListChrome: ViewModifier {
                     BackButtonCount(count: workspace.unread.unreadElsewhere)
                         .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
+                    #if !HERMES_NEO
                     GatewayMenuHint(gateway: workspace.bot.name)
                         .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
+                    #endif
                 }
         } else {
             content

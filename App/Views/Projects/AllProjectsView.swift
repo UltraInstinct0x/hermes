@@ -5,6 +5,7 @@ import SwiftUI
 /// the git folders Hermes found that aren't projects yet ("Found on Studio Mac"), then Archived.
 struct AllProjectsView: View {
     let workspace: BotWorkspace
+    var showsBack = false
 
     @State private var adding: Set<String> = []
     /// Why adding a found folder failed, and the folder, for Try Again (`docs/errors.md` §14.5).
@@ -21,6 +22,12 @@ struct AllProjectsView: View {
 
     var body: some View {
         content
+            #if HERMES_NEO && os(iOS)
+            .neoScreenHeader("Projects", id: "projects.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
+                newProjectButton.labelStyle(NeoHeaderIconLabelStyle())
+                    .accessibilityLabel("New Project")
+            }
+            #endif
             .navigationTitle("Projects")
             .toolbar { toolbar }
             .task(id: projects.isAvailable) {
@@ -290,6 +297,9 @@ struct AllProjectsView: View {
                     }
                 }
             }
+            #if HERMES_NEO && os(iOS)
+            NeoHeaderListTapRow()
+            #endif
         }
         #if os(macOS)
         .listStyle(.inset)
@@ -392,17 +402,23 @@ struct AllProjectsView: View {
             .buttonBorderShape(.capsule)
         }
         #else
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                projects.editing = .new(folder: nil)
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("New Project")
-            .help("New Project")
+        #if HERMES_NEO && os(iOS)
+        if horizontalSizeClass != .compact {
+            ToolbarItem(placement: .primaryAction) { newProjectButton.labelStyle(.iconOnly) }
         }
+        #else
+        ToolbarItem(placement: .primaryAction) { newProjectButton.labelStyle(.iconOnly) }
+        #endif
         #endif
     }
+
+    #if !os(macOS)
+    private var newProjectButton: some View {
+        Button("New Project", systemImage: "plus") { projects.editing = .new(folder: nil) }
+            .help("New Project")
+            .accessibilityIdentifier("projects.new")
+    }
+    #endif
 }
 
 /// A project card on the Mac and iPad (`macProjectCard`): tile and working dot, name, folder in

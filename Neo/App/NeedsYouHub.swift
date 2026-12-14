@@ -3,7 +3,11 @@ import HermesPush
 import SwiftUI
 
 struct NeedsYouHub: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     let workspace: BotWorkspace
+    var showsBack = false
     var pendingQuery: String? = nil
 
     @State private var query = ""
@@ -119,7 +123,13 @@ struct NeedsYouHub: View {
             .frame(maxWidth: Self.wideWidth, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            NeoHeaderTapSurface().frame(height: 44)
+            #endif
         }
+        #if os(iOS)
+        .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
+        #endif
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Needs You")
