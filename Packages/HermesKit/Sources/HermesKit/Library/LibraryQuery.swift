@@ -1,4 +1,152 @@
 import Foundation
+import HermesPush
+
+public enum LibraryViewLayout: String, CaseIterable, Sendable {
+    case grid, list
+}
+
+public enum LibraryFileCategory: String, CaseIterable, Sendable {
+    case documents, markdown, code, data, archives, other
+
+    public static func category(for format: String) -> LibraryFileCategory {
+        switch format.lowercased() {
+        case "pdf", "doc", "docx", "rtf", "txt", "pages": .documents
+        case "md", "markdown": .markdown
+        case "swift", "py", "js", "ts", "tsx", "jsx", "rs", "go", "c", "cpp", "h", "m", "mm",
+             "java", "kt", "rb", "sh", "bash", "zsh", "html", "htm", "css", "sql", "xml": .code
+        case "json", "yaml", "yml", "toml", "csv", "tsv", "xls", "xlsx": .data
+        case "zip", "tar", "gz", "tgz", "7z", "rar", "dmg": .archives
+        default: .other
+        }
+    }
+}
+
+public enum LibraryPreviewSource: Equatable, Sendable {
+    case web(svg: Bool), pdf, text(separator: Character?)
+
+    public init?(item: LibraryEntry) {
+        switch item.kind {
+        case .artifact:
+            self = switch item.format {
+            case "html": .web(svg: false)
+            case "svg": .web(svg: true)
+            default: .text(separator: nil)
+            }
+        case .file:
+            guard item.isAbsolutePath, !item.ref.hasPrefix("//"),
+                  !item.ref.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return nil }
+            switch item.format.lowercased() {
+            case "html", "htm": self = .web(svg: false)
+            case "svg": self = .web(svg: true)
+            case "pdf": self = .pdf
+            case "csv": self = .text(separator: ",")
+            case "tsv": self = .text(separator: "\t")
+            case "txt", "md", "markdown", "json", "yaml", "yml", "toml": self = .text(separator: nil)
+            case let format where LibraryFileCategory.category(for: format) == .code: self = .text(separator: nil)
+            default: return nil
+            }
+        case .picture, .video, .link:
+            return nil
+        }
+    }
+
+    public var maxBytes: Int {
+        self == .pdf ? 2 * 1024 * 1024 : 512 * 1024
+    }
+
+    public static func excerpt(_ text: String) -> [String] {
+        let content = text.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+        guard content.contains(where: { !$0.isWhitespace }), !content.utf8.prefix(4096).contains(0) else { return [] }
+        return content.split(maxSplits: 12, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .prefix(12).map { VisibleText.of(String($0.prefix(96))) }
+    }
+
+    public static func tableRows(_ text: String, separator: Character, maxRows: Int = 12, maxColumns: Int = 5) -> [[String]] {
+        let content = text.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+        guard maxRows > 0, maxColumns > 0, !content.isEmpty,
+              !content.utf8.prefix(4096).contains(0) else { return [] }
+        if separator == "\t" {
+            return content.split(maxSplits: maxRows, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                .prefix(maxRows).map { row in
+                    row.split(separator: "\t", maxSplits: maxColumns, omittingEmptySubsequences: false)
+                        .prefix(maxColumns).map { VisibleText.of(String($0.prefix(96))) }
+                }
+        }
+        guard separator == "," else { return [] }
+        var remaining = content[...]
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var quoted = false
+        var fieldStarted = false
+        func finishField() {
+            if row.count < maxColumns {
+                row.append(VisibleText.of(field))
+            }
+            field = ""
+            fieldStarted = false
+        }
+        while let character = remaining.popFirst() {
+            if quoted {
+                if character == "\"" {
+                    if remaining.first == "\"" {
+                        _ = remaining.popFirst()
+                    } else {
+                        quoted = false
+                        continue
+                    }
+                }
+            } else if character == "," {
+                finishField()
+                continue
+            } else if character.isNewline {
+                finishField()
+                rows.append(row)
+                if rows.count == maxRows { return rows }
+                row.removeAll(keepingCapacity: true)
+                continue
+            } else if character == "\"", !fieldStarted {
+                fieldStarted = true
+                quoted = true
+                continue
+            }
+            fieldStarted = true
+            if row.count < maxColumns, field.count < 96 { field.append(character) }
+        }
+        if !quoted {
+            finishField()
+            rows.append(row)
+        }
+        return rows
+    }
+}
+
+extension BackendClient {
+    /// Check access through the normal download route before streaming a preview into memory.
+    public func libraryPreviewData(_ path: String, profile: String, maxBytes: Int) async throws -> Data? {
+        guard maxBytes > 0 else { return nil }
+        let query = [URLQueryItem(name: "path", value: path), URLQueryItem(name: "profile", value: profile)]
+        let (_, head) = try await restResponse("api/fs/download", method: "HEAD", query: query)
+        guard let length = head.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init),
+              length > 0, length <= maxBytes else { return nil }
+        try Task.checkCancellation()
+        var url = baseURL.appending(path: "api/fs/download")
+        url.append(queryItems: query)
+        var request = URLRequest(url: url)
+        for (name, value) in authorizationHeaders() { request.setValue(value, forHTTPHeaderField: name) }
+        let (bytes, response) = try await RemoteMedia.session.bytes(for: GatewayAccessRegistry.shared.prepared(request))
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.expectedContentLength <= maxBytes else { return nil }
+        var data = Data()
+        data.reserveCapacity(length)
+        for try await byte in bytes {
+            guard data.count < maxBytes else { return nil }
+            data.append(byte)
+        }
+        return data.isEmpty ? nil : data
+    }
+}
 
 /// The pills over Library (`docs/neo-library.md` §1). Library's browse offers All, Media, Artifacts,
 /// Files and Links; its search adds Chats. The chat list's search keeps today's filters (Chats,
@@ -128,9 +276,39 @@ public enum LibraryQuery {
         items.reduce(into: [:]) { $0[$1.section, default: 0] += 1 }
     }
 
+    public static func fileCategories(in items: [LibraryEntry]) -> [LibraryFileCategory] {
+        let present = Set(items.lazy.filter { $0.kind == .file }.map { LibraryFileCategory.category(for: $0.format) })
+        return LibraryFileCategory.allCases.filter(present.contains)
+    }
+
+    public static func files(in category: LibraryFileCategory?, from items: [LibraryEntry]) -> [LibraryEntry] {
+        newestFirst(items.filter { item in
+            item.kind == .file && (category == nil || category == LibraryFileCategory.category(for: item.format))
+        })
+    }
+
+    public static func linkHosts(in items: [LibraryEntry]) -> [String] {
+        var seen = Set<String>()
+        return links(forHost: nil, from: items).compactMap { item in
+            let host = item.format
+            return !host.isEmpty && seen.insert(host).inserted ? host : nil
+        }
+    }
+
+    public static func links(forHost host: String?, from items: [LibraryEntry]) -> [LibraryEntry] {
+        newestFirst(items.filter { $0.kind == .link && (host == nil || host == $0.format) })
+    }
+
     /// What browse shows of each section: one row of three tiles, three rows of the rest.
     public static func browseLimit(_: LibrarySection) -> Int {
         3
+    }
+
+    public static func browseLimit(_ section: LibrarySection, layout: LibraryViewLayout) -> Int {
+        switch (layout, section) {
+        case (.grid, .artifacts), (.grid, .files), (.grid, .links): 4
+        default: browseLimit(section)
+        }
     }
 
     static func newestFirst(_ items: [LibraryEntry]) -> [LibraryEntry] {

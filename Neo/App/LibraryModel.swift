@@ -66,11 +66,18 @@ final class LibraryModel {
     }
     /// The Any Bot and Any chat menus.
     var filter = LibraryFilter()
+    var layout: LibraryViewLayout {
+        didSet { UserDefaults.standard.set(layout.rawValue, forKey: Self.layoutKey) }
+    }
+    private static let layoutKey = "neo.library.layout"
+    private static var persistedLayout: LibraryViewLayout {
+        UserDefaults.standard.string(forKey: layoutKey).flatMap(LibraryViewLayout.init(rawValue:)) ?? .grid
+    }
     /// The chats it finds, as the chat list's search finds them (`ChatSearch`), Library's own copy.
     let search: ChatSearch
-    /// An artifact open over Library's root, or a section's See all.
+    /// An artifact open over Library.
     var openedArtifact: LibraryEntry?
-    var seeAll: LibrarySection?
+    let previews = LibraryPreviewCache()
 
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -84,6 +91,7 @@ final class LibraryModel {
         let index = LibraryStore.load(workspace.id)
         self.index = index
         hasLoaded = !index.marks.isEmpty
+        layout = Self.persistedLayout
         search = ChatSearch(workspace: workspace)
     }
 
@@ -113,6 +121,9 @@ final class LibraryModel {
 
     /// Library is on screen: read now and every minute. Reading the past goes on after it leaves.
     func start() {
+        let persistedLayout = Self.persistedLayout
+        if layout != persistedLayout { layout = persistedLayout }
+        if !onScreen { previews.invalidateFiles() }
         onScreen = true
         guard loop == nil else { return }
         loop = Task { [weak self] in
@@ -130,16 +141,23 @@ final class LibraryModel {
     /// Off screen: the minute refresh stops; the past is still read until it's done.
     func stop() {
         onScreen = false
+        previews.cancelLoads()
     }
 
     /// The gateway is going away: nothing more is read or written.
     func tearDown() {
         onScreen = false
+        previews.clear()
         loop?.cancel()
         loop = nil
         reading?.cancel()
         reading = nil
         workspace = nil
+    }
+
+    func refreshFromPull() async {
+        previews.invalidateFiles()
+        await refresh()
     }
 
     func refresh() async {
@@ -345,6 +363,7 @@ final class LibraryModel {
     func artifact(_ item: LibraryEntry) async throws -> Artifact? {
         var offset = 0
         while offset < LibraryBackfill.maxRowsPerChat {
+            try Task.checkCancellation()
             let messages = try await page(item.profile, item.sessionID, limit: LibraryBackfill.pageRows, offset: offset)
             let replies = messages.enumerated().compactMap { index, message -> (turnID: String, text: String, at: Date?)? in
                 guard message.role == "assistant", message.displayKind != "hidden" else { return nil }
@@ -356,6 +375,11 @@ final class LibraryModel {
             offset += messages.count
         }
         return nil
+    }
+
+    func previewFile(_ item: LibraryEntry, maxBytes: Int) async throws -> Data? {
+        guard let backend = workspace?.roster?.boardClient else { return nil }
+        return try await backend.libraryPreviewData(item.ref, profile: item.profile, maxBytes: maxBytes)
     }
 }
 

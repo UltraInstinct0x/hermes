@@ -2,6 +2,67 @@ import Foundation
 import Testing
 @testable import HermesKit
 
+@Suite("Library preview sources")
+struct LibraryPreviewTests {
+    @Test func choosesAReaderOnlyForSupportedItems() {
+        func source(_ kind: LibraryEntry.Kind, _ format: String, _ ref: String) -> LibraryPreviewSource? {
+            LibraryPreviewSource(item: LibraryEntry(kind: kind, title: "Preview", format: format,
+                                                    ref: ref, sessionID: "chat", profile: "default"))
+        }
+        #expect(source(.artifact, "html", "artifact") == .web(svg: false))
+        #expect(source(.artifact, "python", "artifact") == .text(separator: nil))
+        #expect(source(.file, "svg", "/files/diagram.svg") == .web(svg: true))
+        #expect(source(.file, "pdf", "/files/report.pdf")?.maxBytes == 2 * 1024 * 1024)
+        #expect(source(.file, "csv", "~/report.csv") == .text(separator: ","))
+        #expect(source(.file, "yaml", "/files/recipe.yaml")?.maxBytes == 512 * 1024)
+        #expect(source(.file, "zip", "~/report.zip") == nil)
+        #expect(source(.file, "txt", "attached:report.txt") == nil)
+        #expect(source(.file, "json", "/files/.private/session.json") == nil)
+        #expect(source(.link, "example.com", "https://example.com") == nil)
+    }
+
+    @Test func excerptPreservesIndentedLinesButBoundsAndRejectsNonText() {
+        let rows = ["first", "  second", ""] + Array(repeating: String(repeating: "x", count: 120), count: 15)
+        let lines = LibraryPreviewSource.excerpt(rows.joined(separator: "\r\n"))
+        #expect(lines.count == 12)
+        #expect(Array(lines.prefix(3)) == Array(rows.prefix(3)))
+        #expect(lines[3].count == 96)
+        #expect(LibraryPreviewSource.excerpt(" \n").isEmpty)
+        #expect(LibraryPreviewSource.excerpt("file\0bytes").isEmpty)
+        #expect(LibraryPreviewSource.excerpt("\r\n\tsecond\t\r\n") == ["\tsecond\t"])
+    }
+
+    @Test func tableRowsRespectQuotedCSVAndPreserveEmptyTSVCells() {
+        let csv = "\"a, b\",c,\"say \"\"hi\"\"\"\r\n\"two\nlines\",,\r\n"
+        #expect(LibraryPreviewSource.tableRows(csv, separator: ",") == [["a, b", "c", "say \"hi\""], ["two\nlines", "", ""]])
+        #expect(LibraryPreviewSource.tableRows(csv, separator: ",", maxRows: 1, maxColumns: 2) == [["a, b", "c"]])
+        #expect(LibraryPreviewSource.tableRows("\r\n\tsecond\t\r\nfirst\t\tlast\r\n", separator: "\t")
+                == [["", "second", ""], ["first", "", "last"]])
+        #expect(LibraryPreviewSource.tableRows("\r\n", separator: ",").isEmpty)
+        #expect(LibraryPreviewSource.tableRows("\"unterminated", separator: ",").isEmpty)
+    }
+
+    @Test func downloadsSmallFilesAndSkipsOversizedOrEmptyFiles() async throws {
+        let body = Data("content".utf8)
+        let server = try await LoopbackServer.start { line, _ in
+            if line.contains("missing") { return .page(404, "application/json", Data()) }
+            if line.contains("grew"), line.hasPrefix("GET") { return .page(200, "text/plain", Data(repeating: 65, count: 32)) }
+            return .page(200, "text/plain", line.contains("empty") ? Data() : body)
+        }
+        defer { server.stop() }
+        let client = BackendClient(baseURL: server.baseURL, credential: .sessionToken("test"))
+        #expect(try await client.libraryPreviewData("/small.txt", profile: "writer", maxBytes: 16) == body)
+        #expect(try await client.libraryPreviewData("/large.txt", profile: "writer", maxBytes: 4) == nil)
+        #expect(try await client.libraryPreviewData("/empty.txt", profile: "writer", maxBytes: 16) == nil)
+        #expect(try await client.libraryPreviewData("/grew.txt", profile: "writer", maxBytes: 16) == nil)
+        await #expect(throws: BackendClient.Failure.self) {
+            try await client.libraryPreviewData("/missing.txt", profile: "writer", maxBytes: 16)
+        }
+        #expect(server.requests.map { $0.split(separator: " ").first } == ["HEAD", "GET", "HEAD", "HEAD", "HEAD", "GET", "HEAD"])
+        #expect(server.heads.dropFirst().first?.lowercased().contains("x-hermes-session-token: test") == true)
+    }
+}
+
 @Suite("Library scanner")
 struct LibraryScannerTests {
     private let html = "<!doctype html><html><head><title>Pricing card</title></head><body>"
@@ -320,6 +381,66 @@ struct LibraryQueryTests {
         #expect(LibraryQuery.section(.media, in: items).count == 1)
         #expect(LibraryQuery.section(.artifacts, in: items + items, limit: 1).count == 1)
         #expect(LibraryQuery.counts(items) == [.artifacts: 1, .media: 1, .files: 1])
+    }
+
+    @Test func theGridShowsTwoFullRowsButMediaAndListKeepThreeItems() {
+        #expect(LibraryViewLayout.allCases.map(\.rawValue) == ["grid", "list"])
+        #expect(LibraryViewLayout(rawValue: "list") == .list)
+        #expect(LibraryViewLayout(rawValue: "unknown") == nil)
+        for section in LibrarySection.allCases {
+            #expect(LibraryQuery.browseLimit(section) == 3)
+            #expect(LibraryQuery.browseLimit(section, layout: .list) == 3)
+            let previewSection = [.artifacts, .files, .links].contains(section)
+            #expect(LibraryQuery.browseLimit(section, layout: .grid) == (previewSection ? 4 : 3))
+        }
+    }
+
+    @Test(arguments: [
+        (LibraryFileCategory.documents, ["pdf", "doc", "docx", "rtf", "txt", "pages"]),
+        (.markdown, ["md", "markdown"]),
+        (.code, ["swift", "py", "js", "ts", "tsx", "jsx", "rs", "go", "c", "cpp", "h", "m", "mm",
+                 "java", "kt", "rb", "sh", "bash", "zsh", "html", "htm", "css", "sql", "xml"]),
+        (.data, ["json", "yaml", "yml", "toml", "csv", "tsv", "xls", "xlsx"]),
+        (.archives, ["zip", "tar", "gz", "tgz", "7z", "rar", "dmg"]),
+        (.other, ["", "unknown"]),
+    ])
+    func formatsAreCategorized(category: LibraryFileCategory, formats: [String]) {
+        for format in formats {
+            #expect(LibraryFileCategory.category(for: format) == category)
+            #expect(LibraryFileCategory.category(for: format.uppercased()) == category)
+        }
+    }
+
+    @Test func fileCategoriesFollowTypeOrderAndFilesAreNewestFirst() {
+        let readme = previewItem(.file, format: "md", ref: "README.md", at: 40)
+        let report = previewItem(.file, format: "PDF", ref: "report.pdf", at: 50)
+        let entries = items + [readme, report]
+        #expect(LibraryQuery.fileCategories(in: entries) == [.documents, .markdown])
+        #expect(LibraryQuery.fileCategories(in: []).isEmpty)
+        #expect(LibraryQuery.files(in: nil, from: entries) == [report, readme, items[2]])
+        #expect(LibraryQuery.files(in: .documents, from: entries) == [report, items[2]])
+        #expect(LibraryQuery.files(in: .archives, from: entries).isEmpty)
+        #expect(LibraryQuery.files(in: nil, from: []).isEmpty)
+    }
+
+    @Test func linkHostsAreUniqueAndOrderedByTheirLatestLink() {
+        let first = previewItem(.link, format: "example.com", ref: "https://example.com/a", at: 60)
+        let second = previewItem(.link, format: "example.org", ref: "https://example.org", at: 50)
+        let third = previewItem(.link, format: "example.com", ref: "https://example.com/b", at: 40)
+        let hostless = previewItem(.link, format: "", ref: "", at: 70)
+        let entries = items + [third, hostless, second, first]
+        #expect(LibraryQuery.linkHosts(in: entries) == ["example.com", "example.org"])
+        #expect(LibraryQuery.linkHosts(in: items + [hostless]).isEmpty)
+        #expect(LibraryQuery.linkHosts(in: []).isEmpty)
+        #expect(LibraryQuery.links(forHost: nil, from: entries) == [hostless, first, second, third])
+        #expect(LibraryQuery.links(forHost: "example.com", from: entries) == [first, third])
+        #expect(LibraryQuery.links(forHost: "missing.example", from: entries).isEmpty)
+        #expect(LibraryQuery.links(forHost: nil, from: []).isEmpty)
+    }
+
+    private func previewItem(_ kind: LibraryEntry.Kind, format: String, ref: String, at: Double) -> LibraryEntry {
+        LibraryEntry(kind: kind, title: ref, format: format, ref: ref, sessionID: "preview",
+                     profile: "default", at: Date(timeIntervalSince1970: at))
     }
 
     @Test func scopes() {
