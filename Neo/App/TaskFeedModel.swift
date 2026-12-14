@@ -326,7 +326,7 @@ final class TaskFeedModel {
             guard let id = entry.sessionID else { continue }
             let profile = entry.profile ?? entry.bot
             do {
-                let transcript = try await roster.transcript(storedSessionID: id, profile: profile, limit: 20)
+                let transcript = try await roster.transcript(storedSessionID: id, profile: profile)
                 if replies[id] == nil {
                     replies[id] = ScheduledRuns.reply(in: transcript) ?? ""
                 }
