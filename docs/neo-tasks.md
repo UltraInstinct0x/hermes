@@ -300,6 +300,12 @@ own profile (`cron.manage list` with `profile`) join them, and pills separate th
 - **New** (+): an Automation (New Task) under Automations, New Routine for the chosen Bot, a menu
   of both under All. Setup's suggested task (`pendingNewTask`, ⌘N) opens New Task, as without Bot
   Mode.
+- **Suggested** (All and Automations): pending suggestions from the gateway profile, including
+  catalog starters and installed skills' suggestions. Add schedules the stored routine and refreshes
+  the gateway's jobs; Dismiss removes the suggestion without scheduling it. Both settle it in
+  Hermes' suggestions store. The optional [suggestions plugin](../Tools/hermes-bot-suggestions/)
+  handles `command.dispatch`; Neo does not offer either suggestions slash command in the composer.
+  Without the plugin or pending suggestions, the section is hidden.
 - **Past runs** (a Bot's pill, or from its row): that Bot's `RoutineRunsView`. A run opens in
   Chats, read in the profile that keeps it (`RoutineBoard.chatProfile`: the run's `profile`, else
   its Bot), as Tasks opens a run.

@@ -49,6 +49,23 @@ struct RoutineBoardScreen: View {
                     }
                 }
             }
+            if model.showsSuggestions {
+                Section("Suggested") {
+                    if let failure = model.suggestionFailure {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(failure)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondaryText)
+                            Button("Check again") { Task { await model.refresh() } }
+                                .buttonStyle(.borderless)
+                                .disabled(model.isChecking || model.changingSuggestion != nil)
+                        }
+                    }
+                    ForEach(model.suggestions) { suggestion in
+                        suggestionRow(suggestion, model: model)
+                    }
+                }
+            }
             if case .bot(let bot) = model.shownPill, !rows.isEmpty {
                 Section {
                     Button {
@@ -154,6 +171,51 @@ struct RoutineBoardScreen: View {
     }
 
     // MARK: Rows
+
+    private func suggestionRow(_ suggestion: RoutineSuggestion, model: RoutineBoardModel) -> some View {
+        let title = VisibleText.of(suggestion.title)
+        let schedule = ScheduleText.humanize(VisibleText.of(suggestion.schedule))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.headline)
+            Text(VisibleText.of(suggestion.description))
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondaryText)
+            HStack {
+                if !schedule.isEmpty {
+                    Label(schedule, systemImage: "clock")
+                }
+                suggestionSource(suggestion.source)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Theme.secondaryText.opacity(0.12), in: Capsule())
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.secondaryText)
+            HStack {
+                Button("Add") { Task { await model.changeSuggestion(suggestion, action: .add) } }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(Text("Add \(title)"))
+                    .accessibilityIdentifier("routines.suggestion.\(suggestion.id).add")
+                Button("Dismiss") { Task { await model.changeSuggestion(suggestion, action: .dismiss) } }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("Dismiss \(title)"))
+                    .accessibilityIdentifier("routines.suggestion.\(suggestion.id).dismiss")
+            }
+            .disabled(model.changingSuggestion != nil)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func suggestionSource(_ source: String) -> Text {
+        switch source {
+        case "catalog": Text("Catalog")
+        case "blueprint": Text("Skill")
+        case "usage": Text("Usage")
+        case "integration": Text("Integration")
+        default: Text("Suggestion")
+        }
+    }
 
     @ViewBuilder
     private func routineRow(_ row: RoutineBoard.Row) -> some View {
