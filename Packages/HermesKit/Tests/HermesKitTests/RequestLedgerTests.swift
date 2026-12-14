@@ -53,6 +53,27 @@ import Testing
         #expect(unknown.open == snapshot.open, "A successful resume without prompt state is not proof of resolution")
     }
 
+    @Test func liveReconciliationKeepsBoxIdentityAndFillsInTheStoredChatID() throws {
+        let boxRow: LedgerRow = try RequestLedgerClient.decode(try #require(JSONValue.parse("""
+            {"ledger_id":"box-id","request_id":"question","session_id":"runtime","gateway_id":"box","profile":"writer",
+             "kind":"clarify","state":"open","created_at":42}
+            """)))
+        let live = try #require(JSONValue.parse("""
+            {"session_id":"runtime","resumed":"stored","execution_generation":3,"prompts":[
+              {"kind":"clarify","prompt_id":"question","execution_generation":3,"question":"Which?"}]}
+            """))
+        let source = LedgerSource.ID(gatewayID: "box", profileID: "writer")
+        let pending = RequestLedgerClient.legacyRows(snapshot: live, sessionID: "stored", source: source)
+        let snapshot = LedgerSnapshot(open: [boxRow], recent: [], openCount: 1, sources: nil)
+        let reconciled = snapshot.reconciling(source: source, sessions: [live], pending: pending)
+        let row = try #require(reconciled.open.first)
+        #expect(reconciled.open.count == 1)
+        #expect(row.id == boxRow.id)
+        #expect(row.createdAt == boxRow.createdAt)
+        #expect(row.sessionID == "runtime")
+        #expect(row.chatSessionID == "stored")
+    }
+
     @Test func settledBoxRowsDoNotReappearAsSessionRowsWithDifferentLedgerIDs() throws {
         let settled: LedgerRow = try RequestLedgerClient.decode(try #require(JSONValue.parse("""
             {"ledger_id":"box-id","request_id":"question","session_id":"chat","gateway_id":"box","profile":"writer",

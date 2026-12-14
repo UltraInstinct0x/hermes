@@ -18,7 +18,7 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
     public let profileID: String?
     public let profile: String
     public let sessionID: String?
-    public let storedSessionID: String?
+    public fileprivate(set) var storedSessionID: String?
     public var chatSessionID: String? { storedSessionID ?? sessionID }
     public let kind: String
     public let state: String
@@ -315,7 +315,11 @@ public struct LedgerSnapshot: Decodable, Sendable, Equatable {
                 && sessions.contains { row.isPending(in: $0) != nil }
         }
         let remaining = open.filter { row in !old.contains { $0.id == row.id } }
-        let current = pending.map { row in old.first { $0.representsSameRequest(as: row) } ?? row }
+        let current = pending.map { row in
+            guard var boxRow = old.first(where: { $0.representsSameRequest(as: row) }) else { return row }
+            if boxRow.storedSessionID == nil { boxRow.storedSessionID = row.storedSessionID }
+            return boxRow
+        }
         let reconciled = Self.unique(remaining + current)
         return Self(open: reconciled, recent: recent, openCount: reconciled.count, sources: sources)
     }
