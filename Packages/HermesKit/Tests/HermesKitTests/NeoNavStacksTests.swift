@@ -409,6 +409,20 @@ struct NeoListTests {
         #expect(header.isVisible)
     }
 
+    @Test func pullingPastTheTopRevealsATapHiddenHeaderAndReboundKeepsItVisible() {
+        var header = NeoHeaderVisibility()
+        header.toggle()
+        header.scroll(to: -24)
+        #expect(!header.isVisible)
+        header.begin(at: 0)
+        header.scroll(to: -0.5)
+        #expect(!header.isVisible)
+        header.scroll(to: -24)
+        #expect(header.isVisible)
+        header.scroll(to: 0)
+        #expect(header.isVisible)
+    }
+
     @Test func compactComposerShortcutsAndAttachmentTargetsFollowTheOpenScreen() {
         typealias Place = NeoSearchOrAsk.Place
         let shortcuts: [Place: NeoSearchOrAsk.Shortcut] = [

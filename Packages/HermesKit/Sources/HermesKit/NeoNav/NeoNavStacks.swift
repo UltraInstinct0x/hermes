@@ -262,7 +262,7 @@ public struct NeoHeaderVisibility: Sendable {
 
     public init() {}
 
-    public mutating func begin(at position: Double) { reference = position }
+    public mutating func begin(at position: Double) { reference = max(0, position) }
 
     public mutating func end() { reference = nil }
 
@@ -270,6 +270,12 @@ public struct NeoHeaderVisibility: Sendable {
 
     public mutating func scroll(to position: Double) {
         guard let reference else { return }
+        if position < -1 {
+            self.reference = 0
+            isVisible = true
+            return
+        }
+        let position = max(0, position)
         let delta = position - reference
         guard abs(delta) > 16 || (position <= 1 && delta < 0) else { return }
         self.reference = position

@@ -328,7 +328,7 @@ struct NeoHeaderScroll: ViewModifier {
         content
             .onScrollPhaseChange { previous, phase, context in
                 guard enabled else { return }
-                let position = max(0, context.geometry.contentOffset.y + context.geometry.contentInsets.top)
+                let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
                 switch phase {
                 case .tracking: interaction?.begin(Double(position))
                 case .interacting:
@@ -341,7 +341,7 @@ struct NeoHeaderScroll: ViewModifier {
                 }
             }
             .onScrollGeometryChange(for: CGFloat.self) {
-                max(0, $0.contentOffset.y + $0.contentInsets.top)
+                $0.contentOffset.y + $0.contentInsets.top
             } action: { _, position in
                 if enabled { interaction?.scroll(Double(position)) }
             }
