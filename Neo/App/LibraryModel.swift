@@ -159,6 +159,7 @@ final class LibraryModel {
             await reading.value
             return
         }
+        previews.invalidateFiles()
         let task = Task { [weak self] in
             guard let self else { return }
             await read()

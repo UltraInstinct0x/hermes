@@ -775,10 +775,12 @@ final class LibraryPreviewCache {
     private struct Revision: Equatable {
         let date: Date?
         let versions: Int
+        let isFile: Bool
 
         init(_ item: LibraryEntry) {
             date = item.at
             versions = item.versions
+            isFile = item.kind == .file
         }
     }
 
@@ -794,6 +796,7 @@ final class LibraryPreviewCache {
     }
 
     private var cached: [String: Cached] = [:]
+    private(set) var fileGeneration = 0
     @ObservationIgnored private var oldestFirst: [String] = []
     @ObservationIgnored private var inFlight: [String: Load] = [:]
     @ObservationIgnored private var lanes: [Task<Void, Never>?] = [nil, nil, nil]
@@ -838,6 +841,16 @@ final class LibraryPreviewCache {
         inFlight.removeAll()
         lanes = [nil, nil, nil]
         nextLane = 0
+    }
+
+    func invalidateFiles() {
+        for (id, load) in inFlight where load.revision.isFile {
+            load.task.cancel()
+            inFlight[id] = nil
+        }
+        oldestFirst.removeAll { cached[$0]?.revision.isFile == true }
+        cached = cached.filter { !$0.value.revision.isFile }
+        fileGeneration &+= 1
     }
 
     func clear() {
@@ -1020,7 +1033,8 @@ private struct LibraryGridCard: View {
         .accessibilityHint(LibraryLine.openHint(item))
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
         .task(id: PreviewRequest(item: item, online: item.kind == .file
-                                ? workspace.roster?.isConnected == true : workspace.connection.isOnline || workspace.roster?.isConnected == true)) {
+                                ? workspace.roster?.isConnected == true : workspace.connection.isOnline || workspace.roster?.isConnected == true,
+                                fileGeneration: item.kind == .file ? library.previews.fileGeneration : 0)) {
             await library.previews.load(item, library: library)
         }
     }
@@ -1040,6 +1054,7 @@ private struct LibraryGridCard: View {
     private struct PreviewRequest: Equatable {
         let item: LibraryEntry
         let online: Bool
+        let fileGeneration: Int
     }
 }
 
