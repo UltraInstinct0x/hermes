@@ -178,8 +178,14 @@ struct NeoSearchOrAskPill: View {
             }
         } else {
             workspace.startNewChat()
-            workspace.draft.draft = message
-            workspace.draft.send()
+            let draft: ConversationModel = workspace.draft
+            if place == .library, !draft.draft.isEmpty || !draft.attachments.isEmpty || !draft.files.isEmpty
+                || !draft.skills.isEmpty || draft.draftCommand != nil || !draft.replyingTo.isEmpty {
+                draft.sendComposerText(message)
+            } else {
+                draft.draft = message
+                draft.send()
+            }
         }
     }
 
