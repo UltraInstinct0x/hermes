@@ -206,7 +206,9 @@ struct NeoHome: View {
     private func read(_ name: String) async {
         let backend = roster.backendClient
         do {
-            let rows = try await backend.recentSessions(limit: 20, excludingSources: HomeRecentSessions.excludedSources, profile: name)
+            // Hermes drops the subagent exclusion for profiles whose session lists show helpers.
+            let rows = try await backend.recentSessions(limit: 20,
+                excludingSources: HomeRecentSessions.excludedSources + ["subagent"], profile: name)
             guard !Task.isCancelled else { return }
             let canonical = roster.bot(named: name)?.canonicalSession
             recent[name] = rows.filter { row in

@@ -106,11 +106,13 @@ final class NeoInboxUITests: XCTestCase {
 
         let disclosure = app.buttons["neoHome.bot.sessions.researcher"]
         let recent = app.buttons["New preprint on speculative decoding"]
+        let helper = app.buttons["Compare the benchmarks"]
         let chat = app.buttons["botChatTitle"]
         XCTAssertEqual(disclosure.label, "Show sessions for Research Buddy")
         XCTAssertFalse(recent.exists)
         disclosure.tap()
         XCTAssertTrue(recent.waitForExistence(timeout: 15))
+        XCTAssertTrue(helper.exists)
         XCTAssertEqual(disclosure.label, "Hide sessions for Research Buddy")
         XCTAssertFalse(chat.exists)
         disclosure.tap()
