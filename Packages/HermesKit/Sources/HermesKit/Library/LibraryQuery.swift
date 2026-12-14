@@ -1,5 +1,25 @@
 import Foundation
 
+public enum LibraryViewLayout: String, CaseIterable, Sendable {
+    case grid, list
+}
+
+public enum LibraryFileCategory: String, CaseIterable, Sendable {
+    case documents, markdown, code, data, archives, other
+
+    public static func category(for format: String) -> LibraryFileCategory {
+        switch format.lowercased() {
+        case "pdf", "doc", "docx", "rtf", "txt", "pages": .documents
+        case "md", "markdown": .markdown
+        case "swift", "py", "js", "ts", "tsx", "jsx", "rs", "go", "c", "cpp", "h", "m", "mm",
+             "java", "kt", "rb", "sh", "bash", "zsh", "html", "htm", "css", "sql", "xml": .code
+        case "json", "yaml", "yml", "toml", "csv", "tsv", "xls", "xlsx": .data
+        case "zip", "tar", "gz", "tgz", "7z", "rar", "dmg": .archives
+        default: .other
+        }
+    }
+}
+
 /// The pills over Library (`docs/neo-library.md` §1). Library's browse offers All, Media, Artifacts,
 /// Files and Links; its search adds Chats. The chat list's search keeps today's filters (Chats,
 /// Projects, Bots, Routines) before the kinds. One is on at a time.
@@ -128,9 +148,39 @@ public enum LibraryQuery {
         items.reduce(into: [:]) { $0[$1.section, default: 0] += 1 }
     }
 
+    public static func fileCategories(in items: [LibraryEntry]) -> [LibraryFileCategory] {
+        let present = Set(items.lazy.filter { $0.kind == .file }.map { LibraryFileCategory.category(for: $0.format) })
+        return LibraryFileCategory.allCases.filter(present.contains)
+    }
+
+    public static func files(in category: LibraryFileCategory?, from items: [LibraryEntry]) -> [LibraryEntry] {
+        newestFirst(items.filter { item in
+            item.kind == .file && (category == nil || category == LibraryFileCategory.category(for: item.format))
+        })
+    }
+
+    public static func linkHosts(in items: [LibraryEntry]) -> [String] {
+        var seen = Set<String>()
+        return links(forHost: nil, from: items).compactMap { item in
+            let host = item.format
+            return !host.isEmpty && seen.insert(host).inserted ? host : nil
+        }
+    }
+
+    public static func links(forHost host: String?, from items: [LibraryEntry]) -> [LibraryEntry] {
+        newestFirst(items.filter { $0.kind == .link && (host == nil || host == $0.format) })
+    }
+
     /// What browse shows of each section: one row of three tiles, three rows of the rest.
     public static func browseLimit(_: LibrarySection) -> Int {
         3
+    }
+
+    public static func browseLimit(_ section: LibrarySection, layout: LibraryViewLayout) -> Int {
+        switch (layout, section) {
+        case (.grid, .artifacts), (.grid, .files), (.grid, .links): 4
+        default: browseLimit(section)
+        }
     }
 
     static func newestFirst(_ items: [LibraryEntry]) -> [LibraryEntry] {

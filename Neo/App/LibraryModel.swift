@@ -66,11 +66,14 @@ final class LibraryModel {
     }
     /// The Any Bot and Any chat menus.
     var filter = LibraryFilter()
+    var layout: LibraryViewLayout {
+        didSet { UserDefaults.standard.set(layout.rawValue, forKey: Self.layoutKey) }
+    }
+    private static let layoutKey = "neo.library.layout"
     /// The chats it finds, as the chat list's search finds them (`ChatSearch`), Library's own copy.
     let search: ChatSearch
-    /// An artifact open over Library's root, or a section's See all.
+    /// An artifact open over Library.
     var openedArtifact: LibraryEntry?
-    var seeAll: LibrarySection?
 
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -84,6 +87,7 @@ final class LibraryModel {
         let index = LibraryStore.load(workspace.id)
         self.index = index
         hasLoaded = !index.marks.isEmpty
+        layout = UserDefaults.standard.string(forKey: Self.layoutKey).flatMap(LibraryViewLayout.init(rawValue:)) ?? .grid
         search = ChatSearch(workspace: workspace)
     }
 

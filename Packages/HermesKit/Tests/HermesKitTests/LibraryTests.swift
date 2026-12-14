@@ -322,6 +322,66 @@ struct LibraryQueryTests {
         #expect(LibraryQuery.counts(items) == [.artifacts: 1, .media: 1, .files: 1])
     }
 
+    @Test func theGridShowsTwoFullRowsButMediaAndListKeepThreeItems() {
+        #expect(LibraryViewLayout.allCases.map(\.rawValue) == ["grid", "list"])
+        #expect(LibraryViewLayout(rawValue: "list") == .list)
+        #expect(LibraryViewLayout(rawValue: "unknown") == nil)
+        for section in LibrarySection.allCases {
+            #expect(LibraryQuery.browseLimit(section) == 3)
+            #expect(LibraryQuery.browseLimit(section, layout: .list) == 3)
+            let previewSection = [.artifacts, .files, .links].contains(section)
+            #expect(LibraryQuery.browseLimit(section, layout: .grid) == (previewSection ? 4 : 3))
+        }
+    }
+
+    @Test(arguments: [
+        (LibraryFileCategory.documents, ["pdf", "doc", "docx", "rtf", "txt", "pages"]),
+        (.markdown, ["md", "markdown"]),
+        (.code, ["swift", "py", "js", "ts", "tsx", "jsx", "rs", "go", "c", "cpp", "h", "m", "mm",
+                 "java", "kt", "rb", "sh", "bash", "zsh", "html", "htm", "css", "sql", "xml"]),
+        (.data, ["json", "yaml", "yml", "toml", "csv", "tsv", "xls", "xlsx"]),
+        (.archives, ["zip", "tar", "gz", "tgz", "7z", "rar", "dmg"]),
+        (.other, ["", "unknown"]),
+    ])
+    func formatsAreCategorized(category: LibraryFileCategory, formats: [String]) {
+        for format in formats {
+            #expect(LibraryFileCategory.category(for: format) == category)
+            #expect(LibraryFileCategory.category(for: format.uppercased()) == category)
+        }
+    }
+
+    @Test func fileCategoriesFollowTypeOrderAndFilesAreNewestFirst() {
+        let readme = previewItem(.file, format: "md", ref: "README.md", at: 40)
+        let report = previewItem(.file, format: "PDF", ref: "report.pdf", at: 50)
+        let entries = items + [readme, report]
+        #expect(LibraryQuery.fileCategories(in: entries) == [.documents, .markdown])
+        #expect(LibraryQuery.fileCategories(in: []).isEmpty)
+        #expect(LibraryQuery.files(in: nil, from: entries) == [report, readme, items[2]])
+        #expect(LibraryQuery.files(in: .documents, from: entries) == [report, items[2]])
+        #expect(LibraryQuery.files(in: .archives, from: entries).isEmpty)
+        #expect(LibraryQuery.files(in: nil, from: []).isEmpty)
+    }
+
+    @Test func linkHostsAreUniqueAndOrderedByTheirLatestLink() {
+        let first = previewItem(.link, format: "example.com", ref: "https://example.com/a", at: 60)
+        let second = previewItem(.link, format: "example.org", ref: "https://example.org", at: 50)
+        let third = previewItem(.link, format: "example.com", ref: "https://example.com/b", at: 40)
+        let hostless = previewItem(.link, format: "", ref: "", at: 70)
+        let entries = items + [third, hostless, second, first]
+        #expect(LibraryQuery.linkHosts(in: entries) == ["example.com", "example.org"])
+        #expect(LibraryQuery.linkHosts(in: items + [hostless]).isEmpty)
+        #expect(LibraryQuery.linkHosts(in: []).isEmpty)
+        #expect(LibraryQuery.links(forHost: nil, from: entries) == [hostless, first, second, third])
+        #expect(LibraryQuery.links(forHost: "example.com", from: entries) == [first, third])
+        #expect(LibraryQuery.links(forHost: "missing.example", from: entries).isEmpty)
+        #expect(LibraryQuery.links(forHost: nil, from: []).isEmpty)
+    }
+
+    private func previewItem(_ kind: LibraryEntry.Kind, format: String, ref: String, at: Double) -> LibraryEntry {
+        LibraryEntry(kind: kind, title: ref, format: format, ref: ref, sessionID: "preview",
+                     profile: "default", at: Date(timeIntervalSince1970: at))
+    }
+
     @Test func scopes() {
         #expect(LibraryScope.all.shows(.media))
         #expect(LibraryScope.bots.shows(.chats))

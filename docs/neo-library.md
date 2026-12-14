@@ -19,7 +19,17 @@ The design is Library-Home, Library-Search and Library-Sources in the Neo design
   iPad and Mac keep the field at the top of the list.
 - **Browse** (no query, All): **Media** (three tiles across), **Artifacts**, **Files**, then
   **Links**, newest first, a section only when it has something. Media shows one row of three tiles,
-  the rest three rows; each has **See All**. Another pill shows that section whole.
+  the rest two rows of two preview cards by default, or three rows in list view. The layout button
+  beside the Bot and chat menus remembers the choice without changing Media. Each section has
+  **See All**; another pill shows that section whole.
+- **Previews** distinguish documents, Markdown, code, data, archives and other files; artifacts
+  show web, table, Markdown or code illustrations and a badge when there are multiple versions.
+  Link cards show the host and URL path, without the query or fragment. List rows use small
+  type-specific thumbnails. These previews use the index only: browsing doesn't read the files
+  or contact the sites.
+- **See All** keeps the grid or list choice, with a layout button in the toolbar except on Media.
+  Files have type filters with counts; with All selected in grid view, multiple types get their
+  own labeled grids. Links have site filters with counts. Items within each group are newest first.
 - **Rows** say where a thing came from: an artifact "HTML · v2 · Weekly summary · Hermes" (format
   by what it is: HTML, SVG, Table for CSV, Markdown, Python…; the chat left out for a Bot's own Bot
   Chat); a file "Research Buddy · Reading list"; one the person attached "From you · Trip"; a link
@@ -161,7 +171,8 @@ the chat shows:
 
 ## 7. Checking it
 
-- `swift test` in `Packages/HermesKit`: `LibraryTests.swift` (scanner, index, query, the Tasks dot),
+- `swift test` in `Packages/HermesKit`: `LibraryTests.swift` (scanner, index, query, layouts,
+  file types and link hosts, the Tasks dot),
   `NeoNavTests.swift` and `NeoNavStacksTests.swift` (slot 3, a chat over Library).
 - `--library-archive` adds Research Buddy's past: 45 older chats over four months (past the first
   page of 30), each with a table, a `MEDIA:` picture, a `::preview` page, a bare path, a link or an
@@ -172,8 +183,11 @@ the chat shows:
   versions, an SVG, a long Python file, a reply naming project files, a media card and a private
   one. `python3 -m pytest Tools/mock-hermes/tests/test_library.py` checks the rows, the file reads and
   the refusals. Hermes's own Pricing chat (inspector.py) adds an artifact without Bot Mode.
-- In the app against the mock (with `--library-archive`): Library-Home full with no query, side by
-  side with the design; the pills and the Any Bot / Any chat menus; each See All, an artifact, a
-  picture, a file and a link;
+- In the app against the mock (with `--library-archive`): Library-Home full with no query in light
+  and dark; switch between two-column cards and thumbnail rows and relaunch to check the saved
+  layout. Media stays three across. Open Files → See All, select a file type and return to All
+  to see the grouped grids; open Links → See All, select a host and switch the layout from the
+  toolbar. Also check the pills and the Any Bot / Any chat menus; open an artifact, a picture,
+  a file and a link;
   the composer's results, a tap on a chat result (Library lit, the chat over it, Back to Library);
   Send still on Chats; slot 3 pinned to Board and back; Bot Mode off and on; light and dark.

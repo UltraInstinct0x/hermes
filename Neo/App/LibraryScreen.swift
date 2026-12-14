@@ -115,7 +115,7 @@ struct LibraryScreen: View {
         .navigationDestination(item: $library.openedArtifact) { item in
             LibraryArtifactPage(workspace: workspace, library: library, item: item)
         }
-        .navigationDestination(item: $library.seeAll) { section in
+        .navigationDestination(for: LibrarySection.self) { section in
             LibrarySectionPage(workspace: workspace, library: library, section: section) { open(.item($0)) }
         }
     }
@@ -156,17 +156,16 @@ struct LibraryScreen: View {
             if all.isEmpty {
                 LibraryEmptyNote(filtered: true).modifier(SidebarRowInsets())
             } else {
-                LibrarySectionItems(workspace: workspace, section: section, items: all) { open(.item($0)) }
+                LibrarySectionItems(workspace: workspace, section: section, items: all, layout: library.layout) { open(.item($0)) }
             }
         } else {
             ForEach(LibrarySection.browseOrder, id: \.self) { section in
                 let all = LibraryQuery.section(section, in: library.items)
                 if !all.isEmpty {
-                    LibrarySectionHeader(section: section, count: all.count, showsSeeAll: true) {
-                        library.seeAll = section
-                    }
+                    LibrarySectionHeader(section: section, count: all.count)
                     LibrarySectionItems(workspace: workspace, section: section,
-                                        items: Array(all.prefix(LibraryQuery.browseLimit(section)))) { open(.item($0)) }
+                                        items: Array(all.prefix(LibraryQuery.browseLimit(section, layout: library.layout))),
+                                        layout: library.layout) { open(.item($0)) }
                 }
             }
         }
@@ -255,6 +254,7 @@ struct LibraryFilterMenus: View {
             }
             .accessibilityIdentifier("library.filter.chat")
             Spacer(minLength: 0)
+            LibraryLayoutToggle(layout: $library.layout, inFilterBar: true)
         }
         .menuIndicator(.hidden)
         .padding(.bottom, 2)
@@ -288,6 +288,39 @@ struct LibraryFilterMenus: View {
         .background(on ? Theme.ink : Theme.controlFill, in: Capsule())
         .frame(minHeight: 44)
         .contentShape(Capsule())
+    }
+}
+
+private struct LibraryLayoutToggle: View {
+    @Binding var layout: LibraryViewLayout
+    var inFilterBar = false
+
+    private var label: LocalizedStringKey { layout == .grid ? "Show as list" : "Show as grid" }
+    private var symbol: String { layout == .grid ? "list.bullet" : "square.grid.2x2" }
+
+    var body: some View {
+        Group {
+            if inFilterBar {
+                Button(action: toggle) {
+                    Image(systemName: symbol)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Theme.primaryText)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.controlFill, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(label, systemImage: symbol, action: toggle)
+            }
+        }
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier("library.layoutToggle")
+    }
+
+    private func toggle() {
+        layout = layout == .grid ? .list : .grid
     }
 }
 
@@ -419,7 +452,7 @@ struct LibrarySectionHeader: View {
     let section: LibrarySection
     let count: Int
     var showsSeeAll = true
-    let seeAll: () -> Void
+    var seeAll: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -429,7 +462,13 @@ struct LibrarySectionHeader: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if showsSeeAll {
-                Button("See All", action: seeAll)
+                Group {
+                    if let seeAll {
+                        Button("See All", action: seeAll)
+                    } else {
+                        NavigationLink("See All", value: section)
+                    }
+                }
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
                     .buttonStyle(.plain)
@@ -473,11 +512,12 @@ extension LibraryScope {
     }
 }
 
-/// A section's items: media as a grid of tiles, the rest as rows.
+/// A section's items: media as tiles, the rest as preview cards or rows.
 struct LibrarySectionItems: View {
     let workspace: BotWorkspace
     let section: LibrarySection
     let items: [LibraryEntry]
+    let layout: LibraryViewLayout
     let open: (LibraryEntry) -> Void
 
     var body: some View {
@@ -486,6 +526,14 @@ struct LibrarySectionItems: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(items) { item in
                     LibraryMediaTile(workspace: workspace, item: item) { open(item) }
+                }
+            }
+            .padding(.vertical, 4)
+            .modifier(SidebarRowInsets())
+        } else if layout == .grid {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2), spacing: 10) {
+                ForEach(items) { item in
+                    LibraryGridCard(workspace: workspace, item: item) { open(item) }
                 }
             }
             .padding(.vertical, 4)
@@ -553,6 +601,19 @@ enum LibraryLine {
         }
     }
 
+    static func itemLabel(_ item: LibraryEntry, workspace: BotWorkspace) -> String {
+        let when = item.at.map { ", " + Formatting.relativePhrase($0) } ?? ""
+        return "\(kindName(item)), \(VisibleText.of(item.title)), \(detail(item, workspace: workspace))\(when)"
+    }
+
+    static func openHint(_ item: LibraryEntry) -> String {
+        switch item.kind {
+        case .artifact: String(localized: "Opens the artifact.")
+        case .link: String(localized: "Opens the page in your browser.")
+        case .picture, .video, .file: String(localized: "Opens it in its chat.")
+        }
+    }
+
     static func symbol(_ item: LibraryEntry) -> String {
         switch item.kind {
         case .artifact:
@@ -570,31 +631,18 @@ enum LibraryLine {
     }
 }
 
-/// An artifact, a file or a link: its glyph, its name, where it came from and when.
+/// An artifact, a file or a link: its thumbnail, its name, where it came from and when.
 struct LibraryEntryRow: View {
     let workspace: BotWorkspace
     let item: LibraryEntry
     let action: () -> Void
-
-    private var hint: String {
-        switch item.kind {
-        case .artifact: String(localized: "Opens the artifact.")
-        case .link: String(localized: "Opens the page in your browser.")
-        case .picture, .video, .file: String(localized: "Opens it in its chat.")
-        }
-    }
 
     var body: some View {
         let title = VisibleText.of(item.title)
         let detail = LibraryLine.detail(item, workspace: workspace)
         SidebarRow(isSelected: false, height: 56, action: action) {
             HStack(spacing: 12) {
-                Image(systemName: LibraryLine.symbol(item))
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.primaryText)
-                    .frame(width: 34, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.controlFill))
-                    .accessibilityHidden(true)
+                LibraryRowThumbnail(item: item)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(title)
@@ -616,10 +664,292 @@ struct LibraryEntryRow: View {
             .padding(.vertical, 6)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(LibraryLine.kindName(item)), \(title), \(detail)\(item.at.map { ", " + Formatting.relativePhrase($0) } ?? "")")
+        .accessibilityLabel(LibraryLine.itemLabel(item, workspace: workspace))
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(hint)
+        .accessibilityHint(LibraryLine.openHint(item))
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
+    }
+}
+
+// MARK: Previews
+
+private extension LibraryFileCategory {
+    var title: String {
+        switch self {
+        case .documents: String(localized: "Documents")
+        case .markdown: String(localized: "Markdown")
+        case .code: String(localized: "Code")
+        case .data: String(localized: "Data")
+        case .archives: String(localized: "Archives")
+        case .other: String(localized: "Other")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .documents: "doc.text"
+        case .markdown: "text.alignleft"
+        case .code: "chevron.left.forwardslash.chevron.right"
+        case .data: "tablecells"
+        case .archives: "archivebox"
+        case .other: "doc"
+        }
+    }
+}
+
+private enum LibraryPreviewStyle {
+    case document, markdown, code, table, web, archive, generic
+    case link(String)
+
+    init(_ item: LibraryEntry) {
+        switch item.kind {
+        case .file:
+            self = switch LibraryFileCategory.category(for: item.format) {
+            case .documents: .document
+            case .markdown: .markdown
+            case .code: .code
+            case .data: .table
+            case .archives: .archive
+            case .other: .generic
+            }
+        case .artifact:
+            self = switch item.format {
+            case "html", "svg": .web
+            case "table": .table
+            case "markdown": .markdown
+            default: .code
+            }
+        case .link: self = .link(item.format)
+        case .picture, .video: self = .generic
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .document: .blue
+        case .markdown: .indigo
+        case .code: .purple
+        case .table: .green
+        case .web: .teal
+        case .archive: .orange
+        case .generic: Theme.secondaryText
+        case .link(let host): Self.hostTint(host)
+        }
+    }
+
+    private static func hostTint(_ host: String) -> Color {
+        let tints: [Color] = [.blue, .indigo, .purple, .teal]
+        let index = host.utf8.reduce(0) { ($0 + Int($1)) % tints.count }
+        return tints[index]
+    }
+
+    var symbol: String {
+        switch self {
+        case .document: LibraryFileCategory.documents.symbol
+        case .markdown: LibraryFileCategory.markdown.symbol
+        case .code: LibraryFileCategory.code.symbol
+        case .table: LibraryFileCategory.data.symbol
+        case .web: "macwindow"
+        case .archive: LibraryFileCategory.archives.symbol
+        case .generic: LibraryFileCategory.other.symbol
+        case .link: "globe"
+        }
+    }
+}
+
+private struct LibraryGridCard: View {
+    let workspace: BotWorkspace
+    let item: LibraryEntry
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                LibraryPreviewCanvas(item: item)
+                VStack(alignment: .leading, spacing: 4) {
+                    if typeSize.isAccessibilitySize {
+                        title
+                    } else {
+                        title.lineLimit(2, reservesSpace: true)
+                    }
+                    Text(metadata)
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+            }
+            .background(Theme.surface)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(contrast == .increased ? Theme.secondaryText : Theme.hairline)
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(LibraryLine.itemLabel(item, workspace: workspace))
+        .accessibilityHint(LibraryLine.openHint(item))
+        .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
+    }
+
+    private var title: some View {
+        Text(VisibleText.of(item.title))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.primaryText)
+    }
+
+    private var metadata: String {
+        let source = item.kind == .link && !item.format.isEmpty
+            ? VisibleText.of(item.format) : LibraryLine.place(item, workspace: workspace)
+        return [item.at.map { LibraryFormat.stamp($0) }, source].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// These illustrations use only index metadata; browsing never reads a file or contacts a link.
+private struct LibraryPreviewCanvas: View {
+    let item: LibraryEntry
+    private var style: LibraryPreviewStyle { LibraryPreviewStyle(item) }
+
+    var body: some View {
+        style.tint.opacity(0.13)
+            .frame(height: 112)
+            .overlay {
+                illustration
+            }
+            .overlay(alignment: .topLeading) {
+                Image(systemName: style.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8)
+            }
+            .overlay(alignment: .topTrailing) {
+                if item.kind == .artifact, item.versions > 1 {
+                    pill(String(localized: "v\(item.versions)")).padding(8)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if item.kind == .file || item.kind == .artifact, !item.format.isEmpty {
+                    let format = item.kind == .file ? item.format.uppercased() : LibraryFormat.name(item.format)
+                    pill(VisibleText.of(format)).padding(8)
+                }
+            }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var illustration: some View {
+        switch style {
+        case .document, .markdown:
+            VStack(alignment: .leading, spacing: 6) {
+                mark(28, opacity: 0.65)
+                mark(50)
+                mark(50)
+                mark(39)
+            }
+            .padding(9)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6))
+        case .code:
+            VStack(alignment: .leading, spacing: 5) {
+                mark(32, opacity: 0.65)
+                mark(50).padding(.leading, 9)
+                mark(38).padding(.leading, 9)
+                mark(18, opacity: 0.65)
+            }
+            .frame(width: 76, height: 52, alignment: .leading)
+            .padding(.leading, 10)
+            .background(style.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
+        case .table:
+            VStack(spacing: 2) {
+                ForEach(0..<4) { row in
+                    HStack(spacing: 2) {
+                        ForEach(0..<3) { _ in
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(style.tint.opacity(row == 0 ? 0.65 : 0.25))
+                                .frame(width: 20, height: 8)
+                        }
+                    }
+                }
+            }
+            .padding(6)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6))
+        case .web:
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 3) {
+                    ForEach(0..<3) { _ in
+                        Circle().fill(style.tint.opacity(0.6)).frame(width: 4, height: 4)
+                    }
+                }
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(style.tint.opacity(0.25))
+                    .frame(width: 70, height: 21)
+                mark(44)
+            }
+            .padding(6)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6))
+        case .archive, .generic:
+            Image(systemName: style.symbol)
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(style.tint)
+        case .link(let host):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(host.isEmpty ? String(localized: "Link") : VisibleText.of(host))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.primaryText)
+                if let url = URL(string: item.ref), WebLink.isWeb(url), !url.path().isEmpty {
+                    Text(VisibleText.of(url.path()))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Theme.secondaryText)
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.top, 24)
+        }
+    }
+
+    private func mark(_ width: CGFloat, opacity: Double = 0.3) -> some View {
+        Capsule().fill(style.tint.opacity(opacity)).frame(width: width, height: 4)
+    }
+
+    private func pill(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(Theme.primaryText)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Theme.surface, in: Capsule())
+    }
+}
+
+private struct LibraryRowThumbnail: View {
+    let item: LibraryEntry
+
+    var body: some View {
+        let style = LibraryPreviewStyle(item)
+        VStack(spacing: 2) {
+            Image(systemName: style.symbol)
+                .font(.system(size: 14, weight: .semibold))
+            if item.kind == .file, !item.format.isEmpty {
+                Text(VisibleText.of(item.format.uppercased()))
+                    .font(.system(size: 7, weight: .semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 2)
+            }
+        }
+        .foregroundStyle(Theme.primaryText)
+        .frame(width: 40, height: 40)
+        .background(style.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityHidden(true)
     }
 }
 
@@ -727,7 +1057,8 @@ struct LibraryResults: View {
                     scope = LibraryScope(rawValue: section.rawValue) ?? .all
                 }
                 LibrarySectionItems(workspace: workspace, section: section,
-                             items: scope == .all ? Array(items.prefix(LibraryQuery.browseLimit(section))) : items) { open(.item($0)) }
+                             items: scope == .all ? Array(items.prefix(LibraryQuery.browseLimit(section))) : items,
+                             layout: .list) { open(.item($0)) }
             }
         }
         if isEmpty(found) {
@@ -894,20 +1225,27 @@ struct LibraryScopeChips: View {
 
 // MARK: Pages
 
-/// See all: every item of a section, newest first.
+/// See all: every item of a section, with file-type and site filters.
 struct LibrarySectionPage: View {
     let workspace: BotWorkspace
     let library: LibraryModel
     let section: LibrarySection
     let open: (LibraryEntry) -> Void
+    @State private var fileCategory: LibraryFileCategory?
+    @State private var linkHost: String?
 
     var body: some View {
+        @Bindable var library = library
         let items = LibraryQuery.section(section, in: library.items)
         List {
             if items.isEmpty {
                 LibraryEmptyNote().modifier(SidebarRowInsets())
             } else {
-                LibrarySectionItems(workspace: workspace, section: section, items: items, open: open)
+                switch section {
+                case .files: files(items)
+                case .links: links(items)
+                default: sectionItems(items)
+                }
             }
         }
         .listStyle(.plain)
@@ -915,7 +1253,97 @@ struct LibrarySectionPage: View {
         .background(Theme.canvas)
         .environment(\.references, ReferenceContext(workspace: workspace))
         .navigationTitle(section.title)
+        .toolbar {
+            if section != .media {
+                ToolbarItem {
+                    LibraryLayoutToggle(layout: $library.layout)
+                }
+            }
+        }
         .accessibilityIdentifier("library.section.\(section.rawValue)")
+    }
+
+    @ViewBuilder
+    private func files(_ items: [LibraryEntry]) -> some View {
+        let categories = LibraryQuery.fileCategories(in: items)
+        let selected = fileCategory.flatMap { categories.contains($0) ? $0 : nil }
+        let groups = Dictionary(grouping: items) { LibraryFileCategory.category(for: $0.format) }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                chip(String(localized: "All"), count: items.count, selected: selected == nil) { fileCategory = nil }
+                ForEach(categories, id: \.self) { category in
+                    chip(category.title, count: groups[category]?.count ?? 0, selected: selected == category) {
+                        fileCategory = category
+                    }
+                }
+            }
+        }
+        .modifier(SidebarRowInsets())
+        if selected == nil, library.layout == .grid, categories.count > 1 {
+            ForEach(categories, id: \.self) { category in
+                if let files = groups[category] {
+                    HStack(spacing: 6) {
+                        Label(category.title, systemImage: category.symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.primaryText)
+                        Text("\(files.count)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .padding(.top, 6)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    .modifier(SidebarRowInsets())
+                    sectionItems(files)
+                }
+            }
+        } else {
+            sectionItems(LibraryQuery.files(in: selected, from: items))
+        }
+    }
+
+    private func links(_ items: [LibraryEntry]) -> some View {
+        let hosts = LibraryQuery.linkHosts(in: items)
+        let selected = linkHost.flatMap { hosts.contains($0) ? $0 : nil }
+        let counts = items.reduce(into: [String: Int]()) { $0[$1.format, default: 0] += 1 }
+        return Group {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chip(String(localized: "All"), count: items.count, selected: selected == nil) { linkHost = nil }
+                    ForEach(hosts, id: \.self) { host in
+                        chip(VisibleText.of(host), count: counts[host, default: 0], selected: selected == host) {
+                            linkHost = host
+                        }
+                    }
+                }
+            }
+            .modifier(SidebarRowInsets())
+            sectionItems(LibraryQuery.links(forHost: selected, from: items))
+        }
+    }
+
+    private func sectionItems(_ items: [LibraryEntry]) -> some View {
+        LibrarySectionItems(workspace: workspace, section: section, items: items, layout: library.layout, open: open)
+    }
+
+    private func chip(_ title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                Text("\(count)").monospacedDigit().opacity(0.6)
+            }
+            .font(.subheadline.weight(selected ? .semibold : .medium))
+            .foregroundStyle(selected ? Theme.inkForeground : Theme.primaryText)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(selected ? Theme.ink : Theme.controlFill, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(Text("\(count) found"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
