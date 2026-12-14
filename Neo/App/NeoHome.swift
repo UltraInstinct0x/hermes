@@ -5,6 +5,7 @@ import SwiftUI
 struct NeoHome: View {
     let workspace: BotWorkspace
     let roster: BotRoster
+    var showsBack = false
 
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -45,19 +46,28 @@ struct NeoHome: View {
                     }
                     .buttonStyle(.plain)
                 }
+                #if os(iOS)
+                NeoHeaderTapSurface()
+                    .frame(height: 44)
+                #endif
             }
             .frame(maxWidth: 660, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            .background { NeoHeaderTapSurface() }
+            #endif
         }
+        #if os(iOS)
+        .neoScreenHeader("Home", id: "neoHome.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
+            NeoInlineGatewayActions(workspace: workspace, identifier: "neoHome")
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .neoComposer(workspace: workspace, place: .home, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Home")
         .accessibilityIdentifier("neoHome")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(horizontalSizeClass == .compact ? .hidden : .automatic, for: .navigationBar)
-        #endif
         .onChange(of: searching) { _, searching in
             if !searching { collapsedWhileSearching.removeAll() }
         }
@@ -75,43 +85,27 @@ struct NeoHome: View {
         }
     }
 
+    @ViewBuilder
     private var botsHeader: some View {
-        HStack(spacing: 0) {
-            Text("Your Bots")
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("neoHome.yourBots")
-            Spacer(minLength: 8)
-            #if os(iOS)
-            Menu {
-                GatewayMenuContent(workspace: workspace)
-            } label: {
-                headerIcon("server.rack")
+        #if os(iOS)
+        if horizontalSizeClass == .regular {
+            NeoInlineHeader("Your Bots", id: "neoHome.botsSection") {
+                NeoInlineGatewayActions(workspace: workspace, identifier: "neoHome")
             }
-            .accessibilityLabel(Text("Gateway, \(workspace.bot.name)"))
-            .accessibilityIdentifier("neoHome.gatewayMenu")
-
-            Button {
-                router?.sheet = .settings
-            } label: {
-                headerIcon("gearshape")
-            }
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("neoHome.settings")
-            #endif
+        } else {
+            botsSectionTitle
         }
-        .buttonStyle(.plain)
+        #else
+        botsSectionTitle
+        #endif
     }
 
-    #if os(iOS)
-    private func headerIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.body.weight(.medium))
-            .foregroundStyle(Theme.secondaryText)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+    private var botsSectionTitle: some View {
+        Text("Your Bots")
+            .font(.title3.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("neoHome.botsSection")
     }
-    #endif
 
     private func botRow(_ bot: BotProfile) -> some View {
         let matchesBot = NeoSearchOrAsk.matches(query, in: bot.title, bot.name, bot.role)
@@ -246,3 +240,201 @@ struct NeoHome: View {
         }
     }
 }
+
+#if os(iOS)
+struct NeoInlineHeader<Actions: View>: View {
+    let title: LocalizedStringKey
+    let id: String
+    let showsBack: Bool
+    let actions: Actions
+    @Environment(\.dismiss) private var dismiss
+
+    init(_ title: LocalizedStringKey, id: String, showsBack: Bool = false, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.id = id
+        self.showsBack = showsBack
+        self.actions = actions()
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if showsBack {
+                Button { dismiss() } label: { NeoHeaderIcon("chevron.backward") }
+                    .accessibilityLabel("Back")
+                    .accessibilityIdentifier("\(id).back")
+            }
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .layoutPriority(1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(id)
+            Spacer(minLength: 8)
+            actions
+        }
+        .frame(minHeight: 44)
+        .buttonStyle(.plain)
+    }
+}
+
+private struct NeoScreenHeader<Actions: View>: ViewModifier {
+    let header: NeoInlineHeader<Actions>
+    let enabled: Bool
+    let observesScroll: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visibility = NeoHeaderVisibility()
+
+    func body(content: Content) -> some View {
+        if enabled {
+            Group {
+                if observesScroll { content.modifier(NeoHeaderScroll()) } else { content }
+            }
+            .environment(\.neoHeaderInteraction, NeoHeaderInteraction(begin: { visibility.begin(at: $0) },
+                         scroll: { visibility.scroll(to: $0) }, end: { visibility.end() }, toggle: { visibility.toggle() }))
+            .background {
+                NeoHeaderTapSurface(toggle: { visibility.toggle() })
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if visibility.isVisible {
+                    header
+                        .padding(.horizontal, 16)
+                        .background(Theme.canvas)
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: visibility.isVisible)
+            .toolbarVisibility(.hidden, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var neoHeaderInteraction: NeoHeaderInteraction?
+}
+
+struct NeoHeaderInteraction {
+    let begin: (Double) -> Void
+    let scroll: (Double) -> Void
+    let end: () -> Void
+    let toggle: () -> Void
+}
+
+struct NeoHeaderScroll: ViewModifier {
+    var enabled = true
+    @Environment(\.neoHeaderInteraction) private var interaction
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollPhaseChange { previous, phase, context in
+                guard enabled else { return }
+                let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                switch phase {
+                case .tracking: interaction?.begin(Double(position))
+                case .interacting:
+                    if previous != .tracking { interaction?.begin(Double(position)) }
+                case .decelerating: break
+                case .idle:
+                    interaction?.scroll(Double(position))
+                    interaction?.end()
+                default: interaction?.end()
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentOffset.y + $0.contentInsets.top
+            } action: { _, position in
+                if enabled { interaction?.scroll(Double(position)) }
+            }
+            .onChange(of: enabled) {
+                if !enabled { interaction?.end() }
+            }
+    }
+}
+
+struct NeoHeaderTapSurface: View {
+    @Environment(\.neoHeaderInteraction) private var interaction
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    var toggle: (() -> Void)?
+
+    var body: some View {
+        if sizeClass == .compact, let toggle = toggle ?? interaction?.toggle {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: toggle)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+struct NeoHeaderIcon: View {
+    let symbol: String
+
+    init(_ symbol: String) { self.symbol = symbol }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.medium))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+struct NeoHeaderIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.icon
+            .font(.body.weight(.medium))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+struct NeoInlineGatewayActions: View {
+    let workspace: BotWorkspace
+    let identifier: String
+    @Environment(WindowRouter.self) private var router: WindowRouter?
+
+    var body: some View {
+        Menu {
+            GatewayMenuContent(workspace: workspace)
+        } label: {
+            NeoHeaderIcon("server.rack")
+        }
+        .accessibilityLabel(Text("Gateway, \(workspace.bot.name)"))
+        .accessibilityHint("Switch Hermes gateways")
+        .accessibilityIdentifier("\(identifier).gatewayMenu")
+
+        Button { router?.sheet = .settings } label: { NeoHeaderIcon("gearshape") }
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("\(identifier).settings")
+    }
+}
+
+extension View {
+    func neoScreenHeader<Actions: View>(_ title: LocalizedStringKey, id: String, enabled: Bool,
+                                       showsBack: Bool = false, observesScroll: Bool = true,
+                                       @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(NeoScreenHeader(header: NeoInlineHeader(title, id: id, showsBack: showsBack, actions: actions),
+                                 enabled: enabled, observesScroll: observesScroll))
+    }
+
+    func neoScreenHeader(_ title: LocalizedStringKey, id: String, enabled: Bool, showsBack: Bool = false) -> some View {
+        neoScreenHeader(title, id: id, enabled: enabled, showsBack: showsBack) { EmptyView() }
+    }
+}
+
+struct NeoHeaderListTapRow: View {
+    @Environment(\.neoHeaderInteraction) private var interaction
+
+    var body: some View {
+        if interaction != nil {
+            NeoHeaderTapSurface()
+                .frame(height: 44)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
+        }
+    }
+}
+#endif

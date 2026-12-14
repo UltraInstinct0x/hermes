@@ -252,7 +252,7 @@ struct NeoSearchOrAskPill: View {
 
     private var sendHint: String {
         if place == .chats { return String(localized: "Searches chats and Library as you type. Send starts a new chat.") }
-        if place.onlyAsks { return String(localized: "Send asks the default Bot.") }
+        if place.onlyAsks && place != .skills { return String(localized: "Send asks the default Bot.") }
         if place.opensManagementChat {
             return String(localized: "Filters this screen as you type. Send opens an auto-archived chat with the default Bot.")
         }

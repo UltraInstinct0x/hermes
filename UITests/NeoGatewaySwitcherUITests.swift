@@ -1,20 +1,19 @@
 import XCTest
 
 final class NeoGatewaySwitcherUITests: XCTestCase {
-    private let first = "Hermes"
-
     @MainActor
-    func testGatewayHeadingSharesTheToolbarWithSettings() throws {
+    func testChatsHeaderSharesTheRowWithGatewayAndSettings() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPad keeps the gateway in the sidebar header")
         let app = launch()
-        let settings = app.buttons["Settings"].firstMatch
-        let heading = app.navigationBars.staticTexts[first].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 15), "no Settings button in the root toolbar")
-        XCTAssertTrue(heading.waitForExistence(timeout: 5), "no gateway heading")
-        // The gateway identifies the workspace, not the page's content. Its heading belongs
-        // beside the toolbar controls rather than in a second, large-title row below them.
-        XCTAssertLessThanOrEqual(heading.frame.midY, settings.frame.maxY, "the gateway heading crowds the list below the toolbar")
-        XCTAssertTrue(app.buttons["sidebar.gatewayMenu"].firstMatch.isHittable, "the compact heading lost its gateway switcher")
+        let settings = app.buttons["sidebar.settings"].firstMatch
+        let gateway = app.buttons["sidebar.gatewayMenu"].firstMatch
+        let heading = app.staticTexts["sidebar.header"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 15), "no Settings button in the compact header")
+        XCTAssertTrue(heading.waitForExistence(timeout: 5), "no Chats heading")
+        XCTAssertEqual(heading.label, "Chats")
+        XCTAssertEqual(heading.frame.midY, settings.frame.midY, accuracy: 2)
+        XCTAssertTrue(gateway.isHittable, "the compact heading lost its gateway switcher")
+        XCTAssertFalse(app.navigationBars.buttons["sidebar.gatewayMenu"].exists)
         attach("compact-gateway-heading")
     }
 

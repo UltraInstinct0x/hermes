@@ -27,7 +27,10 @@ final class NeoTaskFeedUITests: XCTestCase {
         let tasks = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["tasks.feed", "neoNav.slot2"])).firstMatch
         XCTAssertTrue(tasks.waitForExistence(timeout: 30))
         tasks.tap()
-        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 10))
+        let title = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'tasks.header' OR (elementType == %d AND identifier == 'Tasks')",
+                                  XCUIElement.ElementType.navigationBar.rawValue)).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
 
         // The removed routine's run: a `cron` session no listed routine claims, with its reply.
         // The rows are lazy: scroll until the ones below the first screen are drawn.
