@@ -172,6 +172,8 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Camera"].exists)
             XCTAssertTrue(app.buttons["Files"].exists)
             XCTAssertFalse(app.buttons["File on Gateway…"].exists)
+            XCTAssertTrue(app.buttons["Skills…"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Commands…"].exists)
             attachComposerScreenshot("composer-bots-menu-\(appearance)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
 
