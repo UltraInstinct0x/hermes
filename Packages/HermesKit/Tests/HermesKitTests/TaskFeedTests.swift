@@ -720,4 +720,26 @@ private func job(_ id: String, setByBot: Bool = false, localOnly: Bool = false) 
         let detail = TaskFeedDetail(transcript: transcript, profile: "researcher", chatTitle: "Digest")
         #expect(detail.artifacts.map(\.ref) == ["/workspace/reports/out.md", "https://arxiv.org/abs/1234"])
     }
+
+    @Test func routineRunAttachesCardsSpawnedInCompressedContinuation() throws {
+        let digest = try routine("job_digest", title: "Daily digest")
+        let spawned = BoardCard(id: "t_comp", title: "Follow up after compression", column: "todo",
+                                assignee: "researcher", createdAt: now.addingTimeInterval(-300),
+                                startedAt: now.addingTimeInterval(-300), sessionID: "cron_1_part2")
+        let entries = TaskFeedBuilder.entries(
+            bots: ["researcher"],
+            routines: ["researcher": [digest]],
+            runs: ["job_digest": [run("cron_1", minutesAgo: 30)]],
+            sessions: ["researcher": [
+                session("cron_1", source: "cron", title: "Daily digest", startedMinutesAgo: 30),
+                session("cron_1_part2", source: "cron", title: "Daily digest", startedMinutesAgo: 25, parent: "cron_1"),
+            ]],
+            cards: [.init(board: "app", projectID: "p1", card: spawned)],
+            ledger: [], boardRequests: [], live: [],
+            replies: ["cron_1": "Done."], deliveries: [:],
+            now: now, calendar: utc
+        )
+        let row = try #require(entries.first { $0.sessionID == "cron_1" })
+        #expect(row.children.map(\.id) == ["card:app:t_comp"])
+    }
 }

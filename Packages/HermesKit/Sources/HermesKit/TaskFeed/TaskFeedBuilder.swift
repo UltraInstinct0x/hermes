@@ -108,6 +108,11 @@ public enum TaskFeedBuilder {
         var entries: [TaskFeedEntry] = []
         var entrySessions: [String: [String]] = [:]
         var claimed = Set<String>()
+        var lineageByID: [String: [String]] = [:]
+        for lineage in lineages(sessions) {
+            let ids = lineage.reversed().map(\.id)
+            for member in lineage { lineageByID[member.id] = ids }
+        }
         for routine in routines {
             for run in runs[routine.id] ?? [] {
                 if let id = run.sessionID { claimed.insert(id) }
@@ -133,7 +138,7 @@ public enum TaskFeedBuilder {
                 entry.outcome = isLive ? .working(String(localized: "Running"), detail: nil)
                     : run.failed ? .failed(run.error ?? String(localized: "The run stopped with an error."))
                     : outcome(delivery, job: deliveries.jobs[routine.id], reply: reply)
-                if let sid = run.sessionID { entrySessions[entry.id] = [sid] }
+                if let sid = run.sessionID { entrySessions[entry.id] = lineageByID[sid] ?? [sid] }
                 entries.append(entry)
             }
         }
