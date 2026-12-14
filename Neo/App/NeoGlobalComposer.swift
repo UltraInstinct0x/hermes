@@ -37,6 +37,12 @@ private struct NeoComposerChrome: ViewModifier {
                 if let chrome {
                     NeoCompactComposer(workspace: workspace, place: place, text: $query,
                                        focused: $focused, chrome: chrome, create: create)
+                        .background {
+                            if chrome.presentation != .hidden || focused {
+                                NeoBottomSurface()
+                                    .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
+                            }
+                        }
                 }
             }
             .onDisappear {
@@ -119,6 +125,28 @@ extension EnvironmentValues {
     @Entry var neoNavChrome: NeoNavChrome?
 }
 
+struct NeoBottomSurface: View {
+    var fadesAtTop = true
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Group {
+            if fadesAtTop {
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: Theme.canvas.opacity(contrast == .increased ? 0.60 : 0.15), location: 0.30),
+                    .init(color: Theme.canvas.opacity(contrast == .increased ? 0.96 : 0.75), location: 0.65),
+                    .init(color: Theme.canvas, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+            } else {
+                Theme.canvas
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct NeoCompactComposer: View {
     static let iconSize: CGFloat = 44
     static let horizontalPadding: CGFloat = 14
@@ -149,7 +177,6 @@ struct NeoCompactComposer: View {
             }
             .padding(.horizontal, chrome.presentation == .expanded ? Self.expandedHorizontalPadding : Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
-            .background(Theme.canvas)
             .animation(reduceMotion ? nil : Theme.snappy, value: chrome.isCollapsed)
             .transition(.identity)
         }
