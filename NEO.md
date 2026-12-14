@@ -26,11 +26,12 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 
 ![Library on Mac showing media, artifacts and files indexed from Bot chats](docs/neo-media/library.webp)
 
-**Tasks** is a read-only run log for work Bots did on their own: routines, follow-ups, Board work and helpers. Each task shows a semantic status ring (running, needs you, ready/done, blocked, failed, or idle), what it delivered or asked you, and a nested tree of produced artifacts, files, links, script outputs, spawned Board cards, helper sessions, and learned skills. Conversations stay in Chats; schedules are managed in Routines. [Tasks details](docs/neo-tasks.md)
+**Tasks** is a read-only run log for work Bots did on their own: routines, follow-ups, Board work and helpers. Each task shows a semantic status ring (running, needs you, ready/done, blocked, failed, or idle), what it delivered or asked you, and a nested tree of produced artifacts, files, links, script outputs, spawned Board cards, helper sessions, and learned skills. Opening a task reveals an editorial detail view with a narrative summary, a checklist of what the Bot is doing or did, a decisions-and-updates timeline, and a Resources list. Conversations stay in Chats; schedules are managed in Routines. [Tasks details](docs/neo-tasks.md)
 
 | Tasks (light) | Tasks (dark) |
 | --- | --- |
 | ![Tasks on Mac in light mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log.webp) | ![Tasks on Mac in dark mode showing semantic status rings and nested output trees](docs/neo-media/tasks-run-log-dark.webp) |
+| ![Task detail on Mac in light mode showing editorial summary, checklist, timeline and resources](docs/neo-media/tasks-detail-light.webp) | ![Task detail on Mac in dark mode showing editorial summary, checklist, timeline and resources](docs/neo-media/tasks-detail-dark.webp) |
 
 ### Four-slot iPhone navigation
 
