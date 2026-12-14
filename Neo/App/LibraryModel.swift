@@ -70,6 +70,9 @@ final class LibraryModel {
         didSet { UserDefaults.standard.set(layout.rawValue, forKey: Self.layoutKey) }
     }
     private static let layoutKey = "neo.library.layout"
+    private static var persistedLayout: LibraryViewLayout {
+        UserDefaults.standard.string(forKey: layoutKey).flatMap(LibraryViewLayout.init(rawValue:)) ?? .grid
+    }
     /// The chats it finds, as the chat list's search finds them (`ChatSearch`), Library's own copy.
     let search: ChatSearch
     /// An artifact open over Library.
@@ -87,7 +90,7 @@ final class LibraryModel {
         let index = LibraryStore.load(workspace.id)
         self.index = index
         hasLoaded = !index.marks.isEmpty
-        layout = UserDefaults.standard.string(forKey: Self.layoutKey).flatMap(LibraryViewLayout.init(rawValue:)) ?? .grid
+        layout = Self.persistedLayout
         search = ChatSearch(workspace: workspace)
     }
 
@@ -117,6 +120,8 @@ final class LibraryModel {
 
     /// Library is on screen: read now and every minute. Reading the past goes on after it leaves.
     func start() {
+        let persistedLayout = Self.persistedLayout
+        if layout != persistedLayout { layout = persistedLayout }
         onScreen = true
         guard loop == nil else { return }
         loop = Task { [weak self] in
