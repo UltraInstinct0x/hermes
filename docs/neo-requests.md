@@ -147,7 +147,14 @@ it is kept on the device.
   only in a Bot with no open chat to read through is named in a note with Check Again, and "All
   caught up" stays away. The app's own plugin install pins the published copy, so the note says to
   copy Neo's `Tools/hermes-app-widgets` into the profiles there and restart the gateway.
-- **Not yet.** Widget questions aren't on the Watch, in the Live Activity or in Bots → Needs You.
+- **Everywhere Needs You is.** Bots → Needs You lists the same cards for the gateway's listed Bots,
+  with the same answer, Open Chat and Earlier, and doesn't repeat a Bot a card stands for. The
+  Watch lists them with the other requests ([watch.md](watch.md) §3). The Needs You tab's count,
+  the Bots list's Needs You count (each asking Bot once), the app badge and the Dock badge count them (`ShownRequests`, by chat, so a waiting chat with a
+  question counts once). The request Live Activity and its count include them: the box BFF reads
+  the widget store in the Hermes root (`Box/bff/widget-requests.mjs`, also when the BFF runs as a
+  profile) and each opens its chat, never answers from the
+  Lock Screen; a private one says "Private request".
 
 ## Request Sources in Setup
 

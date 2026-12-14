@@ -1124,6 +1124,12 @@ final class PushCenter {
         for (key, conversation) in workspace.attachedConversations {
             cards[key, default: []] += conversation.waitingItems.map(\.id)
         }
+        #if HERMES_NEO
+        // Widget questions wait in their chats too, hidden Bot Chats included (`docs/neo-requests.md`).
+        if let model {
+            for (key, ids) in model.needsYouWidgets.shownRequests(in: workspace) { cards[key, default: []] += ids }
+        }
+        #endif
         var waiting = Set(workspace.activity.lines.filter { $0.value.needsYou }.keys)
         if let rooms = workspace.roster?.groupRooms {
             for room in rooms.rooms where rooms.summary(for: room.id).needsYou { waiting.insert("room:" + room.id) }

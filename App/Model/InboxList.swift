@@ -164,8 +164,16 @@ extension BotWorkspace {
     /// The filter menu's counts for the visible tab.
     func sidebarCount(for filter: InboxFilter) -> Int {
         guard filtersBots, let roster else { return count(for: filter) }
-        return roster.visibleBots.filter { matches(filter, bot: $0) }.count
-            + roster.groupRooms.rooms.filter { matches(filter, room: $0) }.count
+        var bots = Set(roster.visibleBots.filter { matches(filter, bot: $0) }.map(\.name))
+        #if HERMES_NEO
+        // A Bot asking with a widget question needs you as one with a native request
+        // does (`docs/neo-requests.md`, Everywhere Needs You is).
+        if filter == .needsYou, let app {
+            let visible = Set(roster.visibleBots.map(\.name))
+            bots.formUnion(app.needsYouWidgets.requests(in: self, profiles: visible).map { $0.profile ?? "default" })
+        }
+        #endif
+        return bots.count + roster.groupRooms.rooms.filter { matches(filter, room: $0) }.count
     }
 
     /// Mark All as Read's keys for the visible tab.

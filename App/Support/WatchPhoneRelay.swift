@@ -17,6 +17,7 @@ final class WatchPhoneRelay: NSObject, WCSessionDelegate {
         self.model = model
         model.needsYou.watchRequestsDidChange = { [weak self] in self?.notifyRequestsChanged(published: true) }
         model.needsYouBoard.requestsDidChange = { [weak self] in self?.notifyRequestsChanged(published: false) }
+        model.needsYouWidgets.requestsDidChange = { [weak self] in self?.notifyRequestsChanged(published: false) }
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
@@ -63,6 +64,8 @@ final class WatchPhoneRelay: NSObject, WCSessionDelegate {
         switch request {
         case .openRequests(let id):
             return checkRequests(id, model: model)
+        case .answer(let card, let answer) where card.id.widget != nil:
+            return .answer(await model.needsYouWidgets.answerFromWatch(card, answer: answer, app: model))
         case .answer(let card, let answer) where card.id.card != nil:
             let workspaces = model.bots.compactMap { model.workspaces[$0.id] }
             return .answer(await model.needsYouBoard.answerFromWatch(card, answer: answer, workspaces: workspaces))
@@ -128,9 +131,13 @@ final class WatchPhoneRelay: NSObject, WCSessionDelegate {
                 guard let model else { return }
                 let workspaces = model.bots.compactMap { model.workspaces[$0.id] }
                 async let boards = model.needsYouBoard.watchCards(workspaces)
+                async let widgetCards = model.needsYouWidgets.watchCards(workspaces)
                 let requests = await model.needsYou.watchRequests(workspaces, usePublished: usePublished)
                 let board = await boards
-                let result = WatchCompanion.Response.merging(requests, boardCards: board.cards, boardsIncomplete: board.incomplete)
+                let widgets = await widgetCards
+                let result = WatchCompanion.Response.merging(
+                    .merging(requests, boardCards: board.cards, boardsIncomplete: board.incomplete),
+                    widgetCards: widgets.cards, widgetsIncomplete: widgets.incomplete)
                 guard !Task.isCancelled, let self else { return }
                 finishRequestCheck(result)
             }

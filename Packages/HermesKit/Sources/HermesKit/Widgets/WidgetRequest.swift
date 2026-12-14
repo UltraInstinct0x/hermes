@@ -7,7 +7,7 @@ import Foundation
 /// the answer message in its chat, which the Bot claims before it acts.
 public struct WidgetRequest: Identifiable, Hashable, Sendable {
     /// One revision of one widget on one gateway: an update asks again, with its own card.
-    public struct ID: Hashable, Sendable {
+    public struct ID: Hashable, Codable, Sendable {
         /// The app's gateway (workspace) the widget was read from.
         public let gateway: UUID
         public let widget: String
@@ -142,6 +142,17 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
               options.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
               Set(rows).count == rows.count else { return .inChat }
         return .inline
+    }
+
+    /// What Needs You and the Watch show for it: a private widget only says it waits.
+    public var shownTitle: String {
+        title ?? question ?? (isPrivate ? String(localized: "Private request") : String(localized: "Question"))
+    }
+
+    /// The Watch can answer it as the card does: one of its options, each told apart by its label
+    /// alone (the Watch shows labels, not details), sent through the same check (`docs/watch.md` §3).
+    public var answersOnWatch: Bool {
+        answering == .inline && Set(options).count == options.count
     }
 
     /// The profile that made it: the plugin stamps the gateway's own as `hermes` (nil here).

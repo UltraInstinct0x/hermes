@@ -47,6 +47,8 @@ public enum WatchCompanion {
             let profile: String
             /// Set for a Board card waiting for an answer (`BoardRequest`); nil for chat requests.
             public var card: BoardRequest.ID? = nil
+            /// Set for a widget question (`WidgetRequest`): its widget and revision on its gateway.
+            public var widget: WidgetRequest.ID? = nil
         }
 
         public struct Question: Identifiable, Codable, Sendable, Equatable {
@@ -93,6 +95,31 @@ public enum WatchCompanion {
         }
 
         static let boardAnswerID = "answer"
+
+        /// A widget question (`WidgetRequest`): its options when the Watch can answer it as the card
+        /// does, else Open on iPhone (an approval, a form, a private widget, Face ID, a multi-select or
+        /// a list that doesn't fit). The ID names the widget's revision, so an answer never lands on a
+        /// newer one (`docs/watch.md` §3).
+        public init(widget request: WidgetRequest, source: String) {
+            id = ID(row: nil, requestID: "widget-\(request.id.widget)-\(request.id.rev)", gateway: request.id.gateway,
+                    sessionID: nil, profile: request.profile ?? "", widget: request.id)
+            self.source = source
+            content = request.answersOnWatch
+                ? .clarify([Question(id: Self.widgetAnswerID, prompt: VisibleText.of(request.question ?? request.shownTitle),
+                                     choices: request.options.map(VisibleText.of))])
+                : .openOnPhone(isApproval: request.type == "approval")
+            expiresAt = nil
+        }
+
+        static let widgetAnswerID = "choice"
+
+        /// The option a Watch answer to a widget question picked, by its index, or nil when this isn't
+        /// one or the answer isn't one of its options (a typed answer goes in the chat).
+        public func widgetOption(for answer: RequestAnswer) -> Int? {
+            guard id.widget != nil, case .clarify(let questions) = content, let question = questions.first,
+                  case .clarify(let answers) = answer, case .text(let text)? = answers[Self.widgetAnswerID] else { return nil }
+            return question.choices.firstIndex(of: text)
+        }
 
         /// The typed answer to a Board card, or nil when this isn't one or the answer is empty.
         public func boardAnswer(for answer: RequestAnswer) -> String? {
@@ -316,5 +343,10 @@ extension WatchCompanion.Response {
         default:
             boardCards.isEmpty ? requests : .openRequests(boardCards, incomplete: true)
         }
+    }
+
+    /// The same for widget questions, added after the chat requests and the Board cards.
+    public static func merging(_ requests: Self, widgetCards: [WatchCompanion.RequestCard], widgetsIncomplete: Bool) -> Self {
+        merging(requests, boardCards: widgetCards, boardsIncomplete: widgetsIncomplete)
     }
 }
