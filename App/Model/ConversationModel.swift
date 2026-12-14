@@ -399,6 +399,18 @@ final class ConversationModel: Identifiable {
 
     // MARK: Sending while Hermes works (docs/follow-ups.md)
 
+    /// Send from the list's composer without taking over the draft in the open chat.
+    func sendComposerText(_ text: String) {
+        let item = QueuedFollowUp(text: text)
+        if isWorking, !isStopping {
+            let mode = delivery == nil ? followUpMode : .sendNext
+            followUpPick = nil
+            deliverFollowUp(item, mode: mode, route: composerRoute)
+        } else {
+            sendOrQueue(item)
+        }
+    }
+
     /// This message's mode, picked on the chip; `nil` uses the default from Settings. It applies
     /// to one message: sending resets it.
     var followUpPick: FollowUpMode?
@@ -3352,7 +3364,11 @@ final class ConversationModel: Identifiable {
             // Picked another mode while editing: it goes now, that way, instead, and leaves Up Next.
             queue.removeAll { $0.id == item.id }
         }
-        switch picked {
+        deliverFollowUp(item, mode: picked, route: route)
+    }
+
+    private func deliverFollowUp(_ item: QueuedFollowUp, mode: FollowUpMode, route: ComposerRoute) {
+        switch mode {
         case .sendNext where route == .message(.approvalFirst):
             // Hermes takes nothing before the approval: first in Up Next, and its row says why.
             var held = item
@@ -3365,7 +3381,7 @@ final class ConversationModel: Identifiable {
             if item.hasAttachments || !item.skills.isEmpty {
                 // Hermes can only steer with text: anything else waits for the next turn.
                 holdForNextTurn(item)
-            } else if picked == .steer {
+            } else if mode == .steer {
                 // While a question waits, Hermes reads it only after the answer
                 // (`followUpBubbleAfterAnswer`).
                 steer(item.text, whileQuestionWaits: route != .none && route != .message(.approvalFirst))

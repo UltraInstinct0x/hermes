@@ -79,30 +79,43 @@ struct NeoNavShell: ViewModifier {
     let workspace: BotWorkspace
     let isCompact: Bool
 
+    private struct ComposerQuery: Equatable {
+        let isCompact: Bool
+        let mode: SidebarMode
+        let text: String
+    }
+
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var keyboardIsUp = false
     @State private var holding: NeoNavSlot?
     @State private var stacks = NeoNavStacksModel()
+    @State private var navCollapsed = false
+    @Namespace private var activeNavIcon
+    @State private var listQueries: [SidebarMode: String] = [:]
     @FocusState private var pillFocused: Bool
+    @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pinsModel: NeoNavPinsModel { .shared }
     private var botMode: Bool { workspace.roster != nil }
 
-    private var showsPill: Bool {
-        !workspace.navigation.showsDetail && workspace.sidebarMode == .chats && (!keyboardIsUp || pillFocused)
+    private var showsComposer: Bool {
+        !stacks.stacks.showsDetail && (!keyboardIsUp || pillFocused)
+    }
+
+    private var composerQuery: ComposerQuery {
+        ComposerQuery(isCompact: isCompact, mode: workspace.sidebarMode, text: workspace.searchText)
     }
 
     func body(content: Content) -> some View {
-        // Below the stacks, not in their safe area: a screen's own bottom bar (Bots' search and New)
-        // ignores a SwiftUI inset and would sit behind the nav.
         VStack(spacing: 0) {
             Group {
                 // A compact window's slots each keep a stack of their own, in place of the
                 // collapsed split view's one (`NeoNavStacksView`).
                 if isCompact {
-                    NeoNavStacksView(workspace: workspace, model: stacks)
+                    NeoNavStacksView(workspace: workspace, model: stacks) { listQueries[.chats] = "" }
+                        .environment(\.neoListScroll, NeoListScroll(setCollapsed: updateListChrome))
                         // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
                         // the tap still opens the row or result it landed on.
                         .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
@@ -125,20 +138,26 @@ struct NeoNavShell: ViewModifier {
                 .animation(reduceMotion ? nil : Theme.snappy, value: holding)
             if isCompact {
                 VStack(spacing: 0) {
-                    if showsPill {
-                        NeoSearchOrAskPill(workspace: workspace, focused: $pillFocused)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .transition(.opacity)
+                    if showsComposer {
+                        HStack(spacing: 8) {
+                            if navCollapsed { expandNavigation }
+                            NeoSearchOrAskPill(workspace: workspace, focused: $pillFocused)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .transition(.opacity)
                     }
-                    if !keyboardIsUp {
-                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks, holding: $holding)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if !keyboardIsUp && !navCollapsed {
+                        NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks,
+                                  activeNavIcon: activeNavIcon, holding: $holding)
+                            .transition(reduceMotion ? .opacity : .identity)
                     }
                 }
                 .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
                 .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
-                .animation(reduceMotion ? nil : Theme.snappy, value: showsPill)
+                .animation(reduceMotion ? nil : Theme.snappy, value: showsComposer)
+                .animation(reduceMotion ? .easeInOut(duration: 0.18) : Theme.snappy, value: navCollapsed)
                 .zIndex(1)
             }
         }
@@ -152,11 +171,22 @@ struct NeoNavShell: ViewModifier {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsUp = false
         }
+        .onChange(of: stacks.stacks.showsDetail) { _, showsDetail in
+            if showsDetail { navCollapsed = false }
+        }
+        .onChange(of: router?.sidebarSearchFocus) {
+            guard isCompact, showsComposer else { return }
+            pillFocused = true
+        }
         // A Board pin opens the last board used on this gateway.
         .onChange(of: workspace.selection, initial: true) { _, selection in
             if case .board(let id) = selection { NeoNavBar.rememberBoard(id, gateway: workspace.id) }
         }
-        .onChange(of: isCompact) { holding = nil }
+        .onChange(of: isCompact) {
+            holding = nil
+            navCollapsed = false
+        }
+        .onChange(of: composerQuery, initial: true, updateComposerQuery)
         // Needs You's badge counts every gateway's requests, as the hub does: read on appear and
         // every minute while the app is in front (the hub reads every 30 s while it's open).
         .task(id: isCompact && scenePhase == .active) {
@@ -176,6 +206,46 @@ struct NeoNavShell: ViewModifier {
         }
         #endif
     }
+
+    private var expandNavigation: some View {
+        let destination = pinsModel.pins.destination(for: stacks.stacks.current, botMode: botMode)
+        return Button {
+            updateListChrome(collapsed: false)
+        } label: {
+            NeoActiveNavIcon(destination: destination, badge: nil, namespace: activeNavIcon)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular, in: Circle())
+        .accessibilityLabel(Text("\(destination.title), Show Navigation"))
+        .accessibilityIdentifier("neoNav.expand")
+        .transition(reduceMotion ? .opacity : .identity)
+    }
+
+    private func updateListChrome(collapsed: Bool) {
+        guard stacks.stacks.current == .one, !stacks.stacks.showsDetail else { return }
+        pillFocused = false
+        holding = nil
+        navCollapsed = collapsed
+    }
+
+    private func updateComposerQuery(from previous: ComposerQuery, to current: ComposerQuery) {
+        guard current.isCompact else {
+            listQueries.removeAll()
+            return
+        }
+        if previous.isCompact, previous.mode != current.mode, let saved = listQueries[current.mode] {
+            workspace.searchText = saved
+            if current.mode == .chats {
+                // The field can be unchanged when both sides had the same text.
+                workspace.search.query = ""
+                workspace.search.query = saved
+            }
+        } else {
+            listQueries[current.mode] = current.text
+        }
+    }
 }
 
 /// The four slots. A tap opens the slot's pinned place; a long-press shows the slot's places in a
@@ -184,6 +254,7 @@ struct NeoNavBar: View {
     let workspace: BotWorkspace
     let pinsModel: NeoNavPinsModel
     let stacks: NeoNavStacksModel
+    let activeNavIcon: Namespace.ID
     @Binding var holding: NeoNavSlot?
 
     @Environment(AppModel.self) private var app
@@ -273,7 +344,13 @@ struct NeoNavBar: View {
             }
             tap(slot)
         } label: {
-            NeoNavIcon(destination: destination, badge: badge(for: destination))
+            Group {
+                if isLit {
+                    NeoActiveNavIcon(destination: destination, badge: badge(for: destination), namespace: activeNavIcon)
+                } else {
+                    NeoNavIcon(destination: destination, badge: badge(for: destination))
+                }
+            }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
                     if isLit {
@@ -490,6 +567,24 @@ private struct ShowOptionsAction: ViewModifier {
     }
 }
 
+private struct NeoActiveNavIcon: View {
+    let destination: NeoNavDestination
+    let badge: NeoNavIcon.Badge?
+    let namespace: Namespace.ID
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if reduceMotion {
+            NeoNavIcon(destination: destination, badge: badge)
+                .transition(.opacity)
+        } else {
+            NeoNavIcon(destination: destination, badge: badge)
+                .matchedGeometryEffect(id: "activeNavIcon", in: namespace, properties: .position)
+        }
+    }
+}
+
 /// A slot's icon with its badge: a count (orange for Needs You), or a dot while Bots work.
 struct NeoNavIcon: View {
     enum Badge: Equatable {
@@ -568,30 +663,38 @@ private struct NeoNavOption: View {
     }
 }
 
-/// The Chats list's composer, "Search or ask Hermes", where the bottom bar's search and New Chat
+/// The list's "Search or ask" composer, where the bottom bar's search and New Chat
 /// were. What's typed searches as it changes: the list shows its search results, with their
 /// filters, and comes back when the text is cleared. Send starts a new chat with the text, which
 /// opens over the list in slot 1. Empty, its button starts Talk in a new chat. The results are
 /// Library's (`LibraryHandOffResults`): a tap on one moves the search to Library in slot 3 and
 /// opens it there (`docs/neo-library.md` §3).
+/// On Bots, the text filters the roster and Send or Talk opens the default profile's Bot Chat.
 struct NeoSearchOrAskPill: View {
     @Bindable var workspace: BotWorkspace
     var focused: FocusState<Bool>.Binding
 
-    @Environment(WindowRouter.self) private var router: WindowRouter?
-
+    private var searchesBots: Bool { workspace.filtersBots }
+    private var defaultBot: BotProfile? { workspace.roster?.profiles.first(where: \.isDefault) }
     private var hasText: Bool { NeoSearchOrAsk.message(workspace.searchText) != nil }
+    private var prompt: LocalizedStringKey {
+        if searchesBots, let defaultBot { return "Search or ask \(defaultBot.title)" }
+        return "Search or ask Hermes"
+    }
 
     var body: some View {
         HStack(spacing: 4) {
-            TextField("Search or ask Hermes", text: $workspace.searchText)
+            if let roster = workspace.roster { creationMenu(roster) }
+            TextField(prompt, text: $workspace.searchText)
                 .focused(focused)
                 .submitLabel(.send)
-                .onSubmit { send() }
-                .padding(.leading, 18)
+                .onSubmit(send)
+                .padding(.leading, workspace.roster == nil ? 18 : 0)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
-                .accessibilityHint(String(localized: "Searches your chats and Library as you type. Send asks Hermes in a new chat."))
+                .accessibilityHint(searchesBots
+                    ? String(localized: "Filters Bots and group chats as you type. Send asks the default Bot.")
+                    : String(localized: "Searches your chats and Library as you type. Send asks Hermes in a new chat."))
             if !workspace.searchText.isEmpty {
                 Button {
                     workspace.searchText = ""
@@ -620,29 +723,62 @@ struct NeoSearchOrAskPill: View {
                 .accessibilityLabel(String(localized: "Hide Keyboard"))
                 .accessibilityIdentifier("neoNav.searchOrAsk.hideKeyboard")
             }
-            Button {
-                if hasText { send() } else { talk() }
-            } label: {
-                Image(systemName: hasText ? "arrow.up" : "waveform")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.inkForeground)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Theme.ink))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(hasText ? String(localized: "Send") : String(localized: "Talk"))
-            .accessibilityHint(hasText ? String(localized: "Starts a new chat with this message.") : String(localized: "Starts a new chat and talks in it."))
-            .padding(.trailing, 4)
+            sendOrTalk
         }
         .glassEffect(.regular, in: Capsule())
-        // Find (⌥⌘F on a hardware keyboard) lands here, the list's only search.
-        .onChange(of: router?.sidebarSearchFocus) { focused.wrappedValue = true }
+    }
+
+    private func creationMenu(_ roster: BotRoster) -> some View {
+        Menu {
+            Button("New Bot", systemImage: "plus") { roster.isCreatingBot = true }
+                .disabled(!roster.isConnected)
+            if roster.groupRooms.isAvailable {
+                Button("New Group Chat", systemImage: "person.3") { roster.isCreatingGroup = true }
+                    .disabled(!roster.isConnected || roster.visibleBots.count < 2)
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "New"))
+        .accessibilityIdentifier("neoNav.composer.new")
+    }
+
+    private var sendOrTalk: some View {
+        Button {
+            if hasText { send() } else { talk() }
+        } label: {
+            Image(systemName: hasText ? "arrow.up" : "waveform")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.inkForeground)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(Theme.ink))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(searchesBots && defaultBot == nil)
+        .accessibilityLabel(hasText ? String(localized: "Send") : String(localized: "Talk"))
+        .accessibilityHint(searchesBots
+            ? (hasText ? String(localized: "Sends this message to the default Bot.") : String(localized: "Starts Talk with the default Bot."))
+            : (hasText ? String(localized: "Starts a new chat with this message.") : String(localized: "Starts a new chat and talks in it.")))
+        .padding(.trailing, 4)
     }
 
     private func send() {
         guard let message = NeoSearchOrAsk.message(workspace.searchText) else { return }
+        if searchesBots {
+            guard let roster = workspace.roster, let defaultBot else { return }
+            workspace.searchText = ""
+            focused.wrappedValue = false
+            workspace.pick(.bot(defaultBot.name))
+            roster.conversation(for: defaultBot.name).sendComposerText(message)
+            return
+        }
         workspace.searchText = ""
         focused.wrappedValue = false
         workspace.startNewChat()
@@ -652,7 +788,12 @@ struct NeoSearchOrAskPill: View {
 
     private func talk() {
         focused.wrappedValue = false
-        workspace.startNewChat()
+        if searchesBots {
+            guard let defaultBot else { return }
+            workspace.pick(.bot(defaultBot.name))
+        } else {
+            workspace.startNewChat()
+        }
         workspace.voiceModeRequested = true
     }
 }

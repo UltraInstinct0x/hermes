@@ -15,7 +15,6 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.sidebarIsCompact) private var windowIsCompact
-    @FocusState private var searchFocused: Bool
     #else
     @Environment(\.windowIsNarrow) private var windowIsNarrow
     #endif
@@ -138,8 +137,7 @@ struct SidebarView: View {
             }
             .toolbar { toolbar }
             #if os(iOS)
-            .modifier(CompactListChrome(workspace: workspace, isCompact: isCompact, statusPlacement: statusPlacement, prompt: searchPrompt, searchFocused: $searchFocused))
-            .onChange(of: router?.sidebarSearchFocus) { if isCompact { searchFocused = true } }
+            .modifier(CompactListChrome(workspace: workspace, isCompact: isCompact, statusPlacement: statusPlacement, prompt: searchPrompt))
             #endif
             // The chats search follows the field; Bots mode filters the roster itself.
             .onChange(of: workspace.searchText, initial: true) {
@@ -210,6 +208,9 @@ struct SidebarView: View {
         List { rowContent(roster: botRoster, searching: isSearching) }
             .animation(listMotion, value: botOrder)
             .animation(listMotion, value: chatOrder)
+            #if HERMES_NEO
+            .modifier(NeoListComposerScroll())
+            #endif
     }
     #endif
 
@@ -302,14 +303,7 @@ struct SidebarView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
             }
-            #if HERMES_NEO
-            // The filters are the list's pills. Chats search and start a chat in the nav's
-            // composer (`NeoSearchOrAskPill`); Bots keep their search and New here.
-            if botRoster != nil {
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) { compose }
-            }
-            #else
+            #if !HERMES_NEO
             // Both tabs filter: Chats by Show and Only, Bots by Only (`docs/inbox.md` §5a).
             ToolbarItem(placement: .bottomBar) { InboxFilterButton(workspace: workspace) }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -326,6 +320,7 @@ struct SidebarView: View {
         #endif
     }
 
+    #if os(iOS) && !HERMES_NEO
     /// iPhone's compose: a new chat, or in Bots mode a new Bot or group chat.
     @ViewBuilder
     private var compose: some View {
@@ -346,6 +341,7 @@ struct SidebarView: View {
                 .accessibilityIdentifier("sidebar.compose")
         }
     }
+    #endif
 
     // MARK: Header
 
@@ -900,7 +896,10 @@ private struct CompactListChrome: ViewModifier {
     let isCompact: Bool
     let statusPlacement: ConnectionStatusPlacement
     let prompt: String
-    var searchFocused: FocusState<Bool>.Binding
+    #if !HERMES_NEO
+    @Environment(WindowRouter.self) private var router: WindowRouter?
+    @FocusState private var searchFocused: Bool
+    #endif
 
     func body(content: Content) -> some View {
         if isCompact {
@@ -921,13 +920,9 @@ private struct CompactListChrome: ViewModifier {
                 }
                 #if !HERMES_NEO
                 .toolbarTitleMenu { GatewayMenuContent(workspace: workspace) }
-                #endif
-                #if HERMES_NEO
-                // Chats search in the nav's composer (`NeoSearchOrAskPill`); Bots keep the field.
-                .modifier(NeoBotsSearch(workspace: workspace, prompt: prompt, focused: searchFocused))
-                #else
                 .searchable(text: $workspace.searchText, prompt: prompt)
-                .searchFocused(searchFocused)
+                .searchFocused($searchFocused)
+                .onChange(of: router?.sidebarSearchFocus) { searchFocused = true }
                 #endif
                 .background {
                     BackButtonCount(count: workspace.unread.unreadElsewhere)

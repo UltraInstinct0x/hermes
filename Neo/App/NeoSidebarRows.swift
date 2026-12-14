@@ -193,21 +193,50 @@ private struct NeoPill<Label: View>: View {
     }
 }
 
-/// The list's search field, in Bots mode only: Chats search in the nav's composer
-/// (`NeoSearchOrAskPill`).
-struct NeoBotsSearch: ViewModifier {
-    @Bindable var workspace: BotWorkspace
-    let prompt: String
-    var focused: FocusState<Bool>.Binding
+extension EnvironmentValues {
+    @Entry var neoListScroll: NeoListScroll?
+}
+
+struct NeoListScroll {
+    let setCollapsed: (Bool) -> Void
+}
+
+struct NeoListComposerScroll: ViewModifier {
+    @Environment(\.neoListScroll) private var scroll
+    @State private var reference: CGFloat?
 
     func body(content: Content) -> some View {
-        if workspace.filtersBots {
-            content
-                .searchable(text: $workspace.searchText, prompt: prompt)
-                .searchFocused(focused)
-        } else {
-            content
-        }
+        content
+            .onScrollPhaseChange { oldPhase, phase, context in
+                guard scroll != nil else { return }
+                let position = max(0, context.geometry.contentOffset.y + context.geometry.contentInsets.top)
+                switch phase {
+                case .tracking:
+                    reference = position
+                case .interacting:
+                    if oldPhase != .tracking { reference = position }
+                case .decelerating:
+                    break
+                case .idle:
+                    updateChrome(at: position)
+                    reference = nil
+                default:
+                    reference = nil
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                max(0, $0.contentOffset.y + $0.contentInsets.top)
+            } action: { _, position in
+                updateChrome(at: position)
+            }
+    }
+
+    private func updateChrome(at position: CGFloat) {
+        guard let reference else { return }
+        let delta = position - reference
+        guard abs(delta) > 16 || (position <= 1 && delta < 0) else { return }
+        self.reference = position
+        scroll?.setCollapsed(delta > 0)
     }
 }
 #endif

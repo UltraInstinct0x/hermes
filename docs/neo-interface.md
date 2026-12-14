@@ -105,7 +105,7 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   The others have none.
 - **Keyboard:** while a software keyboard is up the nav goes away and only the composer sits on
   the keyboard; it comes back with the keyboard's going. A hardware keyboard's shortcut bar
-  doesn't count. On the chat list the keyboard goes away with the pill's keyboard-down button
+  doesn't count. On either side of the list the keyboard goes away with the pill's keyboard-down button
   (Hide Keyboard, shown only while it's up), a tap anywhere above the pill (the tap still opens what
   it landed on), or a drag of the list or its search results; the text stays.
 - **The chat list** has no Needs You, Routines or Tasks rows and no Chats | Bots switch: the nav
@@ -119,8 +119,14 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   a time, filled with ink; a tap on the one that's on shows everything again. Bots: the three Only
   pills and a Mark All as Read pill. The pills scroll sideways at large text sizes and hide while
   searching, where the search results have their own filters.
-- **Search or ask:** the chat list's composer reads "Search or ask Hermes"
-  (`NeoSearchOrAskPill`), where the bottom bar's search and New Chat were. Typing searches as it
+- **List composer:** Chats and Bots share one composer (`NeoSearchOrAskPill`). Scrolling down
+  hides the keyboard and folds the four navigation icons into a round button showing the active
+  list beside the composer. Scroll back up or tap the active icon to bring back the row. The
+  composer stays available. With a linked roster, the plus menu offers New Bot and, where
+  supported, New Group Chat. On Bots, "Search or ask <Bot>" filters Bots and group chats as you
+  type. Send opens the default profile's Bot Chat and sends the text there; with an empty field,
+  Talk opens that same Bot Chat. Each side keeps its own text while switching in compact width.
+- **Search or ask:** on Chats the field reads "Search or ask Hermes". Typing searches as it
   changes: the list shows Library's results for it (`LibraryHandOffResults`: today's filters plus
   Artifacts, Media and Files; Chats, Artifacts, Media and Files sections) and comes back when the
   text is cleared (backspace or the clear button). **A tap on a result hands the search to Library:**
@@ -128,7 +134,7 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   is pinned there, until the nav opens the slot again), and the result opens there: a chat over
   Library, an artifact on Library's page, a file in its chat's Inspector. Send starts a new chat
   with the text and opens it over the list, so the nav stays on Chats. Empty, its button starts
-  Talk in a new chat, as before. Bots mode keeps its search field and New menu in the bottom bar.
+  Talk in a new chat, as before.
   iPad and Mac keep upstream's results in the sidebar ([Neo library](neo-library.md) §3).
 - **Hint:** the first time, "Touch and hold an icon to choose what it opens." sits above the
   slots until it's tapped, a row is opened or the nav goes; it is shown once per device.
