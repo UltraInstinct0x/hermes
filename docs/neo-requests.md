@@ -71,10 +71,18 @@ there is no second inbox and nothing about them is kept on the device.
 
 - **Which cards.** A card in Blocked whose block waits on a person (`needs_input`, `capability`
   or an untyped block): `BoardCardAttention.needsYou`, the one rule a Bot Chat's card badge counts
-  "needs you" by too. A `transient` block (a maybe-flaky failure) and a run that gave up are
-  stopped, not waiting on anyone: they show as "Stopped" with Retry and Mark Done in the Bot's card
-  badge and on the Board, never here. A card blocked twice for the same reason moves to Triage
-  (`block_loop_detected`) and leaves Needs You; answer it on the Board.
+  "needs you" by too. Stopped and Triage cards have their own card here (below).
+- **Stopped and Triage cards.** A `transient` block (a maybe-flaky failure), a run that gave up
+  after its tries, and a card in Triage (one blocked twice for the same reason moves there,
+  `block_loop_detected`) ask nothing, but nothing moves them on until a person does, so they wait
+  here too (`BoardFollowUp`), from every board on every connected gateway: Goku found Apollo's
+  stopped and App Dev's Triage cards only in their Bot Chat's card list (2026-12-15). Each shows
+  the Bot Chat's badge ("Stopped", "Stopped after 3 tries", "Triage"), the title, the failure or
+  latest summary, and the Bot, board and gateway. A stopped card offers the Board's **Retry**
+  (`PATCH {status: "ready"}`) and **Mark Done** (`PATCH {status: "done"}`) where the workflow
+  allows them; every card offers **Open Card** on its Board and **Open Chat** when it came from a
+  chat. They count in "Waiting for you" and the nav badge, and leave once moved, here or on the
+  Board. Without the workflow they still show, with only Open Card and Open Chat.
 - **Open Chat.** Expanded, a card that came from a chat offers it, opened in the profile that made
   the card (`docs/board.md` §1).
 - **Phone changes.** A phone change waiting for Approve or Decline shows here as its own card

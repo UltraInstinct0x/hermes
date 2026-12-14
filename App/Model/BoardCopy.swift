@@ -167,6 +167,21 @@ enum BoardCopy {
         }
     }
 
+    /// A stopped or Triage card's badge in Needs You, the same words as its Bot Chat's card list.
+    static func badge(for kind: BoardFollowUp.Kind) -> (title: String, symbol: String?, style: TagLabel.Style) {
+        switch kind {
+        case .stopped(let tries?):
+            guard let badge = badge(for: .gaveUp(tries: tries), checks: nil, now: .now) else {
+                return (String(localized: "Stopped"), "pause.circle.fill", .neutral)
+            }
+            return (badge.title, badge.symbol, badge.style)
+        case .stopped(nil):
+            return (String(localized: "Stopped"), "pause.circle.fill", .neutral)
+        case .triage:
+            return (BoardColumn(key: "triage", label: "").title, "tray", .neutral)
+        }
+    }
+
     /// A card's state for VoiceOver ("Running for 6 minutes", "Ready").
     static func spoken(_ item: BotTaskStrip.Card, now: Date) -> String {
         switch item.state {

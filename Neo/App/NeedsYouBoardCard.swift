@@ -216,15 +216,30 @@ struct NeedsYouBoardReceipt: View {
 }
 
 /// Who asked, on which board and gateway, and when.
-private struct NeedsYouBoardSource: View {
+struct NeedsYouBoardSource: View {
     let app: AppModel
-    let request: BoardRequest
+    let gateway: UUID
+    let card: BoardCard
+    let boardName: String
     let date: Date?
 
+    init(app: AppModel, gateway: UUID, card: BoardCard, boardName: String, date: Date?) {
+        self.app = app
+        self.gateway = gateway
+        self.card = card
+        self.boardName = boardName
+        self.date = date
+    }
+
+    init(app: AppModel, request: BoardRequest, date: Date?) {
+        self.init(app: app, gateway: request.id.gateway, card: request.card,
+                  boardName: request.boardName ?? request.id.board, date: date)
+    }
+
     var body: some View {
-        let workspace = app.workspaces[request.id.gateway]
-        let asker = request.card.assignee.map { workspace?.roster?.bot(named: $0)?.title ?? $0 } ?? String(localized: "Hermes")
-        let board = request.boardName ?? request.id.board
+        let workspace = app.workspaces[gateway]
+        let asker = card.assignee.map { workspace?.roster?.bot(named: $0)?.title ?? $0 } ?? String(localized: "Hermes")
+        let board = boardName
         let source = [asker, board, workspace?.bot.name].compactMap { $0 }.map(VisibleText.of).joined(separator: " · ")
         VStack(alignment: .leading, spacing: 3) {
             Label(source, systemImage: "rectangle.stack")
