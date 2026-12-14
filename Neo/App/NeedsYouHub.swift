@@ -9,6 +9,9 @@ struct NeedsYouHub: View {
     @State private var query = ""
     /// The cards in the focus band, whose details are open (docs/neo-requests.md, Focus band).
     @State private var focus: Set<Item.ID> = []
+    /// Counts the focus's moves, so a card opened or closed by hand goes back to the band's state
+    /// when the focus moves anywhere, not only to or from it.
+    @State private var focusMoves = 0
     @State private var focusTracker = NeedsYouFocusTracker<Item.ID>()
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -123,8 +126,10 @@ struct NeedsYouHub: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
-            focusTracker.height = height
+        // A resized window reflows the grid without scrolling, so it moves the focus too.
+        .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, size in
+            focusTracker.height = size.height
+            settleFocus()
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in
             settleFocus()
@@ -290,7 +295,7 @@ struct NeedsYouHub: View {
                       alignment: .leading, spacing: 12) {
                 ForEach(open) { card in
                     openContent(for: card)
-                        .environment(\.needsYouFocus, focus.contains(card.id))
+                        .environment(\.needsYouFocus, NeedsYouFocus(inBand: focus.contains(card.id), move: focusMoves))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
                             focusTracker.frames[card.id] = frame
                         }
@@ -317,7 +322,10 @@ struct NeedsYouHub: View {
             guard !Task.isCancelled else { return }
             let next = FocusBand.focused(frames: tracker.frames, visibleHeight: tracker.height, current: focus)
             guard next != focus else { return }
-            withAnimation(reduceMotion ? nil : Theme.cardMotion) { focus = next }
+            withAnimation(reduceMotion ? nil : Theme.cardMotion) {
+                focus = next
+                focusMoves += 1
+            }
         }
     }
 
@@ -491,10 +499,17 @@ private final class NeedsYouFocusTracker<ID: Hashable> {
     var settle: Task<Void, Never>?
 }
 
+/// A card in Needs You's grid: whether it's in the focus band, and which move of the focus put it
+/// there or left it out.
+struct NeedsYouFocus: Equatable {
+    var inBand: Bool
+    var move: Int
+}
+
 extension EnvironmentValues {
-    /// Whether a card in Needs You's grid is in the focus band; nil anywhere else, where a card
+    /// Where a card in Needs You's grid stands with the focus band; nil anywhere else, where a card
     /// keeps its own open or closed state.
-    @Entry var needsYouFocus: Bool? = nil
+    @Entry var needsYouFocus: NeedsYouFocus? = nil
 }
 
 extension View {
@@ -514,8 +529,8 @@ private struct NeedsYouFollowsFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: focus, initial: true) { _, focus in
-            guard let focus, focus != expanded, focus || !keepOpen else { return }
-            withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded = focus }
+            guard let inBand = focus?.inBand, inBand != expanded, inBand || !keepOpen else { return }
+            withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded = inBand }
         }
     }
 }
