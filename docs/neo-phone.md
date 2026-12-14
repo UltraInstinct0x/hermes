@@ -90,8 +90,10 @@ chat reloads or Neo relaunches. Only the box's summary and the answer are kept, 
 When the person answered (Approve or Decline, wherever), each open chat of the Bot that asked gets one
 receipt line ("Approved: Move “Dentist” to Friday 10:00"), as an answered request does. Telling the
 Bot itself is the box's (`docs/neo-handoff.md`, decision a): the plugin's note to the Bot is stored in
-its chat, and the chat reads it as that same receipt line (`PluginNote`, [chat.md](chat.md) §2a), never
-as a message from the person or "Automation", and one line, not two, after a reload.
+its chat, and the chat reads it as that receipt line (`PluginNote`, [chat.md](chat.md) §2a), never
+as a message from the person or "Automation", and one line, not two, after a reload. The note doesn't
+say whether the person approved a change or the phone added it by itself, so its line says "Applied:"
+where this device's said "Approved:"; the step still says Approved.
 
 - Calendar and reminders: `NeoPhoneCalendar` (EventKit). An event's id names one occurrence; an update
   or delete of a repeating event changes that one, or it and the ones after (`span: future`). A

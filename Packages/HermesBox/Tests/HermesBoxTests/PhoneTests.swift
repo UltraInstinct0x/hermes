@@ -48,11 +48,11 @@ struct PhoneWireTests {
     }
 
     @Test func aChangeNamesTheBotThatAsked() throws {
-        let json = #"{"changes": [{"id": "ch_abcdefgh1234", "kind": "add_reminder", "fields": {"title": "Call"}, "summary": "Remind you", "auto": false, "created_at": 1765778000, "expires_at": 1765778400, "profile": "hermesbot"}, {"id": "ch_abcdefgh5678", "kind": "add_reminder", "summary": "Remind you", "created_at": 1765778000, "expires_at": 1765778400, "profile": ""}]}"#
+        let json = #"{"changes": [{"id": "ch_abcdefgh1234", "kind": "add_reminder", "fields": {"title": "Call"}, "summary": "Remind you", "auto": false, "created_at": 1765778000, "expires_at": 1765778400, "profile": "ops"}, {"id": "ch_abcdefgh5678", "kind": "add_reminder", "summary": "Remind you", "created_at": 1765778000, "expires_at": 1765778400, "profile": ""}]}"#
         let changes = try PhoneChange.decodeList(Data(json.utf8))
-        #expect(changes.map(\.profile) == ["hermesbot", nil])
+        #expect(changes.map(\.profile) == ["ops", nil])
         let again = try JSONDecoder().decode(PhoneChange.self, from: JSONEncoder().encode(changes[0]))
-        #expect(again.profile == "hermesbot")
+        #expect(again.profile == "ops")
     }
 
     @Test func snapshotEncodesTheBoxsKeys() throws {

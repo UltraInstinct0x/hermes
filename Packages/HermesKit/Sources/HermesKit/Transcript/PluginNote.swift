@@ -8,7 +8,7 @@ import Foundation
 /// The shapes are the plugins' own (`Tools/hermes-bot-phone` `tell.py` `note`, `board.py` `note`): a bracketed
 /// head the model reads, then the sentence that says the plugin wrote it.
 public struct PluginNote: Equatable, Sendable {
-    /// What the chat shows: "Approved: Move “Dentist” to Friday 10:00".
+    /// What the chat shows: "Applied: Move “Dentist” to Friday 10:00".
     public var line: String
     /// The receipt's SF Symbol, as an answered request's.
     public var symbol: String
@@ -36,7 +36,8 @@ public struct PluginNote: Equatable, Sendable {
         guard id.hasPrefix("ch_") else { return nil }
         let rest = head.dropFirst(id.count).drop(while: \.isWhitespace)
         let outcomes: [(verb: String, line: String, symbol: String)] = [
-            ("was applied", String(localized: "Approved"), "checkmark.circle.fill"),
+            // The note doesn't say whether the person approved it or the phone added it by itself.
+            ("was applied", String(localized: "Applied"), "checkmark.circle.fill"),
             ("was declined", String(localized: "Declined"), "xmark.circle.fill"),
             ("failed", String(localized: "Couldn't make it"), "exclamationmark.triangle.fill"),
         ]

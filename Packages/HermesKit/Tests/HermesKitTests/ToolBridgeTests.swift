@@ -14,7 +14,7 @@ struct ToolBridgeTests {
           {"id": 3, "role": "tool", "content": "{\\"tools\\": [\\"neo_calendar\\"]}", "tool_call_id": "call_1", "tool_name": "tool_search"},
           {"id": 4, "role": "assistant", "content": "", "tool_calls": [
             {"id": "call_2", "type": "function", "function": {"name": "tool_call", "arguments": \(calls)}}]},
-          {"id": 5, "role": "tool", "content": "{\\"ok\\": true, \\"change_id\\": \\"ch_BtIt284bS5sDq9f9\\", \\"status\\": \\"waiting_for_approval\\"}",
+          {"id": 5, "role": "tool", "content": "{\\"ok\\": true, \\"change_id\\": \\"ch_abcdefgh1234\\", \\"status\\": \\"waiting_for_approval\\"}",
            "tool_call_id": "call_2", "tool_name": "neo_calendar"},
           {"id": 6, "role": "assistant", "content": "It changes once you approve it on your phone."}
         ]}
@@ -45,7 +45,7 @@ struct ToolBridgeTests {
         // The lookup isn't a step; the bridged call is `neo_calendar`, with its own arguments and result.
         #expect(tools.map(\.name) == ["neo_calendar"])
         #expect(tools.first?.arguments?["action"]?.stringValue == "add_reminder")
-        #expect(tools.first?.result?.contains("ch_BtIt284bS5sDq9f9") == true)
+        #expect(tools.first?.result?.contains("ch_abcdefgh1234") == true)
     }
 
     @Test func aBatchOrAnUnreadableCallKeepsItsName() {
@@ -68,7 +68,7 @@ struct ToolBridgeTests {
 
     // MARK: Plugin notes
 
-    static let phoneNote = "[Phone change ch_BtIt284bS5sDq9f9 was applied on Goku’s iPhone: Remind you: “Call the dentist”] "
+    static let phoneNote = "[Phone change ch_abcdefgh1234 was applied on the iPhone: Remind you: “Call the dentist”] "
         + "The person answered on their phone; this note is from the phone plugin, not from them. Details are in "
         + "neo_calendar pending. Tell them only what's new for them, or reply with exactly [SILENT] if nothing needs saying."
     static let boardNote = "[Board card t_8f31c4e8 answered: \"Productivity\"] The person answered this card in Needs You; "
@@ -78,8 +78,8 @@ struct ToolBridgeTests {
 
     @Test func ourPluginsNotesReadAsReceipts() {
         let phone = PluginNote.parse(Self.phoneNote)
-        #expect(phone?.line == "Approved: Remind you: “Call the dentist”")
-        #expect(phone?.changeID == "ch_BtIt284bS5sDq9f9")
+        #expect(phone?.line == "Applied: Remind you: “Call the dentist”")
+        #expect(phone?.changeID == "ch_abcdefgh1234")
         #expect(PluginNote.parse(Self.phoneNote.replacingOccurrences(of: "was applied", with: "was declined"))?.line
                 == "Declined: Remind you: “Call the dentist”")
         #expect(PluginNote.parse(Self.boardNote)?.line == "Answered: Productivity")
@@ -97,7 +97,7 @@ struct ToolBridgeTests {
         ]
         let items = TranscriptBuilder.build(rows, hidesSilence: true)
         let receipts = items.compactMap { item -> Notice? in if case .notice(let n) = item { n } else { nil } }
-        #expect(receipts.map(\.text) == ["Approved: Remind you: “Call the dentist”"])
+        #expect(receipts.map(\.text) == ["Applied: Remind you: “Call the dentist”"])
         #expect(receipts.first?.kind == "receipt:checkmark.circle.fill")
         // Never the person's bubble or an Automation delivery.
         let users = items.compactMap { item -> UserEntry? in if case .user(let u) = item { u } else { nil } }
@@ -107,6 +107,6 @@ struct ToolBridgeTests {
     }
 
     @Test func aBotRowPreviewNamesTheReceipt() {
-        #expect(BotProfile.controlFrame(Self.phoneNote) == .named("Approved: Remind you: “Call the dentist”"))
+        #expect(BotProfile.controlFrame(Self.phoneNote) == .named("Applied: Remind you: “Call the dentist”"))
     }
 }

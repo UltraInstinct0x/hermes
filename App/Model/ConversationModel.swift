@@ -2075,12 +2075,12 @@ final class ConversationModel: Identifiable {
         // device left when the person answered: one line, not two (`docs/neo-phone.md` §2).
         let storedReceipts = Set(built.compactMap { item -> String? in
             guard case .notice(let notice) = item, notice.kind.hasPrefix("receipt:") else { return nil }
-            return Self.receiptKey(notice.text)
+            return Self.receiptKey(notice)
         })
         var questions: [(after: String?, notice: Notice)] = []
         for (anchor, item) in localItems where !ids.contains(item.id) {
             if case .notice(let notice) = item, notice.question == nil, notice.kind.hasPrefix("receipt:"),
-               storedReceipts.contains(Self.receiptKey(notice.text)) { continue }
+               storedReceipts.contains(Self.receiptKey(notice)) { continue }
             if case .notice(let notice) = item, notice.question != nil {
                 questions.append((anchor, notice))
                 continue
@@ -2097,9 +2097,17 @@ final class ConversationModel: Identifiable {
         return QuestionPlacement.place(questions, in: merged)
     }
 
-    /// A receipt's words without spacing differences, to tell a stored one from this device's.
-    private static func receiptKey(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// A live tool event's tool, a call through Hermes's bridge (`tool_call`) as the tool it runs (`ToolBridge`).
+    private static func liveToolName(_ event: GatewayEvent) -> String {
+        ToolBridge.liveName(event.payload["name"]?.stringValue ?? "", arguments: event.payload["args"])
+    }
+
+    /// A receipt by its symbol and what it names, without spacing differences, to tell a stored one from this
+    /// device's: the plugin's note says "Applied" where this device said "Approved".
+    private static func receiptKey(_ notice: Notice) -> String {
+        let text = notice.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let named = text.range(of: ": ").map { String(text[$0.upperBound...]) } ?? text
+        return notice.kind + "|" + named
     }
 
     private func appendLocal(_ item: TranscriptItem) {
@@ -6476,15 +6484,15 @@ extension ConversationModel {
             helpers.receive(event)
             return
         }
-        if event.type == "tool.start" || event.type == "tool.complete", event.payload["name"]?.stringValue == "delegate_task" {
+        if event.type == "tool.start" || event.type == "tool.complete", Self.liveToolName(event) == "delegate_task" {
             helpers.delegationEvent(event)
         }
         // A widget was made or updated: its payload rides in the result (`docs/widgets.md` §2).
-        if event.type == "tool.complete", event.payload["name"]?.stringValue == WidgetToolResult.widgetTool {
+        if event.type == "tool.complete", Self.liveToolName(event) == WidgetToolResult.widgetTool {
             receiveWidgetResult(event.payload["result"])
         }
         // A background process started: its step shows it.
-        if event.type == "tool.complete", ["terminal", "message_agent"].contains(event.payload["name"]?.stringValue ?? "") {
+        if event.type == "tool.complete", ["terminal", "message_agent"].contains(Self.liveToolName(event)) {
             linkStartedProcess(event.payload)
         }
         // A file changed: localhost Previews reload, open files and Changes catch up.
