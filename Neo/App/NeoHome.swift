@@ -8,6 +8,9 @@ struct NeoHome: View {
 
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var query = ""
     @State private var expanded: Set<String> = []
     @State private var collapsedWhileSearching: Set<String> = []
@@ -20,9 +23,7 @@ struct NeoHome: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 NeedsYouHub(workspace: workspace, pendingQuery: query)
-                Text("Your Bots")
-                    .font(.title3.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
+                botsHeader
                 if !roster.hasLoaded {
                     if let problem = roster.state.problem {
                         ProblemHost(problem: problem, make: { problem in
@@ -55,21 +56,7 @@ struct NeoHome: View {
         .accessibilityIdentifier("neoHome")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    GatewayMenuContent(workspace: workspace)
-                } label: {
-                    Label(workspace.bot.name, systemImage: "server.rack")
-                        .labelStyle(.iconOnly)
-                }
-                .accessibilityLabel(Text("Gateway, \(workspace.bot.name)"))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Settings", systemImage: "gearshape") { router?.sheet = .settings }
-                    .labelStyle(.iconOnly)
-            }
-        }
+        .toolbarVisibility(horizontalSizeClass == .compact ? .hidden : .automatic, for: .navigationBar)
         #endif
         .onChange(of: searching) { _, searching in
             if !searching { collapsedWhileSearching.removeAll() }
@@ -87,6 +74,44 @@ struct NeoHome: View {
             }
         }
     }
+
+    private var botsHeader: some View {
+        HStack(spacing: 0) {
+            Text("Your Bots")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("neoHome.yourBots")
+            Spacer(minLength: 8)
+            #if os(iOS)
+            Menu {
+                GatewayMenuContent(workspace: workspace)
+            } label: {
+                headerIcon("server.rack")
+            }
+            .accessibilityLabel(Text("Gateway, \(workspace.bot.name)"))
+            .accessibilityIdentifier("neoHome.gatewayMenu")
+
+            Button {
+                router?.sheet = .settings
+            } label: {
+                headerIcon("gearshape")
+            }
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("neoHome.settings")
+            #endif
+        }
+        .buttonStyle(.plain)
+    }
+
+    #if os(iOS)
+    private func headerIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.medium))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+    #endif
 
     private func botRow(_ bot: BotProfile) -> some View {
         let matchesBot = NeoSearchOrAsk.matches(query, in: bot.title, bot.name, bot.role)
