@@ -4623,6 +4623,8 @@ def main():
                         help="a gateway without the hermes-app-widgets plugin (widgets.py)")
     parser.add_argument("--widgets-version", choices=["1.6.1", "1.6.0", "1.5.0"], default="1.6.1",
                         help="the widgets plugin's version: 1.5.0 has no `/app-widgets client` (widgets.py)")
+    parser.add_argument("--widgets-upstream", action="store_true",
+                        help="upstream's widgets plugin, without Neo's `/app-widgets open` (widgets.py)")
     args = parser.parse_args()
     CONFIG["password"] = args.password
     if args.webapp_gateway and not args.password:
@@ -4867,6 +4869,7 @@ def main():
     if args.gateway_port:
         # Widgets (docs/widgets.md §13): last, so its turns and `/app-widgets` come before the others'.
         widgets = gateway.install_widgets(gateway, enabled=not args.no_widgets, version=args.widgets_version)
+        widgets.PLUGIN["open"] = not args.widgets_upstream
         widgets.install_backend(globals(), chats, push=_push if args.push_relay != "none" else None)
         globals()["MOCK_WIDGETS"] = widgets
         if args.long_chat:

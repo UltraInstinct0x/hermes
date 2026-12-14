@@ -157,6 +157,7 @@ commands that change state are refused from messaging platforms.
 | `client` | `session_id` and/or `stored_session_id`, `client` {`id` `hermes-app`, `version`, `build`, `os`, `os_version`, `device`, `renders`}, `turn` {`text_sha256`} | `ok`, `session_ids`, `pending`: a marker for the turn the app is about to send (see below) |
 | `room` | `room_id` | `ok`: the app reads this Bot group chat. The room comes from the coordinates the backend keeps on a member's session during a room turn (`_hosted_room_task`) |
 | `get` | `id`, `rev?` | `ok`, `id`, `rev`, `payload`: the refresh, and the fallback when a stored tool row lacks the payload |
+| `open` | `id?` | `ok`, `open`, `recent`: the approvals, questions and forms still waiting on the person, across every Bot and chat, newest first (50 at most), and the ones settled in the last day; with `id`, that one widget. A private widget lists no title, question or options. Read only, refused from messaging platforms. Neo's copy only (`docs/widgets.md` §11) |
 | `keys.register` | `device_id`, `name`, `public_key` | `ok`, `fingerprint`, `devices` |
 | `keys.remove` | `device_id` | `removed` |
 | `keys.list` | | `devices` (ids, names, fingerprints) |

@@ -273,6 +273,7 @@
 		8FC794A35BDAA7BFA392A6A9 /* WidgetGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1813137D75BE6C3F0E8E8DBE /* WidgetGallery.swift */; };
 		9072BC449AFEF5411AD2F93C /* PluginOfferCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76D4C0E01794B2A2C0E827C /* PluginOfferCard.swift */; };
 		90BD85B5C7314C9153110472 /* FileProblemsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CDA42771EC555E56C685A17 /* FileProblemsUITests.swift */; };
+		91E2B3B233EE3F7BF39B0363 /* NeedsYouWidgetCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01AC28EBF6D84F76CA3726F /* NeedsYouWidgetCard.swift */; };
 		9257B44933146F5E5F09D39E /* RoutineBoardScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 329D43916AB7725F0CA2E03F /* RoutineBoardScreen.swift */; };
 		92FC11F34B2CAC4C073CC3A1 /* RequestParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6810553DD1E22553799DA753 /* RequestParts.swift */; };
 		93D65350551BD5808E333099 /* TaskSplitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA397D37ACB16C9A22AD12C3 /* TaskSplitViews.swift */; };
@@ -390,6 +391,7 @@
 		CF8CF379C8A72B1D21C426F1 /* NeoActivityMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 993E39B3CBE3EEFC18DB0178 /* NeoActivityMark.swift */; };
 		D0E2F32A847513C9001CCA7A /* TaskFeedRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E177E668EA0B7DEFAD0205B /* TaskFeedRows.swift */; };
 		D0F6D29BC2F00F816683CD15 /* TasksModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3007D2E554D00CB8EB1914E /* TasksModel.swift */; };
+		D26C46B7FA8A20925894BD20 /* NeedsYouWidgetFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 194222A69F7838C9676E1E89 /* NeedsYouWidgetFeed.swift */; };
 		D273BE7226E1941B97B0AAF2 /* RouteWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C8D294938B355A52C5A7425 /* RouteWatcher.swift */; };
 		D2FBA628FB31C2EA0F6146C2 /* GroupChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57519B6EB7911CBC71087DE0 /* GroupChats.swift */; };
 		D3AEC33C30AFC31F239ECAAC /* HermesNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3EDA001EB1B9EBA7539DBC50 /* HermesNotificationService.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -595,6 +597,7 @@
 		18C9836CF77B072F66FC1058 /* ProjectSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSheets.swift; sourceTree = "<group>"; };
 		18D29BA5482065638750E2DB /* ProblemBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProblemBanner.swift; sourceTree = "<group>"; };
 		191C362A13354529EC872321 /* WelcomeTour.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeTour.swift; sourceTree = "<group>"; };
+		194222A69F7838C9676E1E89 /* NeedsYouWidgetFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedsYouWidgetFeed.swift; sourceTree = "<group>"; };
 		1984A623743902A33498F2DF /* GatewayVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayVoice.swift; sourceTree = "<group>"; };
 		1A174ACA6A9340EEB990E526 /* TalkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkView.swift; sourceTree = "<group>"; };
 		1A52559BF42297FA49D0CAD6 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -873,6 +876,7 @@
 		BD2D38D3928CE0EF56B0DEC7 /* LoopLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopLayers.swift; sourceTree = "<group>"; };
 		BF12EABA565481B19A8439AF /* BrowserSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSettingsView.swift; sourceTree = "<group>"; };
 		BF48A8099276FF9479876CE1 /* BoardCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardCopy.swift; sourceTree = "<group>"; };
+		C01AC28EBF6D84F76CA3726F /* NeedsYouWidgetCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedsYouWidgetCard.swift; sourceTree = "<group>"; };
 		C0C4CD1A68E2B8E8D18B0CAB /* WidgetCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCache.swift; sourceTree = "<group>"; };
 		C11C3A598C6FEBA308DA47C1 /* WindowRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowRouter.swift; sourceTree = "<group>"; };
 		C13C529CBE39E54FE13335D5 /* NeoTalkCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoTalkCall.swift; sourceTree = "<group>"; };
@@ -1454,6 +1458,8 @@
 				D3A760F6EFEC73EAA61FBF7A /* NeedsYouHub.swift */,
 				651075E777A6DE22820E1954 /* NeedsYouRows.swift */,
 				0BF00C684A48EC64872C434E /* NeedsYouSection.swift */,
+				C01AC28EBF6D84F76CA3726F /* NeedsYouWidgetCard.swift */,
+				194222A69F7838C9676E1E89 /* NeedsYouWidgetFeed.swift */,
 				2838F0A68263CAE2ED457000 /* NeoAppFeatures.swift */,
 				F1CCB8095E2B42A092A6F0EC /* NeoBotRosterContent.swift */,
 				1212F8195830ECC3B0CC580D /* NeoClientIdentity.swift */,
@@ -2514,6 +2520,8 @@
 				BE972A903EB360F9F0B1C462 /* NeedsYouHub.swift in Sources */,
 				9B17FF0467A530EE22849EF6 /* NeedsYouRows.swift in Sources */,
 				77214D3EB5E5F5A376CD0933 /* NeedsYouSection.swift in Sources */,
+				91E2B3B233EE3F7BF39B0363 /* NeedsYouWidgetCard.swift in Sources */,
+				D26C46B7FA8A20925894BD20 /* NeedsYouWidgetFeed.swift in Sources */,
 				CDDFA5876B5AF52C9750A2ED /* NeoActivityIntents.swift in Sources */,
 				D76EA62ED7DAC80C0FE82268 /* NeoAppFeatures.swift in Sources */,
 				FEE941894E5D71247A110847 /* NeoBotRosterContent.swift in Sources */,
