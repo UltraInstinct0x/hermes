@@ -1,4 +1,6 @@
+#if os(iOS)
 import HermesBox
+#endif
 import HermesKit
 import SwiftUI
 
@@ -24,13 +26,13 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
         let widgetReceipts = workspace.botInboxFilter == .needsYou
             ? app.needsYouWidgets.receipts.filter { $0.id.gateway == workspace.id && listed.contains($0.request.profile ?? "default") } : []
         #if os(iOS)
-        // Phone changes a listed Bot asked for (`docs/neo-phone.md` §2).
+        // Phone changes a listed Bot asked for (`docs/neo-phone.md` §2); the phone is iOS only.
         let phoneChanges = workspace.botInboxFilter == .needsYou ? NeoPhone.shared.waiting(in: workspace, profiles: listed) : []
+        let phoneAskers = phoneChanges.compactMap(\.profile)
         #else
-        let phoneChanges: [PhoneChange] = []
+        let phoneAskers: [String] = []
         #endif
-        let represented = Set(requests.map { $0.profileID ?? $0.profile } + widgets.map { $0.profile ?? "default" }
-            + phoneChanges.compactMap(\.profile))
+        let represented = Set(requests.map { $0.profileID ?? $0.profile } + widgets.map { $0.profile ?? "default" } + phoneAskers)
         let visible = workspace.inboxBots.filter { $0.matchesInboxQuery(query) && !represented.contains($0.name) }
         let hidden = workspace.botInboxFilter == .all ? roster.hiddenBots.filter { $0.matchesInboxQuery(query) } : []
         Group {
@@ -62,7 +64,7 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                 }
             }
             if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, widgets.isEmpty,
-               phoneChanges.isEmpty, roster.state.isOnline {
+               phoneAskers.isEmpty, roster.state.isOnline {
                 Group {
                     if query.isEmpty {
                         CaughtUpState(filter: workspace.botInboxFilter, bots: true)
