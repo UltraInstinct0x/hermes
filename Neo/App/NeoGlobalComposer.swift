@@ -3,8 +3,9 @@ import SwiftUI
 
 extension View {
     func neoComposer(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, query: Binding<String>,
-                     observesScroll: Bool = true) -> some View {
-        modifier(NeoComposerChrome(workspace: workspace, place: place, query: query, observesScroll: observesScroll))
+                     observesScroll: Bool = true, create: (() -> Void)? = nil) -> some View {
+        modifier(NeoComposerChrome(workspace: workspace, place: place, query: query, observesScroll: observesScroll,
+                                   create: create))
     }
 }
 
@@ -13,6 +14,7 @@ private struct NeoComposerChrome: ViewModifier {
     let place: NeoSearchOrAsk.Place
     @Binding var query: String
     let observesScroll: Bool
+    let create: (() -> Void)?
     @FocusState private var focused: Bool
     #if os(iOS)
     @Environment(\.sidebarIsCompact) private var isCompact
@@ -34,13 +36,13 @@ private struct NeoComposerChrome: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let chrome {
                     NeoCompactComposer(workspace: workspace, place: place, text: $query,
-                                       focused: $focused, chrome: chrome)
+                                       focused: $focused, chrome: chrome, create: create)
                 }
             }
             .onDisappear {
                 chrome?.setCollapsed(false)
             }
-        } else if place != .ask {
+        } else if !place.onlyAsks {
             regularComposer(content: content)
         } else {
             content
@@ -119,14 +121,16 @@ extension EnvironmentValues {
 
 struct NeoCompactComposer: View {
     static let iconSize: CGFloat = 44
-    static let horizontalPadding: CGFloat = 10
+    static let horizontalPadding: CGFloat = 14
     static let verticalPadding: CGFloat = 6
+    private static let expandedHorizontalPadding: CGFloat = 46
 
     let workspace: BotWorkspace
     let place: NeoSearchOrAsk.Place
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     let chrome: NeoNavChrome
+    var create: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -141,9 +145,9 @@ struct NeoCompactComposer: View {
                         .transition(.identity)
                 }
                 NeoSearchOrAskPill(workspace: workspace, place: place, text: $text, focused: focused,
-                                   isCompact: true)
+                                   isCompact: true, create: create)
             }
-            .padding(.horizontal, chrome.presentation == .expanded ? 42 : Self.horizontalPadding)
+            .padding(.horizontal, chrome.presentation == .expanded ? Self.expandedHorizontalPadding : Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
             .background(Theme.canvas)
             .animation(reduceMotion ? nil : Theme.snappy, value: chrome.isCollapsed)
@@ -159,6 +163,7 @@ struct NeoSearchOrAskPill: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     var isCompact = false
+    var create: (() -> Void)? = nil
 
     private var defaultBot: BotProfile? {
         place == .chats ? nil : workspace.roster?.defaultBot
@@ -173,25 +178,23 @@ struct NeoSearchOrAskPill: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            #if os(iOS)
+            if isCompact {
+                compactMenu
+            } else if showsNew, let roster = workspace.roster {
+                creationMenu(roster)
+            }
+            #else
             if showsNew, let roster = workspace.roster {
                 creationMenu(roster)
-            } else if isCompact, place != .chats {
-                Button {
-                    focused.wrappedValue = false
-                    workspace.startNewChat()
-                } label: {
-                    newIcon
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New Chat")
-                .accessibilityIdentifier("neoNav.composer.new")
             }
+            #endif
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .focused(focused)
                 .submitLabel(.send)
                 .onSubmit(send)
-                .padding(.leading, showsNew && (workspace.roster != nil || (isCompact && place != .chats)) ? 0 : 16)
+                .padding(.leading, isCompact || (showsNew && workspace.roster != nil) ? 0 : 16)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
                 .accessibilityHint(sendHint)
@@ -236,6 +239,8 @@ struct NeoSearchOrAskPill: View {
             .accessibilityLabel(showsTalk ? "Talk" : "Send")
             .padding(.trailing, 4)
         }
+        .padding(.vertical, isCompact ? 3 : 0)
+        .padding(.horizontal, isCompact ? 3 : 0)
         .glassEffect(.regular, in: Capsule())
     }
 
@@ -247,7 +252,7 @@ struct NeoSearchOrAskPill: View {
 
     private var sendHint: String {
         if place == .chats { return String(localized: "Searches chats and Library as you type. Send starts a new chat.") }
-        if place == .ask { return String(localized: "Send asks the default Bot.") }
+        if place.onlyAsks { return String(localized: "Send asks the default Bot.") }
         if place.opensManagementChat {
             return String(localized: "Filters this screen as you type. Send opens an auto-archived chat with the default Bot.")
         }
@@ -256,12 +261,7 @@ struct NeoSearchOrAskPill: View {
 
     private func creationMenu(_ roster: BotRoster) -> some View {
         Menu {
-            Button("New Bot", systemImage: "plus") { roster.isCreatingBot = true }
-                .disabled(!roster.isConnected)
-            if roster.groupRooms.isAvailable {
-                Button("New Group Chat", systemImage: "person.3") { roster.isCreatingGroup = true }
-                    .disabled(!roster.isConnected || roster.visibleBots.count < 2)
-            }
+            creationItems(roster)
         } label: {
             newIcon
         }
@@ -270,10 +270,107 @@ struct NeoSearchOrAskPill: View {
         .accessibilityIdentifier("neoNav.composer.new")
     }
 
+    @ViewBuilder
+    private func creationItems(_ roster: BotRoster) -> some View {
+        Button("New Bot", systemImage: "plus") { roster.isCreatingBot = true }
+            .disabled(!roster.isConnected)
+        if roster.groupRooms.isAvailable {
+            Button("New Group Chat", systemImage: "person.3") { roster.isCreatingGroup = true }
+                .disabled(!roster.isConnected || roster.visibleBots.count < 2)
+        }
+    }
+
+    #if os(iOS)
+    private var attachmentTarget: NeoSearchOrAsk.AttachmentTarget? {
+        place.attachmentTarget(hasDefaultBot: defaultBot != nil)
+    }
+
+    private var compactMenu: some View {
+        Menu {
+            if let target = attachmentTarget {
+                let usesGateway = target == .botChat || workspace.roster?.isConnected == true
+                let profile = target == .newChat ? workspace.bot.profileName : defaultBot?.name
+                NeoComposerMenuItems(
+                    supportsImages: usesGateway || workspace.capabilities?.features.sessionChatStreaming == true,
+                    showsGatewayFile: target != .botChat && usesGateway,
+                    showsCatalog: usesGateway && !workspace.slashCatalog(profile: profile).skills.isEmpty,
+                    perform: openAttachment
+                )
+            } else {
+                Text("Select a default Bot to attach files here.")
+            }
+            compactShortcuts
+        } label: {
+            newIcon
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Attachments and actions")
+        .accessibilityIdentifier("neoNav.composer.new")
+    }
+
+    @ViewBuilder
+    private var compactShortcuts: some View {
+        switch place.composerShortcut {
+        case .chatCreation:
+            Section {
+                if let roster = workspace.roster {
+                    creationItems(roster)
+                } else {
+                    Button("New Chat", systemImage: "square.and.pencil") {
+                        focused.wrappedValue = false
+                        workspace.startNewChat()
+                    }
+                }
+            }
+        case .newCard:
+            Button("New Card", systemImage: "plus") { create?() }.disabled(create == nil)
+        case .newProject:
+            Button("New Project", systemImage: "plus") { workspace.projects.editing = .new(folder: nil) }
+        case .newAutomation:
+            if let create {
+                Button("New Automation", systemImage: "plus", action: create)
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func openAttachment(_ action: NeoComposerAction) {
+        guard let target = attachmentTarget else { return }
+        focused.wrappedValue = false
+        let conversation: ConversationModel
+        switch target {
+        case .newChat:
+            workspace.startNewChat()
+            conversation = workspace.draft
+        case .botChat:
+            guard let roster = workspace.roster, let defaultBot else { return }
+            workspace.sidebarMode = .bots
+            workspace.pick(.bot(defaultBot.name))
+            conversation = roster.conversation(for: defaultBot.name)
+        case .managementChat:
+            guard let defaultBot else { return }
+            conversation = workspace.startManagementChat(profile: defaultBot.name)
+        }
+        if action == .skills || action == .commands {
+            guard conversation.draft.isEmpty, conversation.draftCommand == nil else {
+                workspace.composerFocusRequest = conversation.id
+                return
+            }
+        } else if conversation.draft.isEmpty, conversation.draftCommand == nil {
+            conversation.draft = NeoSearchOrAsk.message(text) ?? ""
+        }
+        conversation.neoComposerAction = action
+    }
+    #endif
+
     private var newIcon: some View {
         Image(systemName: "plus")
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(Theme.secondaryText)
+            .frame(width: 36, height: 36)
+            .background(Theme.controlFill.opacity(isCompact ? 1 : 0), in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }

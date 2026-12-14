@@ -83,7 +83,8 @@ struct BoardScreen: View {
             }
         }
         #if HERMES_NEO && os(iOS)
-        .neoComposer(workspace: workspace, place: .ask, query: $composerDraft, observesScroll: false)
+        .neoComposer(workspace: workspace, place: .board, query: $composerDraft, observesScroll: false,
+                     create: model.isOnline && isReady ? { model.newCard = BoardModel.NewCardTarget() } : nil)
         #endif
         .background(background.ignoresSafeArea())
         .modifier(BoardCardPresentation(model: model, layout: layout,

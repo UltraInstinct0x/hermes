@@ -258,11 +258,10 @@ private struct NeoPlaceRoot: View {
                 RoutineBoardScreen(workspace: workspace)
             } else {
                 TasksView(workspace: workspace)
-                    .neoComposer(workspace: workspace, place: .ask, query: $draft)
             }
         case .allProjects?:
             AllProjectsView(workspace: workspace)
-                .neoComposer(workspace: workspace, place: .ask, query: $draft)
+                .neoComposer(workspace: workspace, place: .projects, query: $draft)
         case .skills?:
             SkillsView(workspace: workspace)
         case .board(let id)?:

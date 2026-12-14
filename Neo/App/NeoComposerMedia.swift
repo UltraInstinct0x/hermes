@@ -3,20 +3,46 @@ import HermesKit
 import Observation
 import SwiftUI
 
+enum NeoComposerAction: Equatable {
+    case photos, camera, files, gatewayFile, skills, commands, paste
+}
+
+struct NeoComposerMenuItems: View {
+    let supportsImages: Bool
+    let showsGatewayFile: Bool
+    let showsCatalog: Bool
+    let perform: (NeoComposerAction) -> Void
+
+    var body: some View {
+        Section {
+            Button("Photos", systemImage: "photo.on.rectangle") { perform(.photos) }
+                .disabled(!supportsImages)
+            Button("Camera", systemImage: "camera") { perform(.camera) }
+                .disabled(!supportsImages)
+        } header: {
+            if !supportsImages { Text("This chat can't send pictures.") }
+        }
+        Button("Files", systemImage: "folder") { perform(.files) }
+        if showsGatewayFile {
+            Button("File on Gateway…", systemImage: "externaldrive.connected.to.line.below") { perform(.gatewayFile) }
+        }
+        if showsCatalog {
+            Divider()
+            Button("Skills…", systemImage: "book.closed") { perform(.skills) }
+            Button("Commands…", systemImage: "slash.circle") { perform(.commands) }
+            Divider()
+        }
+        Button("Paste", systemImage: "doc.on.clipboard") { perform(.paste) }
+            .disabled(!Pasteboard.hasImage || !supportsImages)
+    }
+}
+
 @Observable
 final class NeoComposerMedia {
     private var kind: InlineMediaKind?
     private var selection: InlineMediaSelection?
 
-    @ViewBuilder
-    func buttons(focused: Binding<Bool>, supportsImages: Bool) -> some View {
-        Button("Photos", systemImage: "photo.on.rectangle") { self.open(.photos, focused: focused) }
-            .disabled(!supportsImages)
-        Button("Camera", systemImage: "camera") { self.open(.camera, focused: focused) }
-            .disabled(!supportsImages)
-    }
-
-    private func open(_ kind: InlineMediaKind, focused: Binding<Bool>) {
+    func open(_ kind: InlineMediaKind, focused: Binding<Bool>) {
         focused.wrappedValue = false
         self.kind = kind
     }

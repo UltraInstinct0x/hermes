@@ -168,6 +168,10 @@ final class NeoInboxUITests: XCTestCase {
             app.buttons["neoNav.composer.new"].tap()
             XCTAssertTrue(app.buttons["New Bot"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["New Group Chat"].isEnabled)
+            XCTAssertTrue(app.buttons["Photos"].exists)
+            XCTAssertTrue(app.buttons["Camera"].exists)
+            XCTAssertTrue(app.buttons["Files"].exists)
+            XCTAssertFalse(app.buttons["File on Gateway…"].exists)
             attachComposerScreenshot("composer-bots-menu-\(appearance)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
 
@@ -316,6 +320,9 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["board.switcher"].waitForExistence(timeout: 15))
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+        app.buttons["neoNav.composer.new"].tap()
+        XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["New Bot"].exists)
     }
 
     @MainActor

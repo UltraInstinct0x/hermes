@@ -6,6 +6,9 @@ struct TasksView: View {
 
     @State private var model = TasksModel()
     @State private var isCreating = false
+    #if os(iOS) && HERMES_NEO
+    @State private var composerDraft = ""
+    #endif
     /// What New Task opens with when something suggested the task.
     @State private var prefill: TaskPrefill?
     /// The task open on iPhone, pushed over the list.
@@ -26,6 +29,9 @@ struct TasksView: View {
 
     var body: some View {
         content
+            #if os(iOS) && HERMES_NEO
+            .neoComposer(workspace: workspace, place: .routines, query: $composerDraft, create: { isCreating = true })
+            #endif
             .background(Theme.canvas)
             #if HERMES_NEO
             .navigationTitle("Routines")

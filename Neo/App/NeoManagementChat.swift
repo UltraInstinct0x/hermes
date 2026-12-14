@@ -2,11 +2,15 @@ import HermesKit
 
 extension BotWorkspace {
     func openManagementChat(_ message: String, profile: String) {
+        startManagementChat(profile: profile).sendComposerText(message)
+    }
+
+    func startManagementChat(profile: String) -> ConversationModel {
         sidebarMode = .chats
         startNewChat()
         draft.scopeToLedgerProfile(profile)
         draft.neoAutoArchive = true
-        draft.sendComposerText(message)
+        return draft
     }
 }
 

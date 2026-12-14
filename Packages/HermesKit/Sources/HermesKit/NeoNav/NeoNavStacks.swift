@@ -203,9 +203,40 @@ public enum NeoDefaultBot {
 /// The text and submission rules shared by the list composers.
 public enum NeoSearchOrAsk {
     public enum Place: CaseIterable, Sendable {
-        case home, chats, tasks, library, needsYou, ask
+        case home, chats, tasks, library, needsYou, board, projects, skills, routines
 
         public var opensManagementChat: Bool { self == .tasks || self == .needsYou }
+
+        public var onlyAsks: Bool {
+            switch self {
+            case .board, .projects, .skills, .routines: true
+            default: false
+            }
+        }
+
+        public var composerShortcut: Shortcut? {
+            switch self {
+            case .home, .chats: .chatCreation
+            case .board: .newCard
+            case .projects: .newProject
+            case .routines: .newAutomation
+            default: nil
+            }
+        }
+
+        public func attachmentTarget(hasDefaultBot: Bool) -> AttachmentTarget? {
+            if self == .chats { return .newChat }
+            if opensManagementChat { return hasDefaultBot ? .managementChat : nil }
+            return hasDefaultBot ? .botChat : .newChat
+        }
+    }
+
+    public enum Shortcut: Equatable, Sendable {
+        case chatCreation, newCard, newProject, newAutomation
+    }
+
+    public enum AttachmentTarget: Equatable, Sendable {
+        case newChat, botChat, managementChat
     }
 
     public static func matches(_ query: String, in fields: String?...) -> Bool {

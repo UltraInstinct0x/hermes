@@ -293,7 +293,6 @@ struct NeoNavBar: View {
             slots
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .background(Theme.canvas.ignoresSafeArea(edges: .bottom))
         .sensoryFeedback(.selection, trigger: litSlot)
         .sensoryFeedback(trigger: holding) { _, new in new == nil ? nil : .impact(weight: .medium) }
         .animation(reduceMotion ? nil : Theme.snappy, value: litSlot)
