@@ -15,6 +15,10 @@ On iPad and Mac the toolbar keeps the filter button in both modes. On iPhone the
 and status are inline, with one gateway menu (the server-rack button). The title does not
 duplicate the menu. At accessibility text sizes the status still moves to the first row.
 
+On Home, the gateway picker and Settings gear sit at the trailing edge of **Your Bots** on
+iPhone and iPad. Compact Home has no navigation bar; regular iPad keeps its system sidebar
+control. Mac keeps its sidebar gateway menu and app Settings.
+
 ## Sidebar and gateway menu
 
 The gateway's scheduled jobs are **Routines**, as they are inside a Bot. The sidebar row,
