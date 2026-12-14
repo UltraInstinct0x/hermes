@@ -155,6 +155,32 @@ struct NeoNavStacksTests {
         #expect(stacks.page == .init(selection: .project("p")))
     }
 
+    @Test func restoringTheSameBotChatFromTheListLeavesTheProject() throws {
+        let bot = SidebarItem.bot("ada")
+        var stacks = NeoNavStacks()
+        var navigation = CompactNavigation()
+        var detail = DetailPass()
+        stacks.show(bot, parentProject: nil, root: root)
+        stacks.show(.project("p"), parentProject: nil, root: root)
+        navigation.selectionChanged(to: bot, keepsPlace: false, fromProject: "p")
+        stacks.show(bot, parentProject: navigation.parentProject, root: root)
+        #expect(stacks.current == .three)
+
+        guard case .restore(let page) = stacks.tap(.one) else {
+            Issue.record("The list did not save the Bot Chat")
+            return
+        }
+        let selection = try #require(page.restoredSelection)
+        let changesSelection = detail.pick(selection, current: bot)
+        #expect(!changesSelection)
+        if changesSelection { navigation.selectionChanged(to: selection, keepsPlace: false) }
+        navigation.showPickedItem()
+        stacks.show(selection, parentProject: navigation.parentProject, root: root)
+        #expect(stacks.current == .one)
+        #expect(stacks.page == .init(selection: bot))
+        #expect(stacks.left[.three]?.restoredSelection == .project("p"))
+    }
+
     @Test func openChatFromTasksLandsInChatsAndSetsNothingAsideInTasks() {
         var stacks = NeoNavStacks()
         stacks.show(.feed, parentProject: nil, root: root)
