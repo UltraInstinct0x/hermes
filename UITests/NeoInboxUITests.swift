@@ -244,6 +244,32 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testComposerOnUnpinnedSkillsAndAProjectsBoard() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 30))
+        let gateway = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Gateway,")).firstMatch
+        gateway.tap()
+        app.buttons["Skills"].tap()
+        XCTAssertTrue(app.navigationBars["Skills"].waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+
+        app.buttons["neoNav.slot3"].tap()
+        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 15))
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+        let board = row("Board", in: app)
+        XCTAssertTrue(board.waitForExistence(timeout: 15))
+        board.tap()
+        XCTAssertTrue(app.buttons["board.switcher"].waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+    }
+
+    @MainActor
     func testHomeScrollMovesOnlyTheHomeIconBesideTheComposer() {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])

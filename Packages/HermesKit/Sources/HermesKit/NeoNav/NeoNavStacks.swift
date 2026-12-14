@@ -43,6 +43,13 @@ public struct NeoNavStacks: Equatable, Sendable {
             default: selection
             }
         }
+
+        public var showsGlobalComposer: Bool {
+            switch selection {
+            case .board, .skills: true
+            default: false
+            }
+        }
     }
 
     /// The slot in front, whose icon is lit.

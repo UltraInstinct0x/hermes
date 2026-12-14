@@ -166,12 +166,16 @@ struct NeoNavStacksView: View {
     // MARK: Stacks
 
     private func stack(for slot: NeoNavSlot) -> some View {
-        let rootChrome = stacks.current == slot && stacks.page == nil ? chrome : nil
+        let isFront = stacks.current == slot
+        let rootChrome = isFront && stacks.page == nil ? chrome : nil
+        let pageChrome = isFront && stacks.page?.showsGlobalComposer == true ? chrome : nil
         return NavigationStack {
             root(for: slot)
                 .background(NeoStackProbe { model.register($0, for: slot) }.accessibilityHidden(true))
                 .navigationDestination(isPresented: pageShown(in: slot)) {
                     DetailView(workspace: workspace)
+                        .environment(\.neoNavChrome, pageChrome)
+                        .environment(\.neoListScroll, pageChrome.map { NeoListScroll(setCollapsed: $0.setCollapsed) })
                         .toolbarVisibility(.hidden, for: .tabBar)
                 }
         }
@@ -261,11 +265,9 @@ private struct NeoPlaceRoot: View {
                 .neoComposer(workspace: workspace, place: .ask, query: $draft)
         case .skills?:
             SkillsView(workspace: workspace)
-                .neoComposer(workspace: workspace, place: .ask, query: $draft)
         case .board(let id)?:
             BoardScreen(workspace: workspace, projectID: id, switchBoard: switchBoard)
                 .id(id)
-                .neoComposer(workspace: workspace, place: .ask, query: $draft, observesScroll: false)
         case .needsYou?:
             NeedsYouHub(workspace: workspace)
         case .library?:

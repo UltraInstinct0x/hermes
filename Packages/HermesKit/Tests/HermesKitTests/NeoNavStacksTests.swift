@@ -27,6 +27,21 @@ struct NeoNavStacksTests {
         #expect(NeoNavStacks.rootSelection(for: .library, lastBoard: "p") == .library)
     }
 
+    @Test func aProjectBoardAndUnpinnedSkillsKeepTheComposer() {
+        var stacks = NeoNavStacks()
+        stacks.show(.project("p"), parentProject: nil, root: root)
+        #expect(stacks.page?.showsGlobalComposer == false)
+        stacks.reselected(.board("p"), parentProject: nil)
+        #expect(stacks.page?.selection == .board("p"))
+        #expect(stacks.page?.showsGlobalComposer == true)
+        stacks.reselected(.project("p"), parentProject: nil)
+        #expect(stacks.page?.showsGlobalComposer == false)
+
+        stacks.show(.skills, parentProject: nil, root: libraryRoot)
+        #expect(stacks.current == .three)
+        #expect(stacks.page?.showsGlobalComposer == true)
+    }
+
     @Test func allBotsReturnsToHomeWithoutPushingADuplicate() {
         var stacks = NeoNavStacks()
         stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)

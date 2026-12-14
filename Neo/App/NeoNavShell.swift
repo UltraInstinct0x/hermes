@@ -115,8 +115,9 @@ struct NeoNavShell: ViewModifier {
 
     private var chrome: NeoNavChrome {
         let destination = frontDestination
+        let page = stacks.stacks.page
         return NeoNavChrome(destination: destination, presentation: navPresentation) { collapsed in
-            guard frontDestination == destination, stacks.stacks.page == nil else { return }
+            guard frontDestination == destination, stacks.stacks.page == page else { return }
             pillFocused = false
             holding = nil
             navCollapsed = collapsed
