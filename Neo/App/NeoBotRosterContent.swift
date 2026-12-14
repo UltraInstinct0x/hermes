@@ -1,3 +1,4 @@
+import HermesBox
 import HermesKit
 import SwiftUI
 
@@ -22,7 +23,14 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
             ? app.needsYouWidgets.requests(in: workspace, profiles: listed) : []
         let widgetReceipts = workspace.botInboxFilter == .needsYou
             ? app.needsYouWidgets.receipts.filter { $0.id.gateway == workspace.id && listed.contains($0.request.profile ?? "default") } : []
-        let represented = Set(requests.map { $0.profileID ?? $0.profile } + widgets.map { $0.profile ?? "default" })
+        #if os(iOS)
+        // Phone changes a listed Bot asked for (`docs/neo-phone.md` §2).
+        let phoneChanges = workspace.botInboxFilter == .needsYou ? NeoPhone.shared.waiting(in: workspace, profiles: listed) : []
+        #else
+        let phoneChanges: [PhoneChange] = []
+        #endif
+        let represented = Set(requests.map { $0.profileID ?? $0.profile } + widgets.map { $0.profile ?? "default" }
+            + phoneChanges.compactMap(\.profile))
         let visible = workspace.inboxBots.filter { $0.matchesInboxQuery(query) && !represented.contains($0.name) }
         let hidden = workspace.botInboxFilter == .all ? roster.hiddenBots.filter { $0.matchesInboxQuery(query) } : []
         Group {
@@ -32,6 +40,14 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                     NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
                         .modifier(SidebarRowInsets())
                 }
+                #if os(iOS)
+                ForEach(phoneChanges) { change in
+                    NeoPhoneChangeCard(change: change, asker: change.profile.flatMap { roster.bot(named: $0)?.title })
+                        .padding(.vertical, 4)
+                        .modifier(SidebarRowInsets())
+                        .accessibilityIdentifier("bots.needsYou.phoneChange")
+                }
+                #endif
             }
             let rooms = workspace.inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
             if !visible.isEmpty || !rooms.isEmpty {
@@ -45,7 +61,8 @@ struct NeoBotRosterContent<GroupRow: View, BotRow: View, HiddenToggle: View>: Vi
                     botRow(bot)
                 }
             }
-            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, widgets.isEmpty, roster.state.isOnline {
+            if workspace.botInboxFilter != .all, visible.isEmpty, rooms.isEmpty, requests.isEmpty, widgets.isEmpty,
+               phoneChanges.isEmpty, roster.state.isOnline {
                 Group {
                     if query.isEmpty {
                         CaughtUpState(filter: workspace.botInboxFilter, bots: true)

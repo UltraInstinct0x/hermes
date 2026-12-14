@@ -188,6 +188,13 @@ final class NeoPhone {
         return PhoneLink(baseURL: backend.baseURL, transport: transport, headers: { await backend.authorizationHeaders() })
     }
 
+    /// The waiting changes a Bot of `workspace`'s gateway asked for, by its profile, for Bots → Needs You: the box
+    /// names the Bot (`PhoneChange.profile`), and the gateway must be the one this phone shares with.
+    func waiting(in workspace: BotWorkspace, profiles: Set<String>) -> [PhoneChange] {
+        guard let host = workspace.roster?.backendClient.baseURL.host(), link()?.baseURL.host() == host else { return [] }
+        return waiting.filter { $0.profile.map(profiles.contains) == true }
+    }
+
     private func botModeBackend() -> BackendClient? {
         guard let app else { return nil }
         let workspaces = [app.currentWorkspace].compactMap { $0 } + app.bots.compactMap { app.workspaces[$0.id] }

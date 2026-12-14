@@ -47,7 +47,7 @@ raise, and a delegated subagent is refused (Hermes' delegation flag, else the id
 | Route | Body / query | Answer |
 | --- | --- | --- |
 | `POST /sync` | `{device: {id, name, time_zone, app_version}, sharing: {calendar, reminders, alarms, shortcuts, auto_add}, datasets: {calendars, events: {from, to, items}, reminders, alarms, shortcuts}}` | `{ok, changes}` (the changes waiting for that device) |
-| `GET /changes` | `?device=<id>` | `{ok, changes}` |
+| `GET /changes` | `?device=<id>` | `{ok, changes}`; each change carries `profile`, the Bot that asked, when the plugin recorded the asking chat (Neo shows it under that Bot in Bots → Needs You) |
 | `POST /outcome` | `{device_id, change_id, outcome: applied/dismissed/failed, note?, result?, item_id?}` | `{ok, state}`; the first answer stands |
 | `POST /forget` | `{device_id}` | `{ok, forgotten}`: everything about the device goes, its finished changes too; one still waiting stays as a bare `lost` entry with no details |
 | `GET /info` | | `{ok, version, wake: ready/no_push_plugin/no_secret}` |

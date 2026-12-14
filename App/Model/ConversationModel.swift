@@ -2071,8 +2071,16 @@ final class ConversationModel: Identifiable {
         guard !localItems.isEmpty else { return built }
         var merged = built
         let ids = Set(built.map(\.id))
+        // A receipt the chat already stores (a plugin's note to the Bot, `PluginNote`) stands for the one this
+        // device left when the person answered: one line, not two (`docs/neo-phone.md` §2).
+        let storedReceipts = Set(built.compactMap { item -> String? in
+            guard case .notice(let notice) = item, notice.kind.hasPrefix("receipt:") else { return nil }
+            return Self.receiptKey(notice.text)
+        })
         var questions: [(after: String?, notice: Notice)] = []
         for (anchor, item) in localItems where !ids.contains(item.id) {
+            if case .notice(let notice) = item, notice.question == nil, notice.kind.hasPrefix("receipt:"),
+               storedReceipts.contains(Self.receiptKey(notice.text)) { continue }
             if case .notice(let notice) = item, notice.question != nil {
                 questions.append((anchor, notice))
                 continue
@@ -2087,6 +2095,11 @@ final class ConversationModel: Identifiable {
             }
         }
         return QuestionPlacement.place(questions, in: merged)
+    }
+
+    /// A receipt's words without spacing differences, to tell a stored one from this device's.
+    private static func receiptKey(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private func appendLocal(_ item: TranscriptItem) {

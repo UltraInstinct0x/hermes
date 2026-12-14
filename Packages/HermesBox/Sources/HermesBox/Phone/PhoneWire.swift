@@ -117,9 +117,12 @@ public struct PhoneChange: Codable, Equatable, Sendable, Identifiable {
     public var auto: Bool
     public var createdAt: Date
     public var expiresAt: Date
+    /// The profile of the Bot that asked (the plugin's `asker_profile`, `default` for the gateway's own), when the
+    /// box knows it: the change shows under that Bot in Bots → Needs You (`docs/neo-phone.md` §2).
+    public var profile: String?
 
     public init(id: String, kind: Kind, fields: Fields = Fields(), target: Target? = nil, summary: String, reason: String? = nil,
-                auto: Bool = false, createdAt: Date = .now, expiresAt: Date = .now.addingTimeInterval(3600)) {
+                auto: Bool = false, createdAt: Date = .now, expiresAt: Date = .now.addingTimeInterval(3600), profile: String? = nil) {
         self.id = id
         self.kind = kind
         self.fields = fields
@@ -129,10 +132,11 @@ public struct PhoneChange: Codable, Equatable, Sendable, Identifiable {
         self.auto = auto
         self.createdAt = createdAt
         self.expiresAt = expiresAt
+        self.profile = profile
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, fields, target, summary, reason, auto
+        case id, kind, fields, target, summary, reason, auto, profile
         case createdAt = "created_at", expiresAt = "expires_at"
     }
 
@@ -147,6 +151,7 @@ public struct PhoneChange: Codable, Equatable, Sendable, Identifiable {
         auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? false
         createdAt = Date(timeIntervalSince1970: try c.decode(Double.self, forKey: .createdAt))
         expiresAt = Date(timeIntervalSince1970: try c.decode(Double.self, forKey: .expiresAt))
+        profile = (try? c.decodeIfPresent(String.self, forKey: .profile)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -160,6 +165,7 @@ public struct PhoneChange: Codable, Equatable, Sendable, Identifiable {
         try c.encode(auto, forKey: .auto)
         try c.encode(createdAt.timeIntervalSince1970, forKey: .createdAt)
         try c.encode(expiresAt.timeIntervalSince1970, forKey: .expiresAt)
+        try c.encodeIfPresent(profile, forKey: .profile)
     }
 
     /// The change list in an answer, keeping the ones this version understands: a newer box may ask for a

@@ -38,7 +38,7 @@ public enum GatewayTurnDecoder {
             // Characters ordinary pages carry (a zero-width space) earn no note: the step keeps none.
             events = risk.isQuiet ? [] : [.toolRisk(id: payload["tool_id"]?.stringValue, name: name, risk: risk)]
         case "tool.start":
-            let name = payload["name"]?.stringValue ?? "tool"
+            let name = ToolBridge.liveName(payload["name"]?.stringValue ?? "tool", arguments: payload["args"])
             // Hermes's own preview of typing into a page carries the text: those steps use ours.
             let preview = WebStep.hidesArguments(name)
                 ? ToolDescriptor.argumentPreview(name: name, arguments: payload["args"])
@@ -47,7 +47,7 @@ public enum GatewayTurnDecoder {
             events = name.hasPrefix("_") ? [] : [.toolStarted(id: payload["tool_id"]?.stringValue, name: name, preview: preview, at: nil)]
                 + arguments(payload, name: name)
         case "tool.complete":
-            let name = payload["name"]?.stringValue ?? "tool"
+            let name = ToolBridge.liveName(payload["name"]?.stringValue ?? "tool", arguments: payload["args"])
             let resultText = nonEmpty(payload["result_text"]?.stringValue)
                 ?? payload["result"].map { $0.stringValue ?? $0.displayText }
             let preview = nonEmpty(payload["summary"]?.stringValue) ?? resultText.map { String($0.prefix(4000)) }
