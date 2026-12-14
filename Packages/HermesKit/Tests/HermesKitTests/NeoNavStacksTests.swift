@@ -27,6 +27,19 @@ struct NeoNavStacksTests {
         #expect(NeoNavStacks.rootSelection(for: .library, lastBoard: "p") == .library)
     }
 
+    @Test func allBotsReturnsToHomeWithoutPushingADuplicate() {
+        var stacks = NeoNavStacks()
+        stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)
+        #expect(stacks.page == nil)
+        stacks.show(.library, parentProject: nil, root: libraryRoot)
+        stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)
+        #expect(stacks.current == .one)
+        #expect(stacks.page == nil)
+
+        stacks.show(nil, parentProject: nil, root: root)
+        #expect(stacks.page == .init(selection: nil))
+    }
+
     @Test func aChatLibraryOpensStaysOverLibrary() {
         var stacks = NeoNavStacks()
         stacks.show(.library, parentProject: nil, root: libraryRoot)

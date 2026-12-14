@@ -78,13 +78,14 @@ public struct NeoNavStacks: Equatable, Sendable {
     /// A screen was asked for (`CompactNavigation.pushes`): its slot comes to the front, at its root
     /// when the screen is that root, else with the screen over it.
     /// - Parameter root: each slot's root selection (`rootSelection(for:lastBoard:)`).
-    public mutating func show(_ selection: SidebarItem?, parentProject: String?, root: (NeoNavSlot) -> SidebarItem?) {
+    public mutating func show(_ selection: SidebarItem?, parentProject: String?, slotOneIsHome: Bool = false,
+                              root: (NeoNavSlot) -> SidebarItem?) {
         let slot = slot(for: selection, parentProject: parentProject)
         let over = slot != NeoNavPlace.slot(selection: selection, showsDetail: true, parentProject: parentProject) ? slot : nil
         pendingOver = nil
         bringForward(slot)
         left[slot] = nil
-        if slot != .one, over == nil, selection == root(slot) {
+        if over == nil, selection == root(slot), slot != .one || (slotOneIsHome && parentProject == nil) {
             page = nil
         } else {
             page = Page(selection: selection, parentProject: parentProject, over: over)
