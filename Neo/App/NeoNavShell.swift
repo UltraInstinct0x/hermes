@@ -776,7 +776,7 @@ struct NeoSearchOrAskPill: View {
             workspace.searchText = ""
             focused.wrappedValue = false
             workspace.pick(.bot(defaultBot.name))
-            roster.conversation(for: defaultBot.name).sendMessage(message)
+            roster.conversation(for: defaultBot.name).sendComposerText(message)
             return
         }
         workspace.searchText = ""

@@ -142,6 +142,34 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testBotsComposerQueuesWhenSendNextIsSelected() {
+        let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                          "-followUpDefault", "sendNext"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        let send = app.buttons["Send"]
+        let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
+        XCTAssertTrue(row("Hermes", in: app).waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("marathon")
+        hideKeyboard.tap()
+        send.tap()
+        let stop = app.buttons["Stop"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 15))
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Queue this next")
+        hideKeyboard.tap()
+        send.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["1. Queue this next"].waitForExistence(timeout: 5),
+                      "Send Next should add a separate turn to Up Next")
+        XCTAssertTrue(app.descendants(matching: .any)["You: Queue this next"].firstMatch.waitForExistence(timeout: 60))
+    }
+
+    @MainActor
     func testComposerKeepsChatsDraftAcrossListSides() {
         let app = launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
