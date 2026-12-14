@@ -44,6 +44,8 @@ final class TaskFeedModel {
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var needsRefresh = false
     @ObservationIgnored private var unreadableReplies: Set<String> = []
+    /// Sessions whose detail/artifacts were cached while still live, so they rescan once finished.
+    @ObservationIgnored private var liveDetailSessions: Set<String> = []
     private nonisolated static let log = Logger(subsystem: "co.caffeinatedcode.hermes", category: "task-feed")
 
     // Bounds per refresh (§5).
@@ -316,7 +318,7 @@ final class TaskFeedModel {
                 } else {
                     false
                 }
-                let needsScan = artifacts[id] == nil
+                let needsScan = artifacts[id] == nil || liveDetailSessions.contains(id)
                 return (needsReply || needsScan) && !unreadableReplies.contains(id)
             }
             .prefix(Self.maxReplyReads)
@@ -330,9 +332,10 @@ final class TaskFeedModel {
                 }
                 let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: entry.title)
                 artifacts[id] = detail.artifacts
-                if !detail.createdSkills.isEmpty || createdSkills[id] == nil {
+                if !detail.createdSkills.isEmpty || createdSkills[id] == nil || liveDetailSessions.contains(id) {
                     createdSkills[id] = detail.createdSkills
                 }
+                liveDetailSessions.remove(id)
             } catch is CancellationError {
                 return
             } catch {
@@ -341,9 +344,11 @@ final class TaskFeedModel {
         }
     }
 
-    /// A run's detail from its stored chat (§4), read once.
+    /// A run's detail from its stored chat (§4), read once after the run finishes.
     func loadDetail(_ entry: TaskFeedEntry) async {
-        guard let id = entry.sessionID, details[id] == nil, let roster = workspace?.roster else { return }
+        guard let id = entry.sessionID,
+              details[id] == nil || (!entry.isLive && liveDetailSessions.contains(id)),
+              let roster = workspace?.roster else { return }
         let profile = entry.profile ?? entry.bot
         do {
             let transcript = try await roster.transcript(storedSessionID: id, profile: profile)
@@ -351,6 +356,11 @@ final class TaskFeedModel {
             details[id] = detail
             artifacts[id] = detail.artifacts
             createdSkills[id] = detail.createdSkills
+            if entry.isLive {
+                liveDetailSessions.insert(id)
+            } else {
+                liveDetailSessions.remove(id)
+            }
             unreadableDetails.remove(id)
         } catch {
             unreadableDetails.insert(id)
