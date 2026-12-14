@@ -130,6 +130,10 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   Chat (or open a new Hermes chat without Bot Mode). Tasks and Needs You start a new chat in the
   default Bot's profile and archive it once the first turn ends, without closing the transcript.
   Chats keeps its existing search handoff and new-chat Send and Talk.
+  **Edit Bot → Set as default** changes the target immediately and saves the choice for this gateway
+  on the device. If the Bot is no longer listed, Neo falls back to the gateway's default profile.
+  Neo also updates the backend's sticky active profile where supported, affecting future CLI
+  invocations without changing the running gateway's root profile.
 - **Search or ask:** on Chats the field reads "Search or ask Hermes". Typing searches as it
   changes: the list shows Library's results for it (`LibraryHandOffResults`: today's filters plus
   Artifacts, Media and Files; Chats, Artifacts, Media and Files sections) and comes back when the

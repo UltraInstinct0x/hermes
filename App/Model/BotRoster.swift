@@ -289,6 +289,28 @@ final class BotRoster {
     static let resumeWindow: Duration = .seconds(6)
     @ObservationIgnored weak var workspace: BotWorkspace?
 
+    #if HERMES_NEO
+    private var defaultBotOverride: String?
+    private(set) var isSettingDefaultBot = false
+    private(set) var defaultBotSyncFailed = false
+
+    var defaultBot: BotProfile? { NeoDefaultBot.selected(in: profiles, override: defaultBotOverride) }
+
+    func setDefaultBot(_ name: String) async {
+        guard !isSettingDefaultBot, bot(named: name) != nil, defaultBot?.name != name else { return }
+        defaultBotOverride = name
+        NeoDefaultBot.save(name, for: botID, to: .standard)
+        defaultBotSyncFailed = false
+        isSettingDefaultBot = true
+        defer { isSettingDefaultBot = false }
+        do {
+            try await client.setActiveProfile(name)
+        } catch {
+            defaultBotSyncFailed = true
+        }
+    }
+    #endif
+
     /// The gateway's hosted group chats.
     @ObservationIgnored private(set) lazy var groupRooms = GroupRooms(roster: self)
     /// New Group Chat is showing.
@@ -300,6 +322,9 @@ final class BotRoster {
         self.store = store
         self.client = Self.makeClient(botID: botID, link: link, credential: credential, store: store)
         watermarks = UserDefaults.standard.dictionary(forKey: Self.watermarkKey(botID)) as? [String: Double] ?? [:]
+        #if HERMES_NEO
+        defaultBotOverride = NeoDefaultBot.load(for: botID, from: .standard)
+        #endif
         #if os(macOS)
         // Coming to the front with a Bot Chat open is reading it (`isInFront`).
         activationObserver = NotificationCenter.default.addObserver(

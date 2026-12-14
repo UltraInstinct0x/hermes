@@ -56,6 +56,8 @@ In either Mac sidebar mode, **Board** opens the gateway's default board, and oth
 
 The compact layout defaults to **Home**, **Tasks**, **Library** and **Needs You** with Bot Mode. Long-press one of the first three slots to pin another destination; each slot remembers its own navigation stack. Chats remains available in the first slot and is its default without Bot Mode. iPad and Mac use the sidebar at regular widths. [Navigation details](docs/neo-interface.md#bottom-navigation-iphone)
 
+To change the Composer’s default Bot, open **Edit Bot** and choose **Set as default**.
+
 ## Voice and Phone
 
 - **Talk:** On iPhone and iPad, the [Codex Live lane](docs/neo-codex-live.md) can use the box's Codex sign-in when the gateway's usual Realtime voice is unavailable. [Grok Live](docs/neo-grok-live.md) is a separate Talk engine that uses the box's xAI credentials. Both require a configured box and can fall back to Hermes Voice.

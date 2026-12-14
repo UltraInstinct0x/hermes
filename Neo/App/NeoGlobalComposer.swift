@@ -65,7 +65,7 @@ struct NeoSearchOrAskPill: View {
     var focused: FocusState<Bool>.Binding
 
     private var defaultBot: BotProfile? {
-        place == .chats ? nil : workspace.roster?.profiles.first(where: \.isDefault)
+        place == .chats ? nil : workspace.roster?.defaultBot
     }
     private var hasText: Bool { NeoSearchOrAsk.message(text) != nil }
     private var prompt: LocalizedStringKey {
