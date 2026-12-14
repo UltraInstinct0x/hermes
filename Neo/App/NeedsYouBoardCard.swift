@@ -125,10 +125,12 @@ struct NeedsYouBoardCard: View {
 struct NeedsYouBoardReceipt: View {
     let app: AppModel
     let receipt: NeedsYouBoardFeed.Receipt
+    var windowID: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @State private var expanded = false
+    @State private var chatOwner: String?
 
     var body: some View {
         let workspace = app.workspaces[receipt.request.id.gateway]
@@ -179,7 +181,7 @@ struct NeedsYouBoardReceipt: View {
             .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
             .accessibilityIdentifier("needsYou.boardReceiptExpand")
             if expanded, let taskFeed {
-                let profile = receipt.request.card.assignee ?? "default"
+                let profile = chatOwner ?? receipt.request.card.assignee
                 TaskFeedChildTree(
                     children: Array(children.prefix(4)),
                     overflowCount: max(0, children.count - 4),
@@ -187,9 +189,13 @@ struct NeedsYouBoardReceipt: View {
                     branchWidth: 32,
                     openChild: { child in
                         taskFeed.openChild(child, sessionID: receipt.request.card.sessionID,
-                                           profile: profile, title: receipt.request.card.title) { openURL($0) }
+                                           profile: profile, title: receipt.request.card.title,
+                                           app: app, windowID: windowID) { openURL($0) }
                     },
-                    openMore: { taskFeed.openCard(ref) }
+                    openMore: {
+                        if let workspace { app.select(workspace.id, in: windowID) }
+                        taskFeed.openCard(ref)
+                    }
                 )
             }
             NeedsYouBoardSource(app: app, request: receipt.request, date: receipt.date)
@@ -200,8 +206,10 @@ struct NeedsYouBoardReceipt: View {
         .accessibilityIdentifier("needsYou.boardReceipt")
         .task(id: expanded) {
             guard expanded, let session = receipt.request.card.sessionID, let taskFeed else { return }
+            let resolvedOwner = await workspace?.cardChatOwner(receipt.request.card, board: receipt.request.id.board)
+            chatOwner = resolvedOwner
             await taskFeed.loadSessionArtifacts(sessionID: session,
-                                                profile: receipt.request.card.assignee ?? "default",
+                                                profile: resolvedOwner ?? receipt.request.card.assignee,
                                                 title: receipt.request.card.title)
         }
     }

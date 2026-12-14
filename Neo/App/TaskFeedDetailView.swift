@@ -17,13 +17,34 @@ struct TaskFeedDetailView: View {
 
     var body: some View {
         let entry = model.entries(app: app, calendar: calendar).first { $0.id == entryID }
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
+            if let onBack {
+                HStack {
+                    Button {
+                        onBack()
+                    } label: {
+                        Label("Tasks", systemImage: "chevron.left")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .accessibilityIdentifier("tasks.detailBack")
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: 660, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity)
+            }
             if let entry {
                 content(entry)
                     .task(id: entry.sessionID) { await model.loadDetail(entry) }
             } else {
                 StateMessage(symbol: "checklist", title: String(localized: "This run isn't in Tasks anymore"),
                              message: String(localized: "Tasks shows today and yesterday."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(Theme.canvas)
@@ -45,18 +66,6 @@ struct TaskFeedDetailView: View {
         } ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let onBack {
-                    Button {
-                        onBack()
-                    } label: {
-                        Label("Tasks", systemImage: "chevron.left")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Theme.secondaryText)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .accessibilityIdentifier("tasks.detailBack")
-                }
                 header(entry)
                 wokeFor(entry)
                 if entry.sessionID != nil, detail == nil, conversation == nil,

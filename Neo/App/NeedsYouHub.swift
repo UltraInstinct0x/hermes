@@ -278,7 +278,7 @@ struct NeedsYouHub: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("needsYou.boardPending")
         case .boardReceipt(let receipt):
-            NeedsYouBoardReceipt(app: app, receipt: receipt)
+            NeedsYouBoardReceipt(app: app, receipt: receipt, windowID: router?.windowID)
         case .widgetCard(let request):
             NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
                 .accessibilityElement(children: .contain)

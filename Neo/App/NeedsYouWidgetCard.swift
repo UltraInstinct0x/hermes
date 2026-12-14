@@ -177,10 +177,12 @@ struct NeedsYouWidgetReceipt: View {
                     branchWidth: 32,
                     openChild: { child in
                         taskFeed.openChild(child, sessionID: receipt.request.sessionID,
-                                           profile: profile, title: receipt.request.title) { openURL($0) }
+                                           profile: profile, title: receipt.request.title,
+                                           app: app, windowID: windowID) { openURL($0) }
                     },
                     openMore: {
                         if let session = receipt.request.sessionID {
+                            if let workspace { app.select(workspace.id, in: windowID) }
                             taskFeed.openChat(session, profile: profile, title: receipt.request.title)
                         }
                     }

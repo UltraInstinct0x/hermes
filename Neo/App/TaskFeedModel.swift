@@ -429,18 +429,23 @@ final class TaskFeedModel {
         roster.routinesBot = entry.bot
     }
 
-    /// Reads a stored session's transcript once so Needs You's Earlier cards can show the same
-    /// nested produced items when expanded.
-    func loadSessionArtifacts(sessionID: String, profile: String, title: String?) async {
-        guard artifacts[sessionID] == nil, !unreadableDetails.contains(sessionID),
-              let roster = workspace?.roster else { return }
+    /// Reads a stored session's transcript so Needs You's Earlier cards can show the same
+    /// nested produced items when expanded. Also ensures Board cards are loaded if Tasks hasn't
+    /// been opened yet in this session.
+    func loadSessionArtifacts(sessionID: String, profile: String?, title: String?) async {
+        guard let roster = workspace?.roster else { return }
+        if !hasLoaded && cards.isEmpty {
+            await refresh()
+        }
+        let resolvedProfile = profile ?? workspace?.bot.profileName ?? "default"
         do {
-            let transcript = try await roster.transcript(storedSessionID: sessionID, profile: profile)
-            let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: title ?? "")
+            let transcript = try await roster.transcript(storedSessionID: sessionID, profile: resolvedProfile)
+            let detail = TaskFeedDetail(transcript: transcript, profile: resolvedProfile, chatTitle: title ?? "")
             artifacts[sessionID] = detail.artifacts
             if !detail.createdSkills.isEmpty || createdSkills[sessionID] == nil {
                 createdSkills[sessionID] = detail.createdSkills
             }
+            unreadableDetails.remove(sessionID)
         } catch {
             unreadableDetails.insert(sessionID)
         }
@@ -484,22 +489,39 @@ final class TaskFeedModel {
         return result
     }
 
-    /// Routes a tap on a nested child card outside Tasks (e.g., from an expanded Needs You Earlier card).
-    func openChild(_ child: TaskFeedEntry.Child, sessionID: String?, profile: String, title: String?, openURL: (URL) -> Void) {
+    /// Routes a tap on a nested child card outside Tasks (e.g., from an expanded Needs You Earlier card),
+    /// switching the window to this gateway first when it belongs to another gateway.
+    func openChild(
+        _ child: TaskFeedEntry.Child,
+        sessionID: String?,
+        profile: String?,
+        title: String?,
+        app: AppModel,
+        windowID: UUID?,
+        openURL: (URL) -> Void
+    ) {
+        let resolvedProfile = profile ?? workspace?.bot.profileName ?? "default"
+        func selectGateway() {
+            if let workspace { app.select(workspace.id, in: windowID) }
+        }
         switch child.kind {
         case .file(_, let path, _):
             if let sessionID {
-                openFile(path: path, sessionID: sessionID, profile: profile, title: title)
+                selectGateway()
+                openFile(path: path, sessionID: sessionID, profile: resolvedProfile, title: title)
             }
         case .artifact, .output, .skill:
             if let sessionID {
-                openChat(sessionID, profile: profile, title: title)
+                selectGateway()
+                openChat(sessionID, profile: resolvedProfile, title: title)
             }
         case .link(_, let raw):
             if let url = URL(string: raw), WebLink.isWeb(url) { openURL(url) }
         case .helper(let helperSession, _):
-            openChat(helperSession, profile: profile, title: child.title)
+            selectGateway()
+            openChat(helperSession, profile: resolvedProfile, title: child.title)
         case .card(let ref, _):
+            selectGateway()
             openCard(ref)
         }
     }

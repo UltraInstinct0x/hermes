@@ -262,10 +262,11 @@ struct NeedsYouCard: View {
                             openChild: { child in
                                 taskFeed.openChild(child, sessionID: row.chatSessionID,
                                                    profile: row.profileID ?? row.profile,
-                                                   title: chat) { openURL($0) }
+                                                   title: chat, app: app, windowID: windowID) { openURL($0) }
                             },
                             openMore: {
                                 if let session = row.chatSessionID {
+                                    if let workspace { app.select(workspace.id, in: windowID) }
                                     taskFeed.openChat(session, profile: row.profileID ?? row.profile, title: chat)
                                 }
                             }
