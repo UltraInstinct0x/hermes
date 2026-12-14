@@ -778,8 +778,13 @@ def open_requests(args):
         return {"ok": False, "error": "id must be a widget id (w_…)"}
     moment = now()
     waiting, recent = [], []
-    # A newer widget that `supersedes` one takes its place (the plugin's open_requests).
-    superseded = {record["revisions"][-1].get("supersedes") for record in WIDGETS.values() if record.get("revisions")}
+    # A newer widget that `supersedes` one in the same chat takes its place (the plugin's open_requests).
+    superseded = set()
+    for record in WIDGETS.values():
+        older_id = record["revisions"][-1].get("supersedes") if record.get("revisions") else None
+        older = WIDGETS.get(older_id)
+        if older and older.get("session") and older.get("session") == record.get("session"):
+            superseded.add(older_id)
     for widget_id, record in list(WIDGETS.items()):
         if only and widget_id != only:
             continue

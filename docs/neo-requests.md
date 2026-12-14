@@ -117,7 +117,7 @@ it is kept on the device.
 
 - **Which widgets.** Approvals, questions and forms at the top level of a reply, not suggested
   follow-ups, not answered at their newest revision, unresolved and unexpired, and not replaced by a
-  newer widget (`supersedes`), from every Bot and chat, hidden Bot Chats included. An update that
+  newer widget in the same chat (`supersedes`), from every Bot and chat, hidden Bot Chats included. An update that
   asks again is a new question.
 - **What it shows.** The kind (Question, Approval, Form), the title and the question, then the Bot,
   the chat (its Bot Chat, or the chat's title) and the gateway, and when it was asked. A private

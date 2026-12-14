@@ -1023,10 +1023,15 @@ class Widgets:
         now = self.clock()
         stored = sorted(p.stem for p in self.store.dir.glob("w_*.json")) if self.store.dir.exists() else []
         records = {widget_id: self.store.get(widget_id) for widget_id in stored}
-        # A newer widget that `supersedes` one takes its place: the older one asks nothing any more, as
-        # the chat folds it and turns its actions off (envelope `supersedes`).
-        superseded = {(r.get("revisions") or [{}])[-1].get("supersedes") for r in records.values()
-                      if isinstance(r, dict) and isinstance((r.get("revisions") or [None])[-1], dict)}
+        # A newer widget that `supersedes` one in the same chat takes its place: the older one asks
+        # nothing any more, as that chat folds it and turns its actions off (envelope `supersedes`).
+        # A replacement sent to another chat leaves the original answerable where it is.
+        superseded = set()
+        for r in records.values():
+            latest = (r.get("revisions") or [None])[-1] if isinstance(r, dict) else None
+            older = records.get(latest.get("supersedes")) if isinstance(latest, dict) else None
+            if isinstance(older, dict) and older.get("session_id") and older.get("session_id") == r.get("session_id"):
+                superseded.add(older.get("id"))
         ids = [only] if only else stored
         waiting: list[dict] = []
         recent: list[dict] = []

@@ -154,6 +154,13 @@ def test_a_replaced_question_no_longer_waits(widgets):
     assert listed(widgets, id=old["id"]) == {"ok": True, "open": [], "recent": []}
 
 
+def test_a_replacement_in_another_chat_leaves_the_question_waiting(widgets):
+    old = make(widgets, example("choice-1"))
+    new = make(widgets, example("choice-1", supersedes=old["id"]), session_id="sess-other")
+    assert {e["id"] for e in listed(widgets)["open"]} == {old["id"], new["id"]}
+    assert [e["id"] for e in listed(widgets, id=old["id"])["open"]] == [old["id"]]
+
+
 def test_an_answer_behind_face_id_is_marked_signed(widgets):
     action = {"id": "answer", "label": "Book it", "requires": "authentication"}
     make(widgets, example("choice-1", actions=[action]))

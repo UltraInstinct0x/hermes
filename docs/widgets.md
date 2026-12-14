@@ -566,7 +566,7 @@ only as long as the view that streams it.
   open {}` lists every widget across the store that asks the person something and waits: an
   `approval`, `choice` or `form` at the top level (not a stack's part), not `suggestions`, its
   newest revision unanswered (no `answered` entry for it), unresolved and unexpired, with an answer
-  left (`_open`) and no newer widget that `supersedes` it. Newest first, at most 50, each `{id, rev,
+  left (`_open`) and no newer widget in the same chat that `supersedes` it. Newest first, at most 50, each `{id, rev,
   type, style, select, other, title, question, options (labels), details (each option's detail or
   null), bot, bot_name, session_id, platform, created_at, private, requires_signature, state}`.
   `requires_signature` is true for an approval that needs one (§6.3) and for any widget with an

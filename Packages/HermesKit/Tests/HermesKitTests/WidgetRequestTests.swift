@@ -122,6 +122,11 @@ struct WidgetRequestTests {
         // So does a detail that changed.
         let redetailed = try #require(WidgetRequest(json: entry(["id": .string(payload.id), "details": .array([])]), gateway: gateway))
         #expect(redetailed.answer(option: 0, in: payload) == nil)
+        // A plugin that lists labels only is checked by its labels.
+        guard case .object(var labelsOnly) = entry(["id": .string(payload.id)]) else { Issue.record("not an object"); return }
+        labelsOnly["details"] = nil
+        let older = try #require(WidgetRequest(json: .object(labelsOnly), gateway: gateway))
+        #expect(!older.listsDetails && older.answer(option: 0, in: payload) != nil)
     }
 
     @Test func optionsThatLookAlikeOpenTheChat() throws {

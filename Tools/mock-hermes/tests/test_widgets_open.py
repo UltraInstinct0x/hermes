@@ -69,6 +69,13 @@ class OpenCommand(unittest.TestCase):
         self.assertEqual([e["id"] for e in self.run_command()["open"]], [new["id"]])
         self.assertEqual(self.run_command(json.dumps({"id": old["id"]})), {"ok": True, "open": [], "recent": []})
 
+    def test_a_replacement_in_another_chat_leaves_the_question_waiting(self):
+        old = self.ask()
+        _, raw = self.widgets.examples("choice")[0]
+        raw["supersedes"] = old["id"]
+        self.widgets.op_create({**raw, "__producer": self.bot}, "stored-elsewhere")
+        self.assertEqual(len(self.run_command()["open"]), 2)
+
     def test_an_answer_behind_face_id_is_marked_signed(self):
         self.ask(actions=[{"id": "answer", "label": "Book it", "requires": "authentication"}])
         entry, = self.run_command()["open"]

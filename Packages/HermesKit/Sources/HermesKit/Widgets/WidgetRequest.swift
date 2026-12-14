@@ -54,6 +54,9 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
     public let options: [String]
     /// Each option's detail line, as the chat shows it under the label (two options can share a label).
     public let details: [String?]
+    /// Whether the listing carried details at all: a plugin from before them lists labels only, and
+    /// the check before sending then compares labels alone.
+    public let listsDetails: Bool
     /// The Bot that made it, as the plugin stamps it (`hermes` for the gateway's own).
     public let bot: String?
     public let botName: String?
@@ -68,7 +71,7 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
     public let resolution: String?
 
     public init(id: ID, type: String, style: String? = nil, multiSelect: Bool = false, hasOther: Bool = false,
-                title: String?, question: String?, options: [String] = [], details: [String?] = [], bot: String?, botName: String? = nil,
+                title: String?, question: String?, options: [String] = [], details: [String?]? = nil, bot: String?, botName: String? = nil,
                 sessionID: String?, platform: String? = nil, createdAt: Date, isPrivate: Bool = false,
                 requiresSignature: Bool = false, state: State = .open, settledAt: Date? = nil, resolution: String? = nil) {
         self.id = id
@@ -79,7 +82,8 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
         self.title = title
         self.question = question
         self.options = options
-        self.details = options.indices.map { details.indices.contains($0) ? details[$0] : nil }
+        self.details = options.indices.map { details?.indices.contains($0) == true ? details?[$0] : nil }
+        self.listsDetails = details != nil
         self.bot = bot
         self.botName = botName
         self.sessionID = sessionID
@@ -104,9 +108,9 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
             return value
         }
         let options: [String] = if !isPrivate, case .array(let labels)? = json["options"] { labels.compactMap(\.stringValue) } else { [] }
-        let details: [String?] = if !isPrivate, case .array(let lines)? = json["details"] {
+        let details: [String?]? = if !isPrivate, case .array(let lines)? = json["details"] {
             lines.map { $0.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
-        } else { [] }
+        } else { nil }
         self.init(id: ID(gateway: gateway, widget: widget, rev: rev), type: type, style: json["style"]?.stringValue,
                   multiSelect: json["select"]?.stringValue == "many", hasOther: json["other"]?.boolValue ?? false,
                   title: text("title"), question: text("question"), options: options, details: details,
@@ -161,7 +165,7 @@ public struct WidgetRequest: Identifiable, Hashable, Sendable {
         guard payload.id == id.widget, payload.rev == id.rev, case .choice(let choice) = payload.content,
               choice.select == .one, options.indices.contains(index), choice.options.count == options.count,
               choice.options[index].label == options[index],
-              (choice.options[index].detail.flatMap { $0.isEmpty ? nil : $0 }) == details[index] else { return nil }
+              !listsDetails || (choice.options[index].detail.flatMap { $0.isEmpty ? nil : $0 }) == details[index] else { return nil }
         let answer = WidgetAnswer.choice(payload, choice, selected: [choice.options[index].id])
         return WidgetSignature.isRequired(payload.json, action: answer.action) ? nil : answer
     }
