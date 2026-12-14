@@ -305,6 +305,13 @@ struct NeoListTests {
         #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
     }
 
+    @Test func navigationPresentsFourSlotsOrOneActiveIconButNotBoth() {
+        #expect(NeoNavPresentation(isCollapsed: false, keyboardIsUp: false) == .expanded)
+        #expect(NeoNavPresentation(isCollapsed: true, keyboardIsUp: false) == .collapsed)
+        #expect(NeoNavPresentation(isCollapsed: false, keyboardIsUp: true) == .hidden)
+        #expect(NeoNavPresentation(isCollapsed: true, keyboardIsUp: true) == .hidden)
+    }
+
     @Test func onePillAtATime() {
         #expect(NeoListPills.filters == [.unread, .needsYou, .running])
         #expect(NeoListPills.toggled(.all, tapping: .unread) == .unread)

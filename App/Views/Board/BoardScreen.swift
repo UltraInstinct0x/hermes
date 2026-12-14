@@ -341,6 +341,9 @@ struct BoardScreen: View {
             .padding(.bottom, 24)
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
+        #if HERMES_NEO && os(iOS)
+        .modifier(NeoListComposerScroll())
+        #endif
         .refreshable { await model.reload() }
     }
 

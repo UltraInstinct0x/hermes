@@ -124,10 +124,12 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   a time, filled with ink; a tap on the one that's on shows everything again. Bots: the three Only
   pills and a Mark All as Read pill. The pills scroll sideways at large text sizes and hide while
   searching, where the search results have their own filters.
-- **Global Composer:** Home, Tasks, Library and Needs You use the same "Search or ask" field
-  (`NeoSearchOrAskPill`). Typing filters the screen you're on. Scroll down to collapse the empty
-  Composer to a button; scroll up or tap to restore it. Home and Library send to the default Bot
-  Chat (or open a new Hermes chat without Bot Mode). Tasks and Needs You start a new chat in the
+- **Global Composer:** Home, Tasks, Library, Needs You, Board, Projects, Skills and Routines use the
+  same "Search or ask" field (`NeoSearchOrAskPill`). The Composer stays visible when you scroll.
+  Scroll down to replace all four navigation slots with just the current tab's icon to the
+  left of the Composer; tap it or scroll up to restore the four slots. Typing filters Home,
+  Tasks, Library and Needs You. Sending asks the default Bot (or opens a new Hermes chat without
+  Bot Mode where available). Tasks and Needs You start a new chat in the
   default Bot's profile and archive it once the first turn ends, without closing the transcript.
   Chats keeps its existing search handoff and new-chat Send and Talk.
   **Edit Bot → Set as default** changes the target immediately and saves the choice for this gateway
