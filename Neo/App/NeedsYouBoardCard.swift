@@ -37,23 +37,24 @@ struct NeedsYouBoardCard: View {
             .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
             .accessibilityHint(expanded ? String(localized: "Hides the answer field") : String(localized: "Shows the answer field"))
             .accessibilityIdentifier("needsYou.boardExpand")
-            if expanded { reply }
-            NeedsYouBoardSource(app: app, request: request, date: request.askedAt)
+            if expanded {
+                NeedsYouCardTree(app: app, gateway: request.id.gateway, board: request.id.board, card: request.card,
+                                 projectID: request.card.projectID, windowID: windowID)
+                reply
+            }
+            NeedsYouBoardSource(app: app, request: request, date: nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        NeedsYouTaskHeader(title: request.card.title, status: .needsYou, since: request.askedAt) {
             if let badge = BoardCopy.badge(for: .needsYou, checks: nil, now: .now) {
-                TagLabel(title: badge.title, symbol: badge.symbol, style: badge.style)
+                Text(badge.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.warning)
             }
-            Text(VisibleText.of(request.card.title))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.primaryText)
-                .multilineTextAlignment(.leading)
-                .accessibilityIdentifier("needsYou.boardCard")
             Text(VisibleText.of(request.question))
                 .font(.footnote)
                 .foregroundStyle(Theme.secondaryText)
@@ -66,6 +67,7 @@ struct NeedsYouBoardCard: View {
                     .foregroundStyle(Theme.danger)
             }
         }
+        .accessibilityIdentifier("needsYou.boardCard")
     }
 
     private var reply: some View {
@@ -103,8 +105,7 @@ struct NeedsYouBoardCard: View {
                     app.select(workspace.id, in: windowID)
                     workspace.openCardChat(request.card, board: request.id.board)
                 }
-                .buttonStyle(.borderless)
-                .font(.subheadline)
+                .cardButton()
                 .accessibilityIdentifier("needsYou.boardOpenChat")
             }
         }

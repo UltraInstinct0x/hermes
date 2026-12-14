@@ -233,6 +233,13 @@ public enum TaskFeedBuilder {
     /// A card shows while it runs, when it started or finished since yesterday, and while it waits for
     /// the person's answer (at the time it asked), however long ago it started. A stopped or Triage
     /// card shows until someone acts on it, however old (`BoardFollowUp`).
+    /// A Board card as its Tasks row shows it, however old: the status, outcome and Bot a Needs You
+    /// card shows for the card it lists (`docs/neo-requests.md`, Needs You).
+    public static func entry(for card: BoardCard, board: String, projectID: String?) -> TaskFeedEntry? {
+        cardEntry(.init(board: board, projectID: projectID, card: card), bot: card.assignee ?? "",
+                  askedAt: nil, since: .distantPast)
+    }
+
     private static func cardEntry(_ item: Card, bot: String, askedAt: Date?, since: Date) -> TaskFeedEntry? {
         let card = item.card
         let running = card.column == "running"
