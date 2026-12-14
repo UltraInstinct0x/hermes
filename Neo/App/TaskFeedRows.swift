@@ -24,17 +24,9 @@ struct TaskFeedRow: View {
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: Self.columnSpacing) {
-                VStack(spacing: 4) {
-                    TaskFeedStatusIndicator(status: entry.status)
-                        .padding(.top, 2)
-                    if hasTree {
-                        Rectangle()
-                            .fill(Theme.separator)
-                            .frame(width: 1.25)
-                            .frame(maxHeight: .infinity)
-                    }
-                }
-                .frame(width: Self.leadingColumnWidth)
+                TaskFeedStatusIndicator(status: entry.status)
+                    .padding(.top, 2)
+                    .frame(width: Self.leadingColumnWidth)
 
                 VStack(alignment: .leading, spacing: 0) {
                     Button(action: open) {
@@ -89,6 +81,14 @@ struct TaskFeedRow: View {
                         .accessibilityHint(Text("Opens Needs You"))
                         .accessibilityIdentifier("tasks.asked")
                     }
+                }
+            }
+            .background(alignment: .leading) {
+                if hasTree {
+                    TaskFeedTrunkShape(trunkX: Self.leadingColumnWidth / 2, topInset: 26)
+                        .stroke(Theme.separator, style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
+                        .frame(width: Self.leadingColumnWidth)
+                        .allowsHitTesting(false)
                 }
             }
 
@@ -167,6 +167,21 @@ struct TaskFeedStatusIndicator: View {
     }
 }
 
+/// Vertical trunk dropping below a task's leading status indicator into its nested tree.
+/// Drawn in a background so it never participates in row height negotiation.
+nonisolated struct TaskFeedTrunkShape: Shape {
+    let trunkX: CGFloat
+    let topInset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard rect.maxY > topInset else { return path }
+        path.move(to: CGPoint(x: trunkX, y: topInset))
+        path.addLine(to: CGPoint(x: trunkX, y: rect.maxY))
+        return path
+    }
+}
+
 /// A curved vertical-to-horizontal L-connector for one nested child card in Tasks.
 /// Marked `nonisolated` so SwiftUI's off-main layout pass can evaluate `path(in:)` safely.
 nonisolated struct TaskFeedBranchShape: Shape {
@@ -237,13 +252,16 @@ struct TaskFeedChildTree: View {
     }
 
     private func branchRow<Content: View>(isLast: Bool, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 0) {
-            TaskFeedBranchShape(trunkX: trunkX, isLast: isLast)
-                .stroke(Theme.separator, style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
-                .frame(width: branchWidth)
-            content()
-                .padding(.vertical, 4)
-        }
+        content()
+            .padding(.vertical, 4)
+            .padding(.leading, branchWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .leading) {
+                TaskFeedBranchShape(trunkX: trunkX, isLast: isLast)
+                    .stroke(Theme.separator, style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+                    .frame(width: branchWidth)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
