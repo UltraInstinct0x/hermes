@@ -11,7 +11,7 @@ struct NeedsYouBoardCard: View {
     var windowID: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded = false
+    @State private var expanded = true
     @State private var answer = ""
     @FocusState private var focused: Bool
 
@@ -125,31 +125,93 @@ struct NeedsYouBoardCard: View {
 struct NeedsYouBoardReceipt: View {
     let app: AppModel
     let receipt: NeedsYouBoardFeed.Receipt
+    var windowID: UUID?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @State private var expanded = false
+    @State private var chatOwner: String?
 
     var body: some View {
+        let workspace = app.workspaces[receipt.request.id.gateway]
+        let taskFeed = workspace.map { app.taskFeed(for: $0) }
+        let ref = TaskFeedEntry.CardRef(board: receipt.request.id.board, id: receipt.request.id.card,
+                                        projectID: nil)
+        let cardChild = TaskFeedEntry.Child(id: "card:\(ref.board):\(ref.id)",
+                                            title: receipt.request.card.title,
+                                            kind: .card(ref, column: receipt.request.card.column))
+        let sessionChildren = expanded ? (receipt.request.card.sessionID.flatMap { taskFeed?.children(forSession: $0) } ?? []) : []
+        let children = [cardChild] + sessionChildren.filter { $0.id != cardChild.id }
+
         VStack(alignment: .leading, spacing: 8) {
-            TagLabel(title: String(localized: "Resolved"), symbol: "checkmark", style: .neutral)
-            Text(VisibleText.of(receipt.request.card.title))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.secondaryText)
-            Text(VisibleText.of(receipt.request.question))
-                .font(.footnote)
-                .foregroundStyle(Theme.secondaryText)
-                .lineLimit(3)
-            if let answer = receipt.answer {
-                Text("You answered: \(VisibleText.of(answer))")
-                    .font(.footnote)
-                    .accessibilityIdentifier("needsYou.boardSentAnswer")
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            TaskFeedStatusIndicator(status: .readyForReview)
+                            TagLabel(title: String(localized: "Resolved"), symbol: "checkmark", style: .neutral)
+                        }
+                        Text(VisibleText.of(receipt.request.card.title))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                        Text(VisibleText.of(receipt.request.question))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(expanded ? nil : 3)
+                        if let answer = receipt.answer {
+                            Text("You answered: \(VisibleText.of(answer))")
+                                .font(.footnote)
+                                .accessibilityIdentifier("needsYou.boardSentAnswer")
+                        }
+                        Label(receipt.line, systemImage: "checkmark.circle")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
             }
-            Label(receipt.line, systemImage: "checkmark.circle")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.secondaryText)
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityIdentifier("needsYou.boardReceiptExpand")
+            if expanded, let taskFeed {
+                let profile = chatOwner ?? receipt.request.card.assignee
+                TaskFeedChildTree(
+                    children: Array(children.prefix(4)),
+                    overflowCount: max(0, children.count - 4),
+                    trunkX: 11,
+                    branchWidth: 32,
+                    openChild: { child in
+                        taskFeed.openChild(child, sessionID: receipt.request.card.sessionID,
+                                           profile: profile, title: receipt.request.card.title,
+                                           app: app, windowID: windowID) { openURL($0) }
+                    },
+                    openMore: {
+                        if let workspace { app.select(workspace.id, in: windowID) }
+                        taskFeed.openCard(ref)
+                    }
+                )
+            }
             NeedsYouBoardSource(app: app, request: receipt.request, date: receipt.date)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("needsYou.boardReceipt")
+        .task(id: expanded) {
+            guard expanded, let session = receipt.request.card.sessionID, let taskFeed else { return }
+            let resolvedOwner = await workspace?.cardChatOwner(receipt.request.card, board: receipt.request.id.board)
+            chatOwner = resolvedOwner
+            await taskFeed.loadSessionArtifacts(sessionID: session,
+                                                profile: resolvedOwner ?? receipt.request.card.assignee,
+                                                title: receipt.request.card.title)
+        }
     }
 }
 

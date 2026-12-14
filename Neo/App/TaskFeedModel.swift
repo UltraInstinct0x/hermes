@@ -20,6 +20,10 @@ final class TaskFeedModel {
     private(set) var cards: [TaskFeedBuilder.Card] = []
     /// What each run said last, by session id: "" for a run read with nothing to say.
     private(set) var replies: [String: String] = [:]
+    /// Artifacts, files, media and links scanned from each run's transcript, by session id.
+    private(set) var artifacts: [String: [LibraryEntry]] = [:]
+    /// Skills created during each run, by session id.
+    private(set) var createdSkills: [String: [String]] = [:]
     /// What each Bot's runs did with their results and who set its routines, by profile name, from the box's
     /// harness route (§3). Empty on a box without it: the rows read as before.
     private(set) var deliveries: [String: CronDeliveries] = [:]
@@ -40,6 +44,8 @@ final class TaskFeedModel {
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var needsRefresh = false
     @ObservationIgnored private var unreadableReplies: Set<String> = []
+    /// Sessions whose detail/artifacts were cached while still live, so they rescan once finished.
+    @ObservationIgnored private var liveDetailSessions: Set<String> = []
     private nonisolated static let log = Logger(subsystem: "co.caffeinatedcode.hermes", category: "task-feed")
 
     // Bounds per refresh (§5).
@@ -136,7 +142,8 @@ final class TaskFeedModel {
             bots: shown, routines: routines, runs: runs, sessions: sessions, cards: cards,
             ledger: app.needsYou.snapshot?.open ?? [],
             boardRequests: app.needsYouBoard.requests.filter { $0.id.gateway == workspace.id },
-            live: liveChats(for: shown, in: workspace), replies: replies, deliveries: deliveries, now: now, calendar: calendar)
+            live: liveChats(for: shown, in: workspace), replies: replies, deliveries: deliveries,
+            artifacts: artifacts, skills: createdSkills, now: now, calendar: calendar)
     }
 
     var nextWake: NextWake? {
@@ -297,24 +304,38 @@ final class TaskFeedModel {
         }
     }
 
-    /// What finished runs said, read from their chats as Past runs does: at most 8 new runs a
-    /// refresh, each read once (§3).
+    /// What finished runs said and produced, read from their chats as Past runs does: at most 8 new
+    /// runs a refresh, each read once (§3).
     private func readReplies(roster: BotRoster) async {
         let wanted = TaskFeedBuilder.entries(
             bots: bots.map(\.name), routines: routines, runs: runs, sessions: sessions, cards: [], ledger: [],
-            boardRequests: [], live: [], replies: replies, deliveries: deliveries, now: .now, calendar: .current)
+            boardRequests: [], live: [], replies: replies, deliveries: deliveries,
+            artifacts: artifacts, skills: createdSkills, now: .now, calendar: .current)
             .filter { entry in
-                // A run that reached the person still needs its first line ("Sent you: …").
-                guard case .routine = entry.wake, entry.outcome == .none || entry.outcome == .sent(nil),
-                      let id = entry.sessionID else { return false }
-                return replies[id] == nil && !unreadableReplies.contains(id)
+                guard !entry.isLive, let id = entry.sessionID else { return false }
+                let needsReply: Bool = if case .routine = entry.wake, entry.outcome == .none || entry.outcome == .sent(nil) {
+                    replies[id] == nil
+                } else {
+                    false
+                }
+                let needsScan = artifacts[id] == nil || liveDetailSessions.contains(id)
+                return (needsReply || needsScan) && !unreadableReplies.contains(id)
             }
             .prefix(Self.maxReplyReads)
         for entry in wanted {
             guard let id = entry.sessionID else { continue }
+            let profile = entry.profile ?? entry.bot
             do {
-                let transcript = try await roster.transcript(storedSessionID: id, profile: entry.profile ?? entry.bot, limit: 20)
-                replies[id] = ScheduledRuns.reply(in: transcript) ?? ""
+                let transcript = try await roster.transcript(storedSessionID: id, profile: profile)
+                if replies[id] == nil {
+                    replies[id] = ScheduledRuns.reply(in: transcript) ?? ""
+                }
+                let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: entry.title)
+                artifacts[id] = detail.artifacts
+                if !detail.createdSkills.isEmpty || createdSkills[id] == nil || liveDetailSessions.contains(id) {
+                    createdSkills[id] = detail.createdSkills
+                }
+                liveDetailSessions.remove(id)
             } catch is CancellationError {
                 return
             } catch {
@@ -323,12 +344,23 @@ final class TaskFeedModel {
         }
     }
 
-    /// A run's detail from its stored chat (§4), read once.
-    func loadDetail(_ entry: TaskFeedEntry) async {
-        guard let id = entry.sessionID, details[id] == nil, let roster = workspace?.roster else { return }
+    /// A run's detail from its stored chat (§4), read once after the run finishes (or immediately on explicit refresh).
+    func loadDetail(_ entry: TaskFeedEntry, force: Bool = false) async {
+        guard let id = entry.sessionID,
+              force || details[id] == nil || (!entry.isLive && liveDetailSessions.contains(id)),
+              let roster = workspace?.roster else { return }
+        let profile = entry.profile ?? entry.bot
         do {
-            let transcript = try await roster.transcript(storedSessionID: id, profile: entry.profile ?? entry.bot)
-            details[id] = TaskFeedDetail(transcript: transcript)
+            let transcript = try await roster.transcript(storedSessionID: id, profile: profile)
+            let detail = TaskFeedDetail(transcript: transcript, profile: profile, chatTitle: entry.title)
+            details[id] = detail
+            artifacts[id] = detail.artifacts
+            createdSkills[id] = detail.createdSkills
+            if entry.isLive {
+                liveDetailSessions.insert(id)
+            } else {
+                liveDetailSessions.remove(id)
+            }
             unreadableDetails.remove(id)
         } catch {
             unreadableDetails.insert(id)
@@ -364,6 +396,23 @@ final class TaskFeedModel {
         workspace?.openProfileChat(session, profile: profile, title: title)
     }
 
+    /// Opens a file, picture or video produced by a run in that run's chat Inspector.
+    func openFile(path: String, sessionID: String, profile: String, title: String?) {
+        openChat(sessionID, profile: profile, title: title)
+        let file = ReplyFile(path: path)
+        guard file.isAbsolute || file.kind == .page, let conversation = selectedConversation else { return }
+        conversation.inspector.openReplyFile(file)
+    }
+
+    private var selectedConversation: ConversationModel? {
+        guard let workspace else { return nil }
+        switch workspace.selection {
+        case .session(let key): return workspace.conversation(forKey: key)
+        case .bot(let name): return workspace.roster?.conversation(for: name)
+        default: return nil
+        }
+    }
+
     func openCard(_ card: TaskFeedEntry.CardRef) {
         guard let workspace else { return }
         workspace.openCard(card.id, board: card.board, projectID: card.projectID)
@@ -378,6 +427,103 @@ final class TaskFeedModel {
         guard let roster = workspace?.roster else { return }
         roster.routinesFocus = entry.title
         roster.routinesBot = entry.bot
+    }
+
+    /// Reads a stored session's transcript so Needs You's Earlier cards can show the same
+    /// nested produced items when expanded. Also ensures Board cards are loaded if Tasks hasn't
+    /// been opened yet in this session.
+    func loadSessionArtifacts(sessionID: String, profile: String?, title: String?) async {
+        guard let roster = workspace?.roster else { return }
+        if !hasLoaded && cards.isEmpty {
+            await refresh()
+        }
+        let resolvedProfile = profile ?? workspace?.bot.profileName ?? "default"
+        do {
+            let transcript = try await roster.transcript(storedSessionID: sessionID, profile: resolvedProfile)
+            let detail = TaskFeedDetail(transcript: transcript, profile: resolvedProfile, chatTitle: title ?? "")
+            artifacts[sessionID] = detail.artifacts
+            if !detail.createdSkills.isEmpty || createdSkills[sessionID] == nil {
+                createdSkills[sessionID] = detail.createdSkills
+            }
+            unreadableDetails.remove(sessionID)
+        } catch {
+            unreadableDetails.insert(sessionID)
+        }
+    }
+
+    /// Nested artifacts, files, links, spawned Board cards, and learned skills linked to one session.
+    func children(forSession sessionID: String) -> [TaskFeedEntry.Child] {
+        var result: [TaskFeedEntry.Child] = []
+        var seen = Set<String>()
+        func add(_ child: TaskFeedEntry.Child) {
+            if seen.insert(child.id).inserted { result.append(child) }
+        }
+        for item in artifacts[sessionID] ?? [] {
+            guard !item.fromPerson else { continue }
+            switch item.kind {
+            case .artifact:
+                add(.init(id: "artifact:\(item.ref)", title: item.title,
+                          kind: .artifact(format: item.format, ref: item.ref, versions: item.versions)))
+            case .file:
+                add(.init(id: "file:\(item.ref)", title: item.title,
+                          kind: .file(format: item.format, path: item.ref, media: nil)))
+            case .picture:
+                add(.init(id: "media:\(item.ref)", title: item.title,
+                          kind: .file(format: item.format, path: item.ref, media: .picture)))
+            case .video:
+                add(.init(id: "media:\(item.ref)", title: item.title,
+                          kind: .file(format: item.format, path: item.ref, media: .video)))
+            case .link:
+                add(.init(id: "link:\(item.ref)", title: item.title,
+                          kind: .link(host: item.format, url: item.ref)))
+            }
+        }
+        for placed in cards where placed.card.sessionID == sessionID {
+            let ref = TaskFeedEntry.CardRef(board: placed.board, id: placed.card.id, projectID: placed.projectID)
+            add(.init(id: "card:\(placed.board):\(placed.card.id)", title: placed.card.title,
+                      kind: .card(ref, column: placed.card.column)))
+        }
+        for skill in createdSkills[sessionID] ?? [] {
+            add(.init(id: "skill:\(skill)", title: skill, kind: .skill(name: skill)))
+        }
+        return result
+    }
+
+    /// Routes a tap on a nested child card outside Tasks (e.g., from an expanded Needs You Earlier card),
+    /// switching the window to this gateway first when it belongs to another gateway.
+    func openChild(
+        _ child: TaskFeedEntry.Child,
+        sessionID: String?,
+        profile: String?,
+        title: String?,
+        app: AppModel,
+        windowID: UUID?,
+        openURL: (URL) -> Void
+    ) {
+        let resolvedProfile = profile ?? workspace?.bot.profileName ?? "default"
+        func selectGateway() {
+            if let workspace { app.select(workspace.id, in: windowID) }
+        }
+        switch child.kind {
+        case .file(_, let path, _):
+            if let sessionID {
+                selectGateway()
+                openFile(path: path, sessionID: sessionID, profile: resolvedProfile, title: title)
+            }
+        case .artifact, .output, .skill:
+            if let sessionID {
+                selectGateway()
+                openChat(sessionID, profile: resolvedProfile, title: title)
+            }
+        case .link(_, let raw):
+            if let url = URL(string: raw), WebLink.isWeb(url) { openURL(url) }
+        case .helper(let helperSession, _):
+            selectGateway()
+            openChat(helperSession, profile: resolvedProfile, title: child.title)
+        case .card(let ref, _):
+            selectGateway()
+            openCard(ref)
+        }
     }
 }
 

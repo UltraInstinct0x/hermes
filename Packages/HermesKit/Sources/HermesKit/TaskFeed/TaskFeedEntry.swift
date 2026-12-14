@@ -35,8 +35,12 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
     /// When that routine runs again ("Then", run detail).
     public var nextRunAt: Date?
     public var card: CardRef?
+    /// The Board column when this entry is a card (`running`, `review`, `blocked`, `done`, ...).
+    public var cardColumn: String?
     /// Helper runs (`source == "subagent"`) folded under this run.
     public var helpers: [Helper] = []
+    /// Artifacts, files, links, spawned cards, helper sessions, outputs and skills produced by this run.
+    public var children: [Child] = []
     /// A live chat's activity key (`UnreadStore` keys), so detail reads its loaded chat.
     public var liveKey: String?
 
@@ -45,6 +49,26 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
         switch outcome {
         case .working, .activity: true
         default: false
+        }
+    }
+
+    /// Semantic status for the row's leading indicator and status label (`docs/neo-tasks.md` §1).
+    public var status: TaskFeedStatus {
+        if asked != nil { return .needsYou }
+        if isLive { return .running }
+        switch outcome {
+        case .working, .activity:
+            return .running
+        case .failed, .notSent:
+            return .failed
+        case .sent, .replied, .cardDone:
+            return .readyForReview
+        case .stayedQuiet, .none:
+            return .idle
+        case .note:
+            if cardColumn == "blocked" { return .blocked }
+            if cardColumn == "review" { return .readyForReview }
+            return .idle
         }
     }
 
@@ -94,6 +118,33 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// One nested item produced or spawned by a task (`docs/neo-tasks.md` §1a).
+    public struct Child: Identifiable, Hashable, Sendable {
+        public enum MediaKind: Hashable, Sendable {
+            case picture, video
+        }
+
+        public enum Kind: Hashable, Sendable {
+            case artifact(format: String, ref: String, versions: Int)
+            case file(format: String, path: String, media: MediaKind?)
+            case link(host: String, url: String)
+            case output(outputID: String?)
+            case helper(sessionID: String, isLive: Bool)
+            case card(CardRef, column: String)
+            case skill(name: String)
+        }
+
+        public var id: String
+        public var title: String
+        public var kind: Kind
+
+        public init(id: String, title: String, kind: Kind) {
+            self.id = id
+            self.title = title
+            self.kind = kind
+        }
+    }
+
     /// The row's outcome line (`docs/neo-tasks.md` §3).
     public enum Outcome: Hashable, Sendable {
         /// Running now, in words that shimmer ("Running", "Working"), with a count when known
@@ -117,6 +168,16 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
         case note(String)
         case none
     }
+}
+
+/// High-level state of a Tasks row, driving its leading status indicator and status label.
+public enum TaskFeedStatus: Hashable, Sendable {
+    case running
+    case needsYou
+    case readyForReview
+    case blocked
+    case failed
+    case idle
 }
 
 /// What woke a Bot (`docs/neo-tasks.md` §1): the row's header after the Bot's name. Only a Bot's own

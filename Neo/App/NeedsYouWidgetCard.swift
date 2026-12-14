@@ -12,7 +12,7 @@ struct NeedsYouWidgetCard: View {
     var windowID: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded = false
+    @State private var expanded = true
     @State private var actionCount = 0
 
     private var feed: NeedsYouWidgetFeed { app.needsYouWidgets }
@@ -120,32 +120,86 @@ struct NeedsYouWidgetReceipt: View {
     let receipt: NeedsYouWidgetFeed.Receipt
     var windowID: UUID?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @State private var expanded = false
+
     var body: some View {
+        let workspace = app.workspaces[receipt.request.id.gateway]
+        let taskFeed = workspace.map { app.taskFeed(for: $0) }
+        let children = expanded ? (receipt.request.sessionID.flatMap { taskFeed?.children(forSession: $0) } ?? []) : []
+
         VStack(alignment: .leading, spacing: 8) {
-            TagLabel(title: NeedsYouWidgetSource.kind(receipt.request), symbol: "checkmark", style: .neutral)
-            Text(VisibleText.of(receipt.request.title ?? String(localized: "Private request")))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.secondaryText)
-            if let question = receipt.request.question {
-                Text(VisibleText.of(question))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryText)
-                    .lineLimit(3)
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            TaskFeedStatusIndicator(status: .readyForReview)
+                            TagLabel(title: NeedsYouWidgetSource.kind(receipt.request), symbol: "checkmark", style: .neutral)
+                        }
+                        Text(VisibleText.of(receipt.request.title ?? String(localized: "Private request")))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                        if let question = receipt.request.question {
+                            Text(VisibleText.of(question))
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondaryText)
+                                .lineLimit(expanded ? nil : 3)
+                        }
+                        if let answer = receipt.answer {
+                            Text("You answered: \(VisibleText.of(answer))")
+                                .font(.footnote)
+                                .accessibilityIdentifier("needsYou.widgetSentAnswer")
+                        }
+                        Label(receipt.line, systemImage: "checkmark.circle")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
             }
-            if let answer = receipt.answer {
-                Text("You answered: \(VisibleText.of(answer))")
-                    .font(.footnote)
-                    .accessibilityIdentifier("needsYou.widgetSentAnswer")
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityIdentifier("needsYou.widgetReceiptExpand")
+            if expanded, !children.isEmpty, let taskFeed {
+                let profile = receipt.request.profile ?? "default"
+                TaskFeedChildTree(
+                    children: Array(children.prefix(4)),
+                    overflowCount: max(0, children.count - 4),
+                    trunkX: 11,
+                    branchWidth: 32,
+                    openChild: { child in
+                        taskFeed.openChild(child, sessionID: receipt.request.sessionID,
+                                           profile: profile, title: receipt.request.title,
+                                           app: app, windowID: windowID) { openURL($0) }
+                    },
+                    openMore: {
+                        if let session = receipt.request.sessionID {
+                            if let workspace { app.select(workspace.id, in: windowID) }
+                            taskFeed.openChat(session, profile: profile, title: receipt.request.title)
+                        }
+                    }
+                )
             }
-            Label(receipt.line, systemImage: "checkmark.circle")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.secondaryText)
             NeedsYouWidgetSource(app: app, request: receipt.request, date: receipt.date, windowID: windowID)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("needsYou.widgetReceipt")
+        .task(id: expanded) {
+            guard expanded, let session = receipt.request.sessionID, let taskFeed else { return }
+            await taskFeed.loadSessionArtifacts(sessionID: session,
+                                                profile: receipt.request.profile ?? "default",
+                                                title: receipt.request.title)
+        }
     }
 }
 

@@ -94,7 +94,7 @@ BOT_RUNS = [
     ("job_digest", None, 41, "Three new papers on speculative decoding and one on KV cache reuse. The KV cache paper "
      "is the one to read: it reuses prefixes across requests and cuts time to first token by 38% on long prompts. "
      "The decoding papers agree that a draft model a tenth the size is enough, and two of them share code you can "
-     "run on a laptop. Want summaries of each?", None),
+     "run on a laptop. Want summaries of each?\n\nSaved the full notes to `/Users/studio/Code/hermes-site/README.md`.", None),
     ("job_digest", 1, 37, "Two new papers on long-context evaluation.", None),
     ("job_digest", 2, 6, None, None),
     ("job_watch", 0, 18, "MLX 0.31 is out: faster quantized matmul on M4.", None),
