@@ -178,10 +178,6 @@ struct NeoNavShell: ViewModifier {
             guard isCompact, showsComposer else { return }
             pillFocused = true
         }
-        // A Board pin opens the last board used on this gateway.
-        .onChange(of: workspace.selection, initial: true) { _, selection in
-            if case .board(let id) = selection { NeoNavBar.rememberBoard(id, gateway: workspace.id) }
-        }
         .onChange(of: isCompact) {
             holding = nil
             navCollapsed = false
@@ -542,14 +538,6 @@ struct NeoNavBar: View {
         .buttonStyle(.plain)
         .accessibilityHint(String(localized: "Dismisses this tip."))
         .accessibilityIdentifier("neoNav.hint")
-    }
-
-    // MARK: Last board
-
-    static func boardKey(_ gateway: UUID) -> String { "neo.nav.lastBoard.\(gateway.uuidString)" }
-
-    static func rememberBoard(_ projectID: String, gateway: UUID) {
-        UserDefaults.standard.set(projectID, forKey: boardKey(gateway))
     }
 }
 

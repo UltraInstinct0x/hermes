@@ -400,6 +400,13 @@ final class BotWorkspace: Identifiable {
         return model
     }
 
+    func enableBoard(using client: BackendClient) async throws {
+        try await client.enableBoard()
+        #if HERMES_NEO && os(macOS)
+        NotificationCenter.default.post(name: .neoBoardEnabled, object: self)
+        #endif
+    }
+
     @ObservationIgnored private var botCardModels: [String: BotCardsModel] = [:]
     /// A Bot's Board cards for its Bot Chat (`docs/bots-groups-skills.md` §1.4), one per Bot.
     func botCards(for profile: String) -> BotCardsModel {

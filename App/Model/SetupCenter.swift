@@ -731,7 +731,8 @@ final class SetupCenter {
 
     /// The Board: `kanban` out of `plugins.disabled`.
     func turnOnBoard() async {
-        await fix { try await $0.enableBoard() }
+        guard let workspace else { return }
+        await fix { try await workspace.enableBoard(using: $0) }
     }
 
     /// Tidying: `curator.enabled`, or out of pause.

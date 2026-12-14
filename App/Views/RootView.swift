@@ -931,6 +931,11 @@ struct MainView: View {
                       storedSelectionGateway == workspace.id.uuidString else { return }
                 reopen(stored)
             }
+            #if HERMES_NEO
+            .onChange(of: workspace.selection, initial: true) { _, selection in
+                if case .board(let address) = selection { NeoNavBoard.remember(address, for: workspace.id) }
+            }
+            #endif
             // Another chat, Bot or page: the composer it typed into is gone.
             .onChange(of: workspace.selection) {
                 #if os(macOS)
@@ -1362,6 +1367,11 @@ struct DetailView: View {
             } else {
                 StateMessage(symbol: "person.3", title: String(localized: "Group chat not found"), message: String(localized: "It may have been deleted on the gateway."))
             }
+        #if HERMES_NEO && os(macOS)
+        case .board(let id) where BoardAddress.slug(id) != nil:
+            BoardScreen(workspace: workspace, projectID: id)
+                .id(id)
+        #endif
         case .project(let id), .board(let id), .projectChat(let id):
             // The Board, and on iPhone a chat opened here, push over their project, so the
             // back button and swipe are the system's and lead to the project

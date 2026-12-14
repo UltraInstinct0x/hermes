@@ -41,7 +41,7 @@ final class NeoNavStacksModel {
 
     private static func resolveRoot(_ slot: NeoNavSlot, in workspace: BotWorkspace) -> SidebarItem? {
         let destination = NeoNavPinsModel.shared.pins.destination(for: slot, botMode: workspace.roster != nil)
-        let last = UserDefaults.standard.string(forKey: NeoNavBar.boardKey(workspace.id))
+        let last = NeoNavBoard.lastUsed(for: workspace.id)
         let board = NeoNavBoard.project(lastUsed: last, listed: { workspace.projects?.project($0) != nil })
         return NeoNavStacks.rootSelection(for: destination, lastBoard: board)
     }
