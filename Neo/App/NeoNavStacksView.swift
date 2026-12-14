@@ -72,6 +72,7 @@ final class NeoNavStacksModel {
 struct NeoNavStacksView: View {
     @Bindable var workspace: BotWorkspace
     let model: NeoNavStacksModel
+    let clearChatsDraft: () -> Void
 
     @State private var windowWidth: CGFloat = 0
 
@@ -91,7 +92,10 @@ struct NeoNavStacksView: View {
         .environment(\.sidebarIsCompact, true)
         .environment(\.libraryNavigation, LibraryNavigation(
             expectChatOverLibrary: { [model] in model.stacks.expectChat(over: .three) },
-            showLibrary: { [model] in model.showLibrary() }))
+            showLibrary: {
+                clearChatsDraft()
+                model.showLibrary()
+            }))
         .environment(\.windowWidth, windowWidth)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         // Something was picked (a row, a link, a notification, New Chat, the nav): it shows in the

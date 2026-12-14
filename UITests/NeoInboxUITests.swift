@@ -144,15 +144,23 @@ final class NeoInboxUITests: XCTestCase {
         let app = launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
         let field = app.textFields["neoNav.searchOrAsk"]
+        let draft = "Swift 6 migration plan"
+        let hit = app.buttons["library.chatHit"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
-        field.typeText("Unsent thought")
+        field.typeText(draft)
         app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+        XCTAssertTrue(hit.waitForExistence(timeout: 10))
         pin("bots", in: app)
         XCTAssertEqual(field.placeholderValue, "Search Bots")
         XCTAssertEqual(field.value as? String, "Search Bots", "The Chats draft must not filter Bots")
+        field.tap()
+        field.typeText(draft)
+        app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+        XCTAssertFalse(hit.exists)
         pin("chats", in: app, expectsFilters: false)
-        XCTAssertEqual(field.value as? String, "Unsent thought")
+        XCTAssertEqual(field.value as? String, draft)
+        XCTAssertTrue(hit.waitForExistence(timeout: 10), "Restoring an identical query must start chat search again")
     }
 
     @MainActor

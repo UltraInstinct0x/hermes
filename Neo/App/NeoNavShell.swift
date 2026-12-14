@@ -79,12 +79,19 @@ struct NeoNavShell: ViewModifier {
     let workspace: BotWorkspace
     let isCompact: Bool
 
+    private struct ComposerQuery: Equatable {
+        let isCompact: Bool
+        let mode: SidebarMode
+        let text: String
+    }
+
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var keyboardIsUp = false
     @State private var holding: NeoNavSlot?
     @State private var stacks = NeoNavStacksModel()
     @State private var composerCollapsed = false
+    @State private var listQueries: [SidebarMode: String] = [:]
     @FocusState private var pillFocused: Bool
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -100,13 +107,17 @@ struct NeoNavShell: ViewModifier {
         !pillFocused && workspace.searchText.isEmpty
     }
 
+    private var composerQuery: ComposerQuery {
+        ComposerQuery(isCompact: isCompact, mode: workspace.sidebarMode, text: workspace.searchText)
+    }
+
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             Group {
                 // A compact window's slots each keep a stack of their own, in place of the
                 // collapsed split view's one (`NeoNavStacksView`).
                 if isCompact {
-                    NeoNavStacksView(workspace: workspace, model: stacks)
+                    NeoNavStacksView(workspace: workspace, model: stacks) { listQueries[.chats] = "" }
                         .environment(\.neoListDidScrollDown, NeoListDidScrollDown(perform: collapseIdleComposer))
                         // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
                         // the tap still opens the row or result it landed on.
@@ -177,7 +188,7 @@ struct NeoNavShell: ViewModifier {
             if case .board(let id) = selection { NeoNavBar.rememberBoard(id, gateway: workspace.id) }
         }
         .onChange(of: isCompact) { holding = nil }
-        .onChange(of: isCompact, initial: true) { workspace.keepsListQueries = isCompact }
+        .onChange(of: composerQuery, initial: true, updateComposerQuery)
         // Needs You's badge counts every gateway's requests, as the hub does: read on appear and
         // every minute while the app is in front (the hub reads every 30 s while it's open).
         .task(id: isCompact && scenePhase == .active) {
@@ -216,6 +227,20 @@ struct NeoNavShell: ViewModifier {
 
     private func collapseIdleComposer() {
         if isCompact, !stacks.stacks.showsDetail, composerIsIdle { composerCollapsed = true }
+    }
+
+    private func updateComposerQuery(from previous: ComposerQuery, to current: ComposerQuery) {
+        guard current.isCompact else { return }
+        if (!previous.isCompact || previous.mode != current.mode), let saved = listQueries[current.mode] {
+            workspace.searchText = saved
+            if current.mode == .chats {
+                // The field can be unchanged when both sides had the same text.
+                workspace.search.query = ""
+                workspace.search.query = saved
+            }
+        } else {
+            listQueries[current.mode] = current.text
+        }
     }
 }
 
