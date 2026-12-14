@@ -179,6 +179,35 @@ struct NeoNavBoardTests {
         ]) == [saiyan, ops])
     }
 
+    @Test func switchingBoardsRemembersExactSlugsPerGateway() throws {
+        let suite = "NeoBoardSwitcher.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gateway = UUID()
+        let otherGateway = UUID()
+        let listed: (String) -> Bool = { $0 == "p_app" }
+
+        NeoNavBoard.remember("p_app", for: gateway, in: defaults)
+        NeoNavBoard.remember("board:default", for: otherGateway, in: defaults)
+
+        for board in [
+            BoardInfo(slug: "saiyan", name: "Saiyan"),
+            BoardInfo(slug: "app", projectID: "p_app"),
+            BoardInfo(slug: "app-backlog", projectID: "p_app"),
+            BoardInfo(slug: "default"),
+        ] {
+            let address = "board:\(board.slug)"
+            let selection = NeoNavBoard.switchSelection(to: board)
+            #expect(selection == .board(address))
+            #expect(SidebarItem(storedValue: selection.storedValue) == selection)
+            guard case .board(let picked) = selection else { return }
+            NeoNavBoard.remember(picked, for: gateway, in: defaults)
+            let restored = NeoNavBoard.project(lastUsed: NeoNavBoard.lastUsed(for: gateway, in: defaults), listed: listed)
+            #expect(NeoNavStacks.rootSelection(for: .board, lastBoard: restored) == selection)
+            #expect(NeoNavBoard.lastUsed(for: otherGateway, in: defaults) == "board:default")
+        }
+    }
+
     @Test func macBoardCommandOpensTheSharedPinTargetOutsideAProject() {
         let listed: (String) -> Bool = { $0 == "p_app" }
         let chat = SidebarItem.session("chat")
@@ -197,6 +226,8 @@ struct NeoNavBoardTests {
         #expect(NeoNavBoard.macCommand(selection: .project("p_app"), currentProject: "p_app", lastUsed: "board:saiyan", listed: listed)
                 == .board("p_app"))
         #expect(NeoNavBoard.macCommand(selection: .board("p_app"), currentProject: "p_app", lastUsed: "p_app", listed: listed)
+                == .project("p_app"))
+        #expect(NeoNavBoard.macCommand(selection: .board("board:app-backlog"), currentProject: "p_app", lastUsed: nil, listed: listed)
                 == .project("p_app"))
         #expect(NeoNavBoard.macCommand(selection: .board("board:saiyan"), currentProject: "board:saiyan", lastUsed: nil, listed: listed)
                 == .board("board:saiyan"))

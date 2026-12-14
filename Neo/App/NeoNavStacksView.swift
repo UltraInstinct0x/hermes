@@ -34,6 +34,10 @@ final class NeoNavStacksModel {
         roots[.three] = .library
     }
 
+    func switchBoardRoot(to selection: SidebarItem) {
+        roots[.three] = selection
+    }
+
     /// Bot Mode came or went: the pins' places change with it.
     func forgetRoots() {
         roots = [:]
@@ -180,7 +184,10 @@ struct NeoNavStacksView: View {
                     .scrollDismissesKeyboard(.immediately)
             }
         } else {
-            NeoPlaceRoot(workspace: workspace, selection: model.root(slot, in: workspace))
+            NeoPlaceRoot(workspace: workspace, selection: model.root(slot, in: workspace)) { selection in
+                model.switchBoardRoot(to: selection)
+                workspace.pick(selection)
+            }
                 .sheet(item: fileShown(at: slot)) { file in
                     GatewayFileSheet(file: file)
                         .environment(\.references, ReferenceContext(workspace: workspace))
@@ -225,6 +232,7 @@ struct NeoNavStacksView: View {
 private struct NeoPlaceRoot: View {
     let workspace: BotWorkspace
     let selection: SidebarItem?
+    let switchBoard: (SidebarItem) -> Void
 
     var body: some View {
         switch selection {
@@ -243,7 +251,7 @@ private struct NeoPlaceRoot: View {
         case .skills?:
             SkillsView(workspace: workspace)
         case .board(let id)?:
-            BoardScreen(workspace: workspace, projectID: id)
+            BoardScreen(workspace: workspace, projectID: id, switchBoard: switchBoard)
                 .id(id)
         case .needsYou?:
             NeedsYouHub(workspace: workspace)
