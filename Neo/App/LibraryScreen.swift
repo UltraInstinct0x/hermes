@@ -1,5 +1,6 @@
 import HermesKit
 import HermesPush
+import ImageIO
 import LinkPresentation
 import Observation
 import PDFKit
@@ -1101,9 +1102,9 @@ private final class LibraryLinkThumbnail {
         try Task.checkCancellation()
         let title = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanTitle = title.flatMap { $0.isEmpty ? nil : VisibleText.of($0) }
-        let image = await Self.loadImage(from: metadata.imageProvider)
+        let image = await Self.loadImage(from: metadata.imageProvider, maxPixelSize: 512)
         try Task.checkCancellation()
-        let icon = await Self.loadImage(from: metadata.iconProvider)
+        let icon = await Self.loadImage(from: metadata.iconProvider, maxPixelSize: 96)
         guard image != nil || icon != nil || cleanTitle != nil else { return nil }
         return LibraryCardContent.LinkPreview(title: cleanTitle, image: image, icon: icon)
     }
@@ -1113,7 +1114,7 @@ private final class LibraryLinkThumbnail {
         provider = nil
     }
 
-    private static func loadImage(from provider: NSItemProvider?) async -> PlatformImage? {
+    private static func loadImage(from provider: NSItemProvider?, maxPixelSize: Int) async -> PlatformImage? {
         guard let provider, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) else { return nil }
         let data: Data? = await withCheckedContinuation { continuation in
             provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
@@ -1121,7 +1122,20 @@ private final class LibraryLinkThumbnail {
             }
         }
         guard let data, !data.isEmpty, data.count <= 4 * 1024 * 1024 else { return nil }
-        return PlatformImage(data: data)
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else { return nil }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else { return nil }
+        #if os(macOS)
+        return NSImage(cgImage: thumbnail, size: NSSize(width: thumbnail.width, height: thumbnail.height))
+        #else
+        return UIImage(cgImage: thumbnail)
+        #endif
     }
 }
 
