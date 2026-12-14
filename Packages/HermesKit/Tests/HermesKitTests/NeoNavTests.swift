@@ -182,9 +182,32 @@ struct NeoNavBoardTests {
     @Test func inspectingATasksCardUsesItsSecondaryBoardRatherThanItsProject() throws {
         let card = TaskFeedEntry.CardRef(board: "app-backlog", id: "t_12", projectID: "p_app")
         let projectID = try #require(card.projectID)
-        #expect(BoardAddress.cardTarget(boardSlug: card.board, projectID: projectID) == "board:app-backlog")
-        #expect(BoardAddress.cardTarget(boardSlug: nil, projectID: projectID) == "p_app")
-        #expect(BoardAddress.cardTarget(boardSlug: "", projectID: projectID) == "p_app")
+        #expect(BoardAddress.cardTarget(boardSlug: card.board, projectID: projectID, primaryBoardSlug: "app") == "board:app-backlog")
+        #expect(BoardAddress.cardTarget(boardSlug: nil, projectID: projectID, primaryBoardSlug: "app") == "p_app")
+        #expect(BoardAddress.cardTarget(boardSlug: "", projectID: projectID, primaryBoardSlug: "app") == "p_app")
+        #expect(BoardAddress.cardTarget(boardSlug: card.board, projectID: projectID, primaryBoardSlug: nil) == "board:app-backlog")
+    }
+
+    @Test func inspectingATasksCardOnThePrimaryBoardKeepsTheProjectBackDestination() throws {
+        let card = TaskFeedEntry.CardRef(board: "app", id: "t_12", projectID: "p_app")
+        let projectID = try #require(card.projectID)
+        let boards = [BoardInfo(slug: "app-backlog", projectID: projectID), BoardInfo(slug: "app", projectID: projectID)]
+        let primary = BoardAddress.projectBoard(in: boards, projectID: projectID, rememberedSlug: "removed", projectBoardSlug: "app")
+        let address = BoardAddress.cardTarget(boardSlug: card.board, projectID: projectID, primaryBoardSlug: primary?.slug)
+        let route = DetailRoute(selection: .board(address), mode: .chats, hasBotMode: true)
+        #expect(BoardAddress.slug(address) == nil)
+        #expect(route.backSelection == .project(projectID))
+    }
+
+    @Test func projectBoardResolutionHonorsTheRememberedBoardBeforeTheNamedBoard() {
+        let primary = BoardInfo(slug: "app", projectID: "p_app")
+        let remembered = BoardInfo(slug: "app-backlog", projectID: "p_app")
+        let other = BoardInfo(slug: "other", projectID: "p_other")
+        let boards = [primary, remembered, other]
+        #expect(BoardAddress.projectBoard(in: boards, projectID: "p_app", rememberedSlug: remembered.slug,
+                                          projectBoardSlug: primary.slug) == remembered)
+        #expect(BoardAddress.projectBoard(in: boards, projectID: "p_app", rememberedSlug: other.slug,
+                                          projectBoardSlug: nil) == primary)
     }
 
     @Test func switchingBoardsRemembersExactSlugsPerGateway() throws {

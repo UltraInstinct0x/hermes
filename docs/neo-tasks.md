@@ -48,8 +48,8 @@ run's detail):
 - **Script output documents** for script-only runs (`isScriptOnly` with output), opening the run's
   detail Output card.
 - **Spawned Board cards** whose `session_id` matches the run's session (or any part of its
-  compression lineage), opening the card directly on its exact board, even if the project has
-  more than one board.
+  compression lineage), opening the card directly on its exact board. A card on the project's
+  primary board uses the same route as opening that board from the project home.
 - **Helper sessions** (`source == "subagent"`) folded under the run, opening the helper's chat.
 - **Created skills** (`skill_manage`), opening the run's detail Learned card.
 

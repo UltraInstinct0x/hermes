@@ -443,14 +443,29 @@ final class BotWorkspace: Identifiable {
     /// Opens a card on its board, or on its project's board when no slug is supplied.
     func openCard(_ cardID: String, board slug: String?, projectID: String?) {
         sidebarMode = .chats
-        if let projectID {
-            #if HERMES_NEO
-            let address = BoardAddress.cardTarget(boardSlug: slug, projectID: projectID)
-            #else
-            let address = projectID
-            #endif
+        func open(at address: String) {
             selection = .board(address)
             board(for: address).openCardID = cardID
+        }
+        if let projectID {
+            #if HERMES_NEO
+            if let slug, !slug.isEmpty {
+                guard let client = roster?.boardClient else {
+                    open(at: BoardAddress.bySlug(slug))
+                    return
+                }
+                let source = selection
+                let pushes = navigation.pushes
+                Task {
+                    let boards = (try? await client.boards()) ?? []
+                    guard selection == source, navigation.pushes == pushes else { return }
+                    let primary = board(for: projectID).existingProjectBoard(in: boards)
+                    open(at: BoardAddress.cardTarget(boardSlug: slug, projectID: projectID, primaryBoardSlug: primary?.slug))
+                }
+                return
+            }
+            #endif
+            open(at: projectID)
             return
         }
         guard let slug, let client = roster?.boardClient else { return }
@@ -461,8 +476,7 @@ final class BotWorkspace: Identifiable {
             #else
             guard let info = try? await client.boards().first(where: { $0.slug == slug }), let projectID = info.projectID else { return }
             #endif
-            selection = .board(projectID)
-            board(for: projectID).openCardID = cardID
+            open(at: projectID)
         }
     }
 

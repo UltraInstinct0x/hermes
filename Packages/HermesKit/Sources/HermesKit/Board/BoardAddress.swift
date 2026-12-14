@@ -24,9 +24,17 @@ public enum BoardAddress {
         board.projectID ?? projectless(board.slug)
     }
 
-    /// Cards name their exact board when the caller has its slug.
-    public static func cardTarget(boardSlug: String?, projectID: String) -> String {
-        guard let boardSlug, !boardSlug.isEmpty else { return projectID }
+    /// The existing board a project's Board screen opens.
+    public static func projectBoard(in boards: [BoardInfo], projectID: String, rememberedSlug: String?,
+                                    projectBoardSlug: String?) -> BoardInfo? {
+        boards.first(where: { $0.slug == rememberedSlug && ($0.projectID == nil || $0.projectID == projectID) })
+            ?? boards.first(where: { $0.slug == projectBoardSlug })
+            ?? boards.first(where: { $0.projectID == projectID })
+    }
+
+    /// Keep the project route unless the card needs a different board.
+    public static func cardTarget(boardSlug: String?, projectID: String, primaryBoardSlug: String?) -> String {
+        guard let boardSlug, !boardSlug.isEmpty, boardSlug != primaryBoardSlug else { return projectID }
         return bySlug(boardSlug)
     }
 }

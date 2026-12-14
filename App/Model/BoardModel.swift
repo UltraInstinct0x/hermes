@@ -358,6 +358,12 @@ final class BoardModel {
         }
     }
 
+    func existingProjectBoard(in boards: [BoardInfo]) -> BoardInfo? {
+        BoardAddress.projectBoard(in: boards, projectID: projectID,
+                                  rememberedSlug: UserDefaults.standard.string(forKey: rememberedSlugKey),
+                                  projectBoardSlug: workspace?.projects.project(projectID)?.boardSlug)
+    }
+
     /// The project's board: the one remembered here, the one the project names, the one scoped
     /// to the project, or a new one (made the first time someone opens the project's Board).
     private func resolveBoard(_ client: BackendClient) async throws -> BoardInfo? {
@@ -366,15 +372,12 @@ final class BoardModel {
         boardChoices = boards
         if let slug = BoardAddress.slug(projectID) { return boards.first { $0.slug == slug } }
         #endif
-        let project = workspace?.projects.project(projectID)
-        let remembered = UserDefaults.standard.string(forKey: rememberedSlugKey)
-        if let found = boards.first(where: { $0.slug == remembered && ($0.projectID == nil || $0.projectID == projectID) })
-            ?? boards.first(where: { $0.slug == project?.boardSlug })
-            ?? boards.first(where: { $0.projectID == projectID }) {
+        if let found = existingProjectBoard(in: boards) {
             UserDefaults.standard.set(found.slug, forKey: rememberedSlugKey)
             return found
         }
         guard mayCreate else { return nil }
+        let project = workspace?.projects.project(projectID)
         let base = BoardCopy.slug(project?.slug.isEmpty == false ? project!.slug : (project?.name ?? projectID))
         var slug = base
         var suffix = 2
