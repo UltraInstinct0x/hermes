@@ -3,7 +3,11 @@ import HermesPush
 import SwiftUI
 
 struct NeedsYouHub: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     let workspace: BotWorkspace
+    var showsBack = false
     var pendingQuery: String? = nil
 
     @State private var query = ""
@@ -125,6 +129,9 @@ struct NeedsYouHub: View {
             .frame(maxWidth: Self.wideWidth, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            NeoHeaderTapSurface().frame(height: 44)
+            #endif
         }
         // A resized window reflows the grid without scrolling, so it moves the focus too.
         .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, size in
@@ -136,6 +143,9 @@ struct NeedsYouHub: View {
         }
         .onChange(of: openCards.map(\.id), initial: true) { settleFocus(after: .milliseconds(300)) }
         .onDisappear { focusTracker.settle?.cancel() }
+        #if os(iOS)
+        .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
+        #endif
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Needs You")

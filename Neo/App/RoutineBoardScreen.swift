@@ -8,6 +8,7 @@ import SwiftUI
 /// (`TasksView`); a Bot's as in that Bot's Routines sheet.
 struct RoutineBoardScreen: View {
     let workspace: BotWorkspace
+    var showsBack = false
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,6 +26,7 @@ struct RoutineBoardScreen: View {
     @State private var removing: RoutineBoard.Row?
     #if os(iOS)
     @State private var composerDraft = ""
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     private var model: RoutineBoardModel { app.routineBoard(for: workspace) }
@@ -89,11 +91,18 @@ struct RoutineBoardScreen: View {
                 }
                 .listRowBackground(Color.clear)
             }
+            #if os(iOS)
+            NeoHeaderListTapRow()
+            #endif
         }
         #if os(macOS)
         .listStyle(.inset)
         #else
         .listStyle(.insetGrouped)
+        .neoScreenHeader("Routines", id: "routines.header", enabled: sizeClass == .compact, showsBack: showsBack) {
+            newButton(model).labelStyle(NeoHeaderIconLabelStyle())
+                .accessibilityIdentifier("routines.new")
+        }
         .neoComposer(workspace: workspace, place: .routines, query: $composerDraft, create: { isCreatingTask = true })
         #endif
         .animation(reduceMotion ? nil : Theme.cardMotion, value: rows.map(\.id))
@@ -101,7 +110,15 @@ struct RoutineBoardScreen: View {
         .navigationTitle("Routines")
         .neoPlaceScroll("routines.\(workspace.id)")
         .accessibilityIdentifier("routines.content")
-        .toolbar { ToolbarItem(placement: .primaryAction) { newButton(model) } }
+        .toolbar {
+            #if os(macOS)
+            ToolbarItem(placement: .primaryAction) { newButton(model) }
+            #else
+            if sizeClass != .compact {
+                ToolbarItem(placement: .primaryAction) { newButton(model) }
+            }
+            #endif
+        }
         .modifier(DeleteDialog(removing: $removing, shows: opened == nil, delete: delete))
         .refreshable { await model.refresh() }
         .task(id: LoadTrigger(workspace: workspace)) { await model.refresh() }
@@ -383,6 +400,7 @@ struct RoutineBoardScreen: View {
             } label: {
                 Label("New Routine", systemImage: "plus")
             }
+            .accessibilityLabel("New Routine")
             .disabled(workspace.roster?.isConnected != true)
         case .automations:
             Button {
@@ -390,6 +408,7 @@ struct RoutineBoardScreen: View {
             } label: {
                 Label("New Automation", systemImage: "plus")
             }
+            .accessibilityLabel("New Automation")
         case .all:
             Menu {
                 Button("Automation") { isCreatingTask = true }
@@ -403,6 +422,7 @@ struct RoutineBoardScreen: View {
                 Label("New Routine", systemImage: "plus")
             }
             .menuIndicator(.hidden)
+            .accessibilityLabel("New Routine")
             .accessibilityHint("Choose who runs it")
         }
     }

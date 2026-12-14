@@ -1258,6 +1258,7 @@ private struct BotSheetTarget: Identifiable {
 /// The main area for the current sidebar selection.
 struct DetailView: View {
     @Bindable var workspace: BotWorkspace
+    var showsBack = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -1334,7 +1335,7 @@ struct DetailView: View {
         case .botsHome:
             if let roster = workspace.roster {
                 #if HERMES_NEO
-                NeoHome(workspace: workspace, roster: roster)
+                NeoHome(workspace: workspace, roster: roster, showsBack: showsBack)
                 #else
                 BotsHomeView(roster: roster, workspace: workspace)
                 #endif
@@ -1342,33 +1343,33 @@ struct DetailView: View {
         case .tasks:
             #if HERMES_NEO
             if workspace.roster != nil {
-                RoutineBoardScreen(workspace: workspace)
+                RoutineBoardScreen(workspace: workspace, showsBack: showsBack)
             } else {
-                TasksView(workspace: workspace)
+                TasksView(workspace: workspace, showsBack: showsBack)
             }
             #else
             TasksView(workspace: workspace)
             #endif
         case .needsYou:
             #if HERMES_NEO
-            NeedsYouHub(workspace: workspace)
+            NeedsYouHub(workspace: workspace, showsBack: showsBack)
             #else
             EmptyView()
             #endif
         case .feed:
             #if HERMES_NEO
-            TaskFeedScreen(workspace: workspace)
+            TaskFeedScreen(workspace: workspace, showsBack: showsBack)
             #else
             EmptyView()
             #endif
         case .library:
             #if HERMES_NEO
-            LibraryScreen(workspace: workspace)
+            LibraryScreen(workspace: workspace, showsBack: showsBack)
             #else
             EmptyView()
             #endif
         case .skills:
-            SkillsView(workspace: workspace)
+            SkillsView(workspace: workspace, showsBack: showsBack)
         case .group(let id):
             if let rooms = workspace.roster?.groupRooms, let chat = rooms.chat(for: id) {
                 GroupChatScreen(chat: chat, rooms: rooms, workspace: workspace)
@@ -1378,7 +1379,7 @@ struct DetailView: View {
             }
         #if HERMES_NEO
         case .board(let id) where BoardAddress.slug(id) != nil:
-            BoardScreen(workspace: workspace, projectID: id)
+            BoardScreen(workspace: workspace, projectID: id, showsBack: showsBack)
                 .id(id)
         #endif
         case .project(let id), .board(let id), .projectChat(let id):
@@ -1403,7 +1404,7 @@ struct DetailView: View {
                 }
                 .id(id)
         case .allProjects:
-            AllProjectsView(workspace: workspace)
+            AllProjectsView(workspace: workspace, showsBack: showsBack)
         case .chat:
             // One screen for every chat: opening another one swaps its data and its transcript,
             // not the toolbar, the composer and its text view (that cost a long frame per switch).
@@ -1451,7 +1452,7 @@ private struct ProjectBoardDestination: View {
 
     var body: some View {
         let address = workspace.shownBoard?.projectID ?? sourceProjectID
-        BoardScreen(workspace: workspace, projectID: address, switchBoard: switchBoard)
+        BoardScreen(workspace: workspace, projectID: address, switchBoard: switchBoard, showsBack: true)
             .id(address)
     }
 }

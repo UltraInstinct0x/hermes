@@ -371,6 +371,9 @@ final class BotWorkspace: Identifiable {
     var pendingLearnedRoute: LearnedRoute?
     /// Skills opens filtered to this skill (Show Skill on a skill chip).
     var pendingSkillQuery: String?
+    #if HERMES_NEO && os(iOS)
+    var skillsComposerQuery = ""
+    #endif
     /// A gateway file opened from its pill.
     var openedFile: GatewayFile?
     /// Bot Mode, when this gateway has a Hermes backend linked.

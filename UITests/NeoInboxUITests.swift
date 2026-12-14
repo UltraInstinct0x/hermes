@@ -97,13 +97,14 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
-    func testHomeGatewayAndSettingsSitInlineWithYourBots() {
+    func testHomeGatewayAndSettingsShareTheTopHeader() {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let header = app.staticTexts["neoHome.yourBots"]
+        let header = app.staticTexts["neoHome.header"]
         let gateway = app.buttons["neoHome.gatewayMenu"]
         let settings = app.buttons["neoHome.settings"]
         XCTAssertTrue(header.waitForExistence(timeout: 30))
+        XCTAssertEqual(header.label, "Home")
         XCTAssertTrue(gateway.isHittable)
         XCTAssertTrue(settings.isHittable)
         XCTAssertFalse(app.navigationBars["Home"].exists)
@@ -114,6 +115,12 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(gateway.label.hasPrefix("Gateway,"))
         XCTAssertEqual(settings.label, "Settings")
 
+        let emptyContent = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 8, dy: settings.frame.maxY + 8))
+        emptyContent.tap()
+        XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        emptyContent.tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
     }
@@ -172,6 +179,8 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Camera"].exists)
             XCTAssertTrue(app.buttons["Files"].exists)
             XCTAssertFalse(app.buttons["File on Gateway…"].exists)
+            XCTAssertTrue(app.buttons["Skills…"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Commands…"].exists)
             attachComposerScreenshot("composer-bots-menu-\(appearance)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
 
@@ -265,19 +274,21 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertFalse(app.buttons["neoNav.expand"].exists)
         }
 
-        XCTAssertTrue(app.staticTexts["neoHome.yourBots"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["neoHome.header"].waitForExistence(timeout: 30))
         expectComposer(on: "Home", slot: 1)
-        for (slot, destination) in [(2, "Tasks"), (3, "Library"), (4, "Needs You")] {
+        for (slot, destination, header) in [(2, "Tasks", "tasks.header"), (3, "Library", "library.header"),
+                                            (4, "Needs You", "needsYou.header")] {
             app.buttons["neoNav.slot\(slot)"].tap()
-            XCTAssertTrue(app.navigationBars[destination].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts[header].waitForExistence(timeout: 15))
+            XCTAssertFalse(app.navigationBars[destination].exists)
             expectComposer(on: destination, slot: slot)
             if destination == "Tasks" {
                 app.buttons["tasks.routines"].tap()
-                let routines = app.navigationBars["Routines"]
+                let routines = app.staticTexts["routines.header"]
                 XCTAssertTrue(routines.waitForExistence(timeout: 15))
                 expectComposer(on: "Tasks", slot: 2)
-                routines.buttons.firstMatch.tap()
-                XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 15))
+                app.buttons["routines.header.back"].tap()
+                XCTAssertTrue(app.staticTexts["tasks.header"].waitForExistence(timeout: 15))
             }
         }
 
@@ -289,9 +300,7 @@ final class NeoInboxUITests: XCTestCase {
             let choice = app.buttons["neoNav.option.\(option)"]
             XCTAssertTrue(choice.waitForExistence(timeout: 5))
             choice.tap()
-            if option != "board" {
-                XCTAssertTrue(app.navigationBars[destination].waitForExistence(timeout: 15))
-            }
+            XCTAssertTrue(app.staticTexts["\(option).header"].waitForExistence(timeout: 15))
             expectComposer(on: destination, slot: slot)
         }
     }
@@ -305,12 +314,31 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(gateway.waitForExistence(timeout: 30))
         gateway.tap()
         app.buttons["Skills"].tap()
-        XCTAssertTrue(app.navigationBars["Skills"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["skills.header"].waitForExistence(timeout: 15))
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+        let arxiv = app.switches["skills.switch.arxiv"]
+        field.tap()
+        field.typeText("arxiv")
+        XCTAssertTrue(arxiv.waitForExistence(timeout: 10))
+        app.buttons["neoNav.searchOrAsk.clear"].tap()
+        field.typeText("not a matching skill")
+        XCTAssertTrue(arxiv.waitForNonExistence(timeout: 5))
+        app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+
+        app.buttons["skills.header.back"].tap()
+        XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
+        app.buttons["neoNav.slot1"].tap()
+        XCTAssertTrue(gateway.waitForExistence(timeout: 10))
+        gateway.tap()
+        app.buttons["Skills"].tap()
+        XCTAssertTrue(app.staticTexts["skills.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "not a matching skill")
 
         app.buttons["neoNav.slot3"].tap()
-        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["projects.new"].isHittable)
         let project = row("Hermes App", in: app)
         XCTAssertTrue(project.waitForExistence(timeout: 15))
         project.tap()
@@ -318,6 +346,8 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(board.waitForExistence(timeout: 15))
         board.tap()
         XCTAssertTrue(app.buttons["board.switcher"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["board.filter"].exists)
+        XCTAssertTrue(app.buttons["board.new"].exists)
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
         app.buttons["neoNav.composer.new"].tap()
@@ -333,7 +363,7 @@ final class NeoInboxUITests: XCTestCase {
         let tasks = app.buttons["Tasks"]
         XCTAssertTrue(tasks.waitForExistence(timeout: 30))
         tasks.tap()
-        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["tasks.header"].waitForExistence(timeout: 15))
         let field = app.textFields["neoNav.searchOrAsk"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)

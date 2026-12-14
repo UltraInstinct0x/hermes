@@ -379,6 +379,50 @@ struct NeoListTests {
         #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
     }
 
+    @Test func headerFollowsTrackedScrollInBothDirectionsAndIgnoresJitter() {
+        var header = NeoHeaderVisibility()
+        header.scroll(to: 100)
+        #expect(header.isVisible)
+        header.begin(at: 0)
+        header.scroll(to: 10)
+        #expect(header.isVisible)
+        header.scroll(to: 25)
+        #expect(!header.isVisible)
+        header.scroll(to: 20)
+        #expect(!header.isVisible)
+        header.scroll(to: 8)
+        #expect(header.isVisible)
+        header.end()
+        header.scroll(to: 100)
+        #expect(header.isVisible)
+    }
+
+    @Test func headerTogglesWithoutScrollingAndRevealsAtTheTop() {
+        var header = NeoHeaderVisibility()
+        header.toggle()
+        #expect(!header.isVisible)
+        header.toggle()
+        #expect(header.isVisible)
+        header.toggle()
+        header.begin(at: 5)
+        header.scroll(to: 0)
+        #expect(header.isVisible)
+    }
+
+    @Test func pullingPastTheTopRevealsATapHiddenHeaderAndReboundKeepsItVisible() {
+        var header = NeoHeaderVisibility()
+        header.toggle()
+        header.scroll(to: -24)
+        #expect(!header.isVisible)
+        header.begin(at: 0)
+        header.scroll(to: -0.5)
+        #expect(!header.isVisible)
+        header.scroll(to: -24)
+        #expect(header.isVisible)
+        header.scroll(to: 0)
+        #expect(header.isVisible)
+    }
+
     @Test func compactComposerShortcutsAndAttachmentTargetsFollowTheOpenScreen() {
         typealias Place = NeoSearchOrAsk.Place
         let shortcuts: [Place: NeoSearchOrAsk.Shortcut] = [

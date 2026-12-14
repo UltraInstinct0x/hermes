@@ -396,6 +396,8 @@ Not built yet: hub search, browse, inspect and install (`skills.manage {action: 
   show a grid of `Skills.skillCard` (glyph tile, name, two-line description, Use), with search in
   the toolbar: three cards a row, in iPad portrait too, where the What Hermes Learned row is its
   own card.
+- Compact Neo uses the shared hideable Skills header. Type in the global Composer to filter
+  skills by name or description; Send still asks the default Bot.
 - Skills starts with a "Tools and Apps" row that opens Settings → Apps and Tools
   ([connections.md](connections.md)). Toolsets are not switched from Skills. While the gateway's
   tools load, the row's second line is a placeholder line (`SkeletonRows`), never the word

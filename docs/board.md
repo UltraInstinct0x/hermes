@@ -182,7 +182,7 @@ tries the socket again. The socket stays open while any board or card view is on
     `user` and `worker` name no profile and open in the gateway's own. Opened in the gateway's own
     profile, another Bot's chat came up empty (2026-12-09). The same rule opens a card's chat from
     a Bot Chat's cards and from Needs You.
-  - **Switch board (Neo).** The Board toolbar lists the gateway's boards from `GET /boards`,
+  - **Switch board (Neo).** The Board lists the gateway's boards from `GET /boards`,
     including those without a project. The menu marks the board on screen. A pick opens the exact
     board by slug (`BoardAddress`) and is remembered per gateway. The iPhone Board pin and
     View → Board (⇧⌘B) outside a project reopen that last board. On Mac, the default and other
@@ -190,6 +190,7 @@ tries the socket again. The socket stays open while any board or card view is on
     Back to that project until you leave the Board or open it independently from the sidebar.
     Switching never creates a board or changes the gateway's current board. A card added on a
     standalone board has no project.
+- In compact Neo, Switch board, Show cards for and New Card are in the shared hideable header.
 - A card the gateway warned about ("nothing will pick it up") shows the warning under it.
 - An action the gateway refuses shows a dismissible glass notice over the board, in the app's
   words. It leaves after 6 s, or stays until it's dismissed while VoiceOver runs; VoiceOver

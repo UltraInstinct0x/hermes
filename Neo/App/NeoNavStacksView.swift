@@ -173,7 +173,7 @@ struct NeoNavStacksView: View {
             root(for: slot)
                 .background(NeoStackProbe { model.register($0, for: slot) }.accessibilityHidden(true))
                 .navigationDestination(isPresented: pageShown(in: slot)) {
-                    DetailView(workspace: workspace)
+                    DetailView(workspace: workspace, showsBack: true)
                         .environment(\.neoNavChrome, pageChrome)
                         .environment(\.neoListScroll, pageChrome.map { NeoListScroll(setCollapsed: $0.setCollapsed) })
                         .toolbarVisibility(.hidden, for: .tabBar)

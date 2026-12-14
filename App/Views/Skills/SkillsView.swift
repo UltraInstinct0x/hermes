@@ -7,12 +7,10 @@ import SwiftUI
 /// composer's tray (`docs/bots-groups-skills.md`).
 struct SkillsView: View {
     let workspace: BotWorkspace
+    var showsBack = false
 
     /// The window's skill filter, kept with the window.
     @SceneStorage("skills.query") private var query = ""
-    #if HERMES_NEO && os(iOS)
-    @State private var composerDraft = ""
-    #endif
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -26,7 +24,14 @@ struct SkillsView: View {
     private var catalog: SkillCatalog { workspace.skillCatalog }
 
     private var groupedSkills: [SkillCatalog.Group] {
-        catalog.groups(matching: query, generalTitle: String(localized: "General"))
+        catalog.groups(matching: filterQuery, generalTitle: String(localized: "General"))
+    }
+
+    private var filterQuery: String {
+        #if HERMES_NEO && os(iOS)
+        if !usesGrid { return NeoSearchOrAsk.message(workspace.skillsComposerQuery) ?? "" }
+        #endif
+        return query
     }
 
     /// What shows where the skills go: them, placeholders, or why there are none.
@@ -41,7 +46,7 @@ struct SkillsView: View {
     /// Without Bot Mode, the Skills setup row says what linking it adds (`docs/setup.md` §4).
     /// Not over a failed read, whose own notice offers Link Bot Mode.
     private var showsBotModeSetup: Bool {
-        !botModeLinked && query.isEmpty && (shown == .list || shown == .empty)
+        !botModeLinked && filterQuery.isEmpty && (shown == .list || shown == .empty)
     }
 
     private var skillsSetup: SetupStatus { GatewaySetup.skills(workspace.setup.facts) }
@@ -60,6 +65,9 @@ struct SkillsView: View {
     }
 
     var body: some View {
+        #if HERMES_NEO && os(iOS)
+        @Bindable var workspace = workspace
+        #endif
         Group {
             #if os(macOS)
             if workspace.showsLearned {
@@ -74,13 +82,16 @@ struct SkillsView: View {
             #endif
         }
         #if HERMES_NEO && os(iOS)
-        .neoComposer(workspace: workspace, place: .skills, query: $composerDraft)
+        .neoScreenHeader("Skills", id: "skills.header", enabled: !usesGrid, showsBack: showsBack)
+        .neoComposer(workspace: workspace, place: .skills, query: $workspace.skillsComposerQuery)
         #endif
         .background(Theme.canvas)
-        #if os(iOS)
-        .searchable(text: $query, placement: .toolbar, prompt: "Search skills")
-        #else
+        #if os(macOS)
         .modifier(SkillsSearch(query: $query, isShown: !workspace.showsLearned))
+        #elseif HERMES_NEO
+        .modifier(RegularSkillsSearch(query: $query, enabled: usesGrid))
+        #else
+        .searchable(text: $query, placement: .toolbar, prompt: "Search skills")
         #endif
         .navigationTitle("Skills")
         .toolbar {
@@ -115,6 +126,9 @@ struct SkillsView: View {
             // Show Skill on a skill chip opens Skills filtered to it.
             guard let pending else { return }
             query = pending
+            #if HERMES_NEO && os(iOS)
+            workspace.skillsComposerQuery = pending
+            #endif
             workspace.pendingSkillQuery = nil
         }
         .refreshable {
@@ -123,8 +137,9 @@ struct SkillsView: View {
             await loadAppsAndTools()
         }
         .overlay {
-            if !query.isEmpty && groupedSkills.isEmpty && !catalog.skills.isEmpty {
-                ContentUnavailableView.search(text: query)
+            if !filterQuery.isEmpty && groupedSkills.isEmpty && !catalog.skills.isEmpty {
+                ContentUnavailableView.search(text: filterQuery)
+                    .allowsHitTesting(false)
             }
         }
         // A switch that didn't save went back; the banner says why, with Try Again.
@@ -158,7 +173,7 @@ struct SkillsView: View {
 
     private var list: some View {
         List {
-            if query.isEmpty, workspace.roster != nil {
+            if filterQuery.isEmpty, workspace.roster != nil {
                 Section {
                     LearnedSkillsRow(workspace: workspace) { workspace.showsLearned = true }
                 }
@@ -166,7 +181,7 @@ struct SkillsView: View {
                 .listSectionSpacing(12)
                 #endif
             }
-            if query.isEmpty {
+            if filterQuery.isEmpty {
                 Section {
                     ToolsAndAppsRow(model: workspace.appsAndTools, isWide: false, action: openAppsAndTools)
                 } footer: {
@@ -201,6 +216,9 @@ struct SkillsView: View {
                     }
                 }
             }
+            #if HERMES_NEO && os(iOS)
+            NeoHeaderListTapRow()
+            #endif
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
@@ -401,6 +419,21 @@ struct SkillsView: View {
         #endif
     }
 }
+
+#if HERMES_NEO && os(iOS)
+private struct RegularSkillsSearch: ViewModifier {
+    @Binding var query: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchable(text: $query, placement: .toolbar, prompt: "Search skills")
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 #if os(macOS)
 /// The skills search, only while Library shows.

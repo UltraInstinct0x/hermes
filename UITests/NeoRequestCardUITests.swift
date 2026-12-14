@@ -14,7 +14,7 @@ final class NeoRequestCardUITests: XCTestCase {
         app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
 
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 10))
     }
 
     /// A chat that won't resume keeps its source unchecked; the note names the source and the count,
@@ -26,7 +26,7 @@ final class NeoRequestCardUITests: XCTestCase {
         for appearance in ["light", "dark"] {
             let app = try await launch(["-appearance", appearance])
             app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
-            XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
             let note = app.descendants(matching: .any)["needsYou.uncheckedSources"].firstMatch
             XCTAssertTrue(note.waitForExistence(timeout: 60))
             XCTAssertTrue(note.label.contains("mock-gateway · default: 1 chat couldn't be checked"), note.label)
@@ -59,7 +59,7 @@ final class NeoRequestCardUITests: XCTestCase {
         }
         XCTAssertTrue(hub.waitForExistence(timeout: 25))
         hub.tap()
-        XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 10))
         let approval = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Approval'")).firstMatch
         let question = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Question'")).firstMatch
         XCTAssertTrue(approval.waitForExistence(timeout: 25))
@@ -134,7 +134,7 @@ final class NeoRequestCardUITests: XCTestCase {
             XCTAssertEqual(blocked, 200)
             let app = try await launch(["-appearance", appearance])
             app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
-            XCTAssertTrue(app.navigationBars["Needs You"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
             let expand = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.boardExpand' AND label CONTAINS 'Write the App Store listing'")).firstMatch
             XCTAssertTrue(expand.waitForExistence(timeout: 60))
             XCTAssertTrue(expand.label.contains("Which App Store category"), expand.label)

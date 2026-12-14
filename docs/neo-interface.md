@@ -11,13 +11,16 @@ navigation follows that order. On iPad and Mac both tabs show the filter, its sc
 **Clear filter** above the existing rows; Increase Contrast strengthens the filtered surface's
 edge. On iPhone Chats uses filter pills, while Home leads with pending requests instead of filters.
 
-On iPad and Mac the toolbar keeps the filter button in both modes. On iPhone the gateway name
-and status are inline, with one gateway menu (the server-rack button). The title does not
-duplicate the menu. At accessibility text sizes the status still moves to the first row.
+On regular iPad and Mac the toolbar keeps the filter button in both modes. Compact Chats has
+one gateway menu (the server-rack button) and Settings beside the title, with connection status
+in the list. The chat filter pills stay with the list.
 
-On Home, the gateway picker and Settings gear sit at the trailing edge of **Your Bots** on
-iPhone and iPad. Compact Home has no navigation bar; regular iPad keeps its system sidebar
-control. Mac keeps its sidebar gateway menu and app Settings.
+Home, Chats, Library, Board, Projects, Skills, Tasks, Needs You and Routines use the same
+compact header, with the screen's own actions. Scroll down to hide it and up to reveal it, or
+tap empty content to toggle it without opening a row. There is no system navigation bar or
+empty inset behind it. With Reduce Motion the header fades instead of sliding. Home's gateway
+picker and Settings are beside **Home**; regular iPad keeps them beside **Your Bots** and
+keeps its system sidebar control. Mac keeps its sidebar gateway menu and app Settings.
 
 ## Sidebar and gateway menu
 
@@ -84,10 +87,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   slot's icon becomes it, and the slot opens at its root on it. A slot with one place (Needs You; slots 1 and 2 without
   Bot Mode) does nothing on a long-press.
 - **The lit slot is the slot in front**, whose stack is on show.
-- **Titles and scroll:** Tasks, Routines and Needs You each have the large title that collapses
-  into the bar as the screen scrolls, and each opens where it was left (per gateway for Tasks and
-  Routines; for the app's run, not across launches). On iPhone each is its own stack's root, with a
-  bar of its own, and its slot keeps its scroll. iPad's detail column still swaps them inside one
+- **Titles and scroll:** Tasks, Routines and Needs You each open where they were left (per gateway
+  for Tasks and Routines; for the app's run, not across launches). On iPhone their slots keep their
+  scroll, and each uses the compact header above. Regular iPad's detail column still swaps them inside one
   page whose bar they share, so each sets its mode and scrolls to its own offset on appearing
   (`NeoPlaceScroll`).
 - **Open chat from Tasks and Routines** (a run's detail, Routines → Past runs, a gateway job's
@@ -133,7 +135,8 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   Scroll down and the current tab's icon slides and resizes into the spot to the left of the
   Composer. The other three icons shrink and fade as the Composer widens; tap the active icon
   or scroll up to reverse it. With Reduce Motion, the controls switch immediately. Typing filters Home,
-  Tasks, Library and Needs You. Sending asks the default Bot (or opens a new Hermes chat without
+  Tasks, Library, Needs You and Skills. Compact Skills has no separate search input.
+  Sending asks the default Bot (or opens a new Hermes chat without
   Bot Mode where available). Tasks and Needs You start a new chat in the
   default Bot's profile and archive it once the first turn ends, without closing the transcript.
   Chats keeps its existing search handoff and new-chat Send and Talk.
