@@ -4,6 +4,8 @@ messaging chat."""
 from __future__ import annotations
 
 import json
+
+import pytest
 from pathlib import Path
 
 from harness import as_input, call, plugin_module, session
@@ -177,3 +179,12 @@ def test_option_details_are_listed_with_their_labels(widgets):
     entry, = listed(widgets)["open"]
     assert entry["options"] == ["Standard fare", "Standard fare", "Neither"]
     assert entry["details"] == ["Refundable · $350", "Non-refundable · $280", None]
+
+
+@pytest.mark.parametrize("platform", ["gui", "desktop", "local", "tui", "cli", "api_server"])
+def test_open_answers_the_apps_own_chats(widgets, platform):
+    """Neo sends `open` through a Bot's open Bot Chat, which Hermes binds as `gui` (run as `desktop`)."""
+    make(widgets, example("choice-1"))
+    with session(platform=platform, session_id="sess-app", chat_id="1"):
+        answer = widgets.command("open", {})
+    assert answer["ok"] is True

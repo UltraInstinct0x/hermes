@@ -1050,12 +1050,17 @@ class Widgets:
 
     # ---- the /app-widgets command
 
+    # The app's own chats: the CLI and TUI, the app's Bot Chats (`gui`, which Hermes runs as `desktop`), routed
+    # `local` sessions and the API server. Messaging platforms (Telegram, Discord, …) never get these commands.
+    APP_SURFACES = ("cli", "tui", "gui", "desktop", "local", "api_server")
+
+
     COMMANDS = ("session", "client", "room", "get", "open", "keys.register", "keys.remove", "keys.list", "status")  # as in __init__
 
     def command(self, name: str, args: dict) -> dict:
         platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
         # `open` lists every Bot's questions, so a messaging chat can't read it either.
-        if name in ("session", "client", "room", "open", "keys.register", "keys.remove") and platform and platform not in ("cli", "api_server"):
+        if name in ("session", "client", "room", "open", "keys.register", "keys.remove") and platform and platform not in self.APP_SURFACES:
             return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
         if name == "open":
             return self.open_requests(args)
