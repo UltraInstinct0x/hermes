@@ -126,6 +126,27 @@ struct BotSheet: View {
                     Text("The role tells the Bot who it is. You can refine it later in its chat.")
                 }
 
+                #if HERMES_NEO
+                if let bot {
+                    Section {
+                        if roster.defaultBot?.name == bot.name {
+                            Label("Default Bot", systemImage: "checkmark")
+                                .accessibilityIdentifier("botSettings.defaultBot")
+                        } else {
+                            Button("Set as default") { Task { await roster.setDefaultBot(bot.name) } }
+                                .disabled(roster.isSettingDefaultBot)
+                                .accessibilityIdentifier("botSettings.setDefault")
+                        }
+                    } footer: {
+                        if roster.defaultBot?.name == bot.name, roster.defaultBotSyncFailed {
+                            Text("Saved in Neo. The gateway’s active profile couldn’t be updated.")
+                        } else {
+                            Text("Search or ask in Bots opens the default Bot’s chat.")
+                        }
+                    }
+                }
+                #endif
+
                 // Edit Bot → What <Bot> Remembers (`editBot`): the Bot's own memory.
                 if let editingName, let workspace {
                     Section("Memory") {

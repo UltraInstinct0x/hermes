@@ -48,7 +48,7 @@ In either Mac sidebar mode, **Board** opens the gateway's default board, and oth
 
 The compact layout defaults to **Chats**, **Tasks**, **Library** and **Needs You**. Long-press one of the first three slots to pin another destination; each slot remembers its own navigation stack. iPad and Mac use the sidebar at regular widths. [Navigation details](docs/neo-interface.md#bottom-navigation-iphone)
 
-On the Chats or Bots list, scroll down to fold the navigation row into the active list's icon beside **Search or ask**. Tap the icon or scroll back up to restore the row. On Bots, the composer filters the roster as you type; Send and Talk open the gateway's default Bot Chat.
+On the Chats or Bots list, scroll down to fold the navigation row into the active list's icon beside **Search or ask**. Tap the icon or scroll back up to restore the row. On Bots, **Search or ask** filters the roster as you type; sending opens the default Bot's chat, as does Talk on iPhone. To change the default, open a Bot's **Edit Bot** settings and choose **Set as default**.
 
 ## Voice and Phone
 

@@ -90,6 +90,7 @@ def iso(timestamp):
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 PROFILES = {}      # name -> profile dict
+ACTIVE_PROFILE = "default"
 GONE_PROFILES = {}  # name -> profile dict, taken off the list by /api/mock/profile-gone
 # stored session id -> {profile, title, hidden, source, started_at, last_active, messages}. `last_active` is
 # Hermes' `last_activity_at`: the turn heartbeat (any API call, tool, compaction), not the newest message.
@@ -226,6 +227,25 @@ def active_agents():
     with LOCK:
         return sum(1 for runtime in RUNTIME.values() if runtime.get("running") and not runtime.get("dead"))
 HTTP_ROUTES = {}   # (method, path) -> fn(query, body) -> (status, json): REST added by modules (projects.py)
+
+
+def set_active_profile(_query, body):
+    global ACTIVE_PROFILE
+    name = body.get("name")
+    if not isinstance(name, str):
+        return 422, {"detail": "name must be a string"}
+    name = name.strip().lower()
+    if name == "hermes" or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        return 400, {"detail": "Invalid profile name"}
+    with LOCK:
+        if name != "default" and name not in PROFILES:
+            return 404, {"detail": f"Profile '{name}' does not exist. Create it with: hermes profile create {name}"}
+        ACTIVE_PROFILE = name
+    return 200, {"ok": True, "active": name}
+
+
+HTTP_ROUTES[("GET", "/api/profiles/active")] = lambda _query, _body: (200, {"active": ACTIVE_PROFILE, "current": "default"})
+HTTP_ROUTES[("POST", "/api/profiles/active")] = set_active_profile
 PUBLIC_ROUTES = {}  # path -> fn(query) -> (status, content_type, bytes): pages a browser opens without the token
 PATTERN_ROUTES = []  # (method, compiled regex, fn(match, query, body) -> (status, json)): REST with ids in the path (kanban.py)
 WS_ROUTES = {}      # path -> fn(handler, query): other WebSockets (kanban.py's event stream)

@@ -166,8 +166,25 @@ extension NeoNavPins {
     }
 }
 
-/// The chat list's composer, which searches as it is typed into and asks Hermes on Send
-/// (`docs/neo-interface.md`, Bottom navigation).
+/// Neo's default Bot is a per-gateway preference, independent of the gateway's root profile.
+public enum NeoDefaultBot {
+    public static func selected(in profiles: [BotProfile], override: String?) -> BotProfile? {
+        if let override, let match = profiles.first(where: { $0.name == override }) { return match }
+        return profiles.first(where: \.isDefault)
+    }
+
+    public static func load(for gatewayID: UUID, from defaults: UserDefaults) -> String? {
+        defaults.string(forKey: key(for: gatewayID))
+    }
+
+    public static func save(_ name: String, for gatewayID: UUID, to defaults: UserDefaults) {
+        defaults.set(name, forKey: key(for: gatewayID))
+    }
+
+    private static func key(for gatewayID: UUID) -> String { "neo.defaultBot.\(gatewayID.uuidString)" }
+}
+
+/// The text and submission rules shared by the list composers.
 public enum NeoSearchOrAsk {
     /// The list shows search results while the text has more than spaces, as the search field did.
     public static func searches(_ text: String) -> Bool {
