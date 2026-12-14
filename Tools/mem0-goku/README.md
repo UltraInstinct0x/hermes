@@ -15,6 +15,12 @@ selected with `memory.provider: mem0-goku` in that profile's `config.yaml`.
 profile's secrets through `get_secret` (`MEM0_HOST`, `MEM0_API_KEY`, `MEM0_USER_ID`,
 `MEM0_AGENT_ID`). `rerank` is ignored: the self-hosted server has no reranker.
 
+`auto_recall` (default `true`) injects the nearest memories into every message. With `false`
+nothing is injected and nothing is searched per turn; the model recalls with `mem0_search` when
+it needs to, and writes are unchanged. The search has no relevance cut-off and the scores of the
+current embedder barely separate related from unrelated memories, so the injected five are often
+off-topic: that is why it can be switched off.
+
 ## Behaviour
 
 Compared with the official Hermes mem0 plugin (1.3.0), which it now matches:

@@ -34,6 +34,36 @@ def test_prefetch_without_turn_start_still_recalls_the_current_message(plugin):
     assert len(server.calls("POST", "/search")) == 1
 
 
+import pytest
+
+
+@pytest.mark.parametrize("value", [False, "false", "off", "0"])
+def test_auto_recall_off_injects_nothing_and_never_searches(plugin, value):
+    server = FakeMem0([LIVE])
+    provider = make_provider(plugin, server, auto_recall=value)
+    provider.on_turn_start(1, "where do I live")
+    settle(provider)
+    assert provider.prefetch("where do I live") == ""
+    assert server.calls("POST", "/search") == []
+    assert provider.recall_status() is None
+    assert "Nothing is injected automatically" in provider.system_prompt_block()
+
+
+def test_auto_recall_off_keeps_the_search_tool(plugin):
+    server = FakeMem0([LIVE])
+    provider = make_provider(plugin, server, auto_recall="false")
+    result = json.loads(provider.handle_tool_call("mem0_search", {"query": "where do I live"}))
+    assert "lives with their sister" in json.dumps(result)
+
+
+@pytest.mark.parametrize("value", [None, "", True, "true"])
+def test_auto_recall_defaults_on(plugin, value):
+    server = FakeMem0([LIVE])
+    provider = make_provider(plugin, server, **({} if value is None else {"auto_recall": value}))
+    assert "lives with their sister" in provider.prefetch("where do I live")
+    assert "injected automatically" in provider.system_prompt_block()
+
+
 def test_recall_is_never_for_the_previous_turn(plugin):
     server = FakeMem0([LIVE])
     provider = make_provider(plugin, server)
