@@ -37,6 +37,8 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
     public var card: CardRef?
     /// The Board column when this entry is a card (`running`, `review`, `blocked`, `done`, ...).
     public var cardColumn: String?
+    /// A stopped or Triage card, which waits for a person to act on it (`BoardFollowUp`).
+    public var followUp: BoardFollowUp.Kind?
     /// Helper runs (`source == "subagent"`) folded under this run.
     public var helpers: [Helper] = []
     /// Artifacts, files, links, spawned cards, helper sessions, outputs and skills produced by this run.
@@ -51,6 +53,9 @@ public struct TaskFeedEntry: Identifiable, Hashable, Sendable {
         default: false
         }
     }
+
+    /// Waits on the person: an asked line, or a stopped or Triage card.
+    public var waitsOnPerson: Bool { asked != nil || followUp != nil }
 
     /// Semantic status for the row's leading indicator and status label (`docs/neo-tasks.md` §1).
     public var status: TaskFeedStatus {

@@ -231,18 +231,21 @@ public enum TaskFeedBuilder {
     // MARK: Cards
 
     /// A card shows while it runs, when it started or finished since yesterday, and while it waits for
-    /// the person's answer (at the time it asked), however long ago it started.
+    /// the person's answer (at the time it asked), however long ago it started. A stopped or Triage
+    /// card shows until someone acts on it, however old (`BoardFollowUp`).
     private static func cardEntry(_ item: Card, bot: String, askedAt: Date?, since: Date) -> TaskFeedEntry? {
         let card = item.card
         let running = card.column == "running"
+        let followUp = BoardFollowUp.kind(of: card)
         var started = card.currentRunStartedAt ?? card.startedAt
         let finished = card.column == "done" ? card.completedAt : nil
         if let askedAt, (started ?? .distantPast) < since { started = askedAt }
-        guard running || (started ?? .distantPast) >= since || (finished ?? .distantPast) >= since else { return nil }
+        guard running || followUp != nil || (started ?? .distantPast) >= since || (finished ?? .distantPast) >= since else { return nil }
         var entry = TaskFeedEntry(id: "card:\(item.board):\(card.id)", bot: bot, wake: .card, title: card.title,
                                   startedAt: finished ?? started ?? card.createdAt, endedAt: finished,
                                   card: .init(board: item.board, id: card.id, projectID: item.projectID ?? card.projectID))
         entry.cardColumn = card.column
+        entry.followUp = followUp
         switch card.column {
         case "running":
             // Progress counts the cards it was split into, not its to-dos.
@@ -252,6 +255,12 @@ public enum TaskFeedBuilder {
         case "review": entry.outcome = .note(String(localized: "In review"))
         case "blocked": entry.outcome = .note(String(localized: "Blocked"))
         default: break
+        }
+        switch followUp {
+        case .stopped(let tries?): entry.outcome = .failed(String(localized: "Stopped after \(tries) tries"))
+        case .stopped(nil): entry.outcome = .note(String(localized: "Stopped"))
+        case .triage: entry.outcome = .note(String(localized: "Triage"))
+        case nil: break
         }
         return entry
     }

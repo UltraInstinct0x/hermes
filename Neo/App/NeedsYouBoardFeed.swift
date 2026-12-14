@@ -22,6 +22,9 @@ final class NeedsYouBoardFeed {
 
     /// Cards waiting for an answer, newest question first.
     private(set) var requests: [BoardRequest] = []
+    /// Stopped and Triage cards: nobody asked anything, but nothing moves them on until a person
+    /// does. Newest first.
+    private(set) var followUps: [BoardFollowUp] = []
     private(set) var receipts: [Receipt] = []
     private(set) var sending: Set<BoardRequest.ID> = []
     private(set) var errors: [BoardRequest.ID: String] = [:]
@@ -125,6 +128,7 @@ final class NeedsYouBoardFeed {
 
     private func read(_ workspaces: [BotWorkspace]) async {
         var found: [BoardRequest] = []
+        var foundFollowUps: [BoardFollowUp] = []
         var unread: [String] = []
         var seenInstalls: Set<String> = []
         for workspace in workspaces {
@@ -132,8 +136,9 @@ final class NeedsYouBoardFeed {
             // Two gateways in the app can be the same Hermes: its boards count once.
             if let install = roster.installID, !seenInstalls.insert(install).inserted { continue }
             switch await Self.waiting(on: roster.boardClient, gateway: workspace.id) {
-            case .read(let requests, let complete):
+            case .read(let requests, let followUps, let complete):
                 found += requests
+                foundFollowUps += followUps
                 if !complete { unread.append(workspace.bot.name) }
             case .noBoard: break
             case .failed: unread.append(workspace.bot.name)
@@ -148,7 +153,8 @@ final class NeedsYouBoardFeed {
             !receipts.contains { $0.id == request.questionID }
         }
         .sorted { ($0.askedAt ?? .distantPast) > ($1.askedAt ?? .distantPast) }
-        errors = errors.filter { id, _ in requests.contains { $0.id == id } }
+        followUps = foundFollowUps.sorted { ($0.since ?? .distantPast) > ($1.since ?? .distantPast) }
+        errors = errors.filter { id, _ in requests.contains { $0.id == id } || followUps.contains { $0.id == id } }
         unreadGateways = unread
         hasLoaded = true
         #if os(iOS)
@@ -193,6 +199,26 @@ final class NeedsYouBoardFeed {
         }
     }
 
+    /// Moves a stopped card back to Ready (Retry) or to Done, as the Board's own buttons do. A
+    /// refusal shows on the card; a card that's gone leaves the list.
+    func move(_ followUp: BoardFollowUp, to column: String, workspaces: [BotWorkspace]) async {
+        guard sending.insert(followUp.id).inserted else { return }
+        defer { sending.remove(followUp.id) }
+        errors[followUp.id] = nil
+        guard let roster = workspaces.first(where: { $0.id == followUp.id.gateway })?.roster, roster.isConnected else {
+            errors[followUp.id] = String(localized: "Couldn't reach this card's gateway. Try again.")
+            return
+        }
+        do {
+            try await roster.boardClient.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column)
+            followUps.removeAll { $0.id == followUp.id }
+        } catch BackendClient.Failure.http(404, _) {
+            followUps.removeAll { $0.id == followUp.id }
+        } catch {
+            errors[followUp.id] = Self.refusal(error) ?? String(localized: "Couldn't move the card. Try again.")
+        }
+    }
+
     private func settle(_ request: BoardRequest, answer: String?, line: String) {
         requests.removeAll { $0.id == request.id }
         // Only this question's receipt is replaced: an earlier question on the same card keeps its own.
@@ -221,13 +247,13 @@ final class NeedsYouBoardFeed {
     }
 
     private enum Read: Sendable {
-        case read([BoardRequest], complete: Bool)
+        case read([BoardRequest], [BoardFollowUp], complete: Bool)
         case noBoard
         case failed
         case cancelled
     }
 
-    /// Every board's waiting cards on one gateway. One board that can't be read marks the gateway
+    /// Every board's waiting, stopped and Triage cards on one gateway. One board that can't be read marks the gateway
     /// unread but keeps the cards the others gave.
     private nonisolated static func waiting(on client: BackendClient, gateway: UUID) async -> Read {
         let boards: [BoardInfo]
@@ -243,7 +269,10 @@ final class NeedsYouBoardFeed {
             return .failed
         }
         var requests: [BoardRequest] = []
+        var followUps: [BoardFollowUp] = []
         var failed = false
+        // Without the workflow the cards still show; they only lose Retry and Mark Done.
+        let workflow = try? await client.boardWorkflow()
         for board in boards {
             let snapshot: BoardSnapshot
             do {
@@ -255,6 +284,7 @@ final class NeedsYouBoardFeed {
                 failed = true
                 continue
             }
+            followUps += BoardFollowUp.all(gateway: gateway, board: board, snapshot: snapshot, workflow: workflow)
             for card in snapshot.cards where BoardRequest.isWaiting(card) {
                 do {
                     let detail = try await client.boardCard(card.id, board: board.slug)
@@ -269,6 +299,6 @@ final class NeedsYouBoardFeed {
                 }
             }
         }
-        return failed && requests.isEmpty ? .failed : .read(requests, complete: !failed)
+        return failed && requests.isEmpty && followUps.isEmpty ? .failed : .read(requests, followUps, complete: !failed)
     }
 }

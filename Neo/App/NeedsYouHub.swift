@@ -20,6 +20,7 @@ struct NeedsYouHub: View {
             // Scoped to the question, so a card that blocks again starts with an empty answer.
             case boardCard(BoardRequest.QuestionID)
             case boardReceipt(BoardRequest.QuestionID)
+            case boardFollowUp(BoardRequest.ID)
             // Scoped to the revision, so an update that asks again starts collapsed.
             case widgetCard(WidgetRequest.ID)
             case widgetReceipt(WidgetRequest.ID)
@@ -34,6 +35,8 @@ struct NeedsYouHub: View {
         case card(LedgerRow, date: Date, pending: Bool)
         case boardCard(BoardRequest)
         case boardReceipt(NeedsYouBoardFeed.Receipt)
+        /// A stopped or Triage card (docs/neo-requests.md, Stopped and Triage cards).
+        case boardFollowUp(BoardFollowUp)
         /// A widget question waiting for an answer (docs/neo-requests.md, Widget questions).
         case widgetCard(WidgetRequest)
         case widgetReceipt(NeedsYouWidgetFeed.Receipt)
@@ -56,6 +59,7 @@ struct NeedsYouHub: View {
             case .card(let row, _, _): .card(row.id)
             case .boardCard(let request): .boardCard(request.questionID)
             case .boardReceipt(let receipt): .boardReceipt(receipt.id)
+            case .boardFollowUp(let followUp): .boardFollowUp(followUp.id)
             case .widgetCard(let request): .widgetCard(request.id)
             case .widgetReceipt(let receipt): .widgetReceipt(receipt.id)
             case .phoneChange(let id): .phoneChange(id)
@@ -106,7 +110,7 @@ struct NeedsYouHub: View {
                 }
             }
             .animation(reduceMotion ? nil : Theme.cardMotion, value: feed.snapshot?.open.map(\.id))
-            .animation(reduceMotion ? nil : Theme.cardMotion, value: boards.requests.map(\.id))
+            .animation(reduceMotion ? nil : Theme.cardMotion, value: boards.requests.map(\.id) + boards.followUps.map(\.id))
             .animation(reduceMotion ? nil : Theme.cardMotion, value: widgets.requests.map(\.id))
             .frame(maxWidth: 660, alignment: .leading)
             .padding(20)
@@ -131,10 +135,11 @@ struct NeedsYouHub: View {
     }
 
     /// What "Waiting for you" counts, on every gateway: open requests, Board cards and widget
-    /// questions waiting for an answer, and chats and group chats waiting on the person. The nav's
+    /// questions waiting for an answer, stopped and Triage cards, and chats and group chats waiting on the person. The nav's
     /// Needs You badge shows it.
     static func waitingCount(app: AppModel) -> Int {
-        (app.needsYou.snapshot?.open.count ?? 0) + app.needsYouBoard.requests.count + app.needsYouWidgets.requests.count
+        (app.needsYou.snapshot?.open.count ?? 0) + app.needsYouBoard.requests.count + app.needsYouBoard.followUps.count
+            + app.needsYouWidgets.requests.count
             + waitingChats(app: app).count + phoneChangeIDs().count
     }
 
@@ -174,7 +179,7 @@ struct NeedsYouHub: View {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }
         return pending + widgets.requests.map(Item.widgetCard) + boards.requests.map(Item.boardCard)
-            + Self.phoneChangeIDs().map(Item.phoneChange)
+            + boards.followUps.map(Item.boardFollowUp) + Self.phoneChangeIDs().map(Item.phoneChange)
     }
 
     @ViewBuilder
@@ -196,6 +201,8 @@ struct NeedsYouHub: View {
             NeoSearchOrAsk.matches(query, in: request.card.title, request.question, request.boardName)
         case .boardReceipt(let receipt):
             NeoSearchOrAsk.matches(query, in: receipt.request.card.title, receipt.request.question, receipt.request.boardName)
+        case .boardFollowUp(let followUp):
+            NeoSearchOrAsk.matches(query, in: followUp.card.title, followUp.detail, followUp.boardName, BoardCopy.badge(for: followUp.kind).title)
         case .widgetCard(let request):
             NeoSearchOrAsk.matches(query, in: request.title, request.question, request.profile)
         case .widgetReceipt(let receipt):
@@ -338,6 +345,10 @@ struct NeedsYouHub: View {
                 .accessibilityIdentifier("needsYou.boardPending")
         case .boardReceipt(let receipt):
             NeedsYouBoardReceipt(app: app, receipt: receipt, windowID: router?.windowID)
+        case .boardFollowUp(let followUp):
+            NeedsYouBoardFollowUpCard(app: app, followUp: followUp, windowID: router?.windowID)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("needsYou.boardFollowUp")
         case .widgetCard(let request):
             NeedsYouWidgetCard(app: app, request: request, windowID: router?.windowID)
                 .accessibilityElement(children: .contain)

@@ -27,7 +27,8 @@ and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskF
   "· Follow-up it set itself" or "· One-time" the same way. Paused routines, routines with no next run and next
   runs already past (a stale schedule) are left out; no card when nothing is scheduled.
 - **Now, Today, Yesterday** by the person's calendar (`TaskFeedSections`). A live row is under Now
-  whatever day it started; older rows are left out.
+  whatever day it started; older rows are left out, except one still waiting on the person (an
+  asked line, a stopped or Triage card), which stays under Now until someone acts on it.
 
 Each row has a leading semantic status indicator (`TaskFeedStatus`: green partial ring for sent /
 ready / done / in review, dotted circle for idle / stayed quiet, active arc for running, orange ring
@@ -56,7 +57,7 @@ run's detail):
 |---|---|---|---|
 | Routine run | Bot · Routine (or One-time routine, or Follow-up it set itself) | Routine title | Running (shimmer), the error, Sent you: the reply's first line, Couldn't send, Stayed quiet, or the reply's first line (§3) |
 | Removed routine's run | Bot · Routine | Its session's title, else "A removed routine" | As a routine run |
-| Board card (running, started or done since yesterday, or waiting for your answer) | Bot · Board card | Card title | Working (shimmer) with "2 of 5 cards" when split, Card done · summary, In review, Blocked |
+| Board card (running, started or done since yesterday, waiting for your answer, or stopped or in Triage however old) | Bot · Board card | Card title | Working (shimmer) with "2 of 5 cards" when split, Card done · summary, In review, Blocked, Stopped, Stopped after N tries (red), Triage |
 | Helper whose run has no row (one a chat started) | Bot · Helper | Its title, else "Helper" | Working (shimmer) while live, else none |
 
 A row whose session the app follows live takes that session's activity line, with "1 of 3 to-dos
