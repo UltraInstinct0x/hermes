@@ -269,9 +269,9 @@ final class BoardModel {
     /// Turn On, for a Board turned off on the gateway: `kanban` out of `plugins.disabled`
     /// (`PUT /api/config`); its routes come back without a restart.
     func turnOn() async {
-        guard let client else { return }
+        guard let workspace, let client else { return }
         do {
-            try await client.enableBoard()
+            try await workspace.enableBoard(using: client)
         } catch {
             notice = BoardCopy.message(for: error)
         }

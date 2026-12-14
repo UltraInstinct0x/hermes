@@ -79,6 +79,10 @@ struct NeoSidebarRows: View {
 }
 
 #if os(macOS)
+extension Notification.Name {
+    static let neoBoardEnabled = Notification.Name("neo.board.enabled")
+}
+
 extension BotWorkspace {
     func openNeoBoardFromMenu() {
         let target = NeoNavBoard.macCommand(

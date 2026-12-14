@@ -97,7 +97,11 @@ struct SidebarView: View {
 
     var body: some View {
         #if HERMES_NEO && os(macOS)
-        content.task(id: connectedBoardRoster) { await refreshStandaloneBoards() }
+        content
+            .task(id: connectedBoardRoster) { await refreshStandaloneBoards() }
+            .onReceive(NotificationCenter.default.publisher(for: .neoBoardEnabled, object: workspace)) { _ in
+                Task { await refreshStandaloneBoards() }
+            }
         #else
         content
         #endif
