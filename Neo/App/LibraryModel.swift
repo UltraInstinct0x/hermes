@@ -77,6 +77,7 @@ final class LibraryModel {
     let search: ChatSearch
     /// An artifact open over Library.
     var openedArtifact: LibraryEntry?
+    let previews = LibraryPreviewCache()
 
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -139,11 +140,13 @@ final class LibraryModel {
     /// Off screen: the minute refresh stops; the past is still read until it's done.
     func stop() {
         onScreen = false
+        previews.cancelLoads()
     }
 
     /// The gateway is going away: nothing more is read or written.
     func tearDown() {
         onScreen = false
+        previews.clear()
         loop?.cancel()
         loop = nil
         reading?.cancel()
@@ -354,6 +357,7 @@ final class LibraryModel {
     func artifact(_ item: LibraryEntry) async throws -> Artifact? {
         var offset = 0
         while offset < LibraryBackfill.maxRowsPerChat {
+            try Task.checkCancellation()
             let messages = try await page(item.profile, item.sessionID, limit: LibraryBackfill.pageRows, offset: offset)
             let replies = messages.enumerated().compactMap { index, message -> (turnID: String, text: String, at: Date?)? in
                 guard message.role == "assistant", message.displayKind != "hidden" else { return nil }
@@ -365,6 +369,11 @@ final class LibraryModel {
             offset += messages.count
         }
         return nil
+    }
+
+    func previewFile(_ item: LibraryEntry, maxBytes: Int) async throws -> Data? {
+        guard let backend = workspace?.roster?.boardClient else { return nil }
+        return try await backend.libraryPreviewData(item.ref, profile: item.profile, maxBytes: maxBytes)
     }
 }
 

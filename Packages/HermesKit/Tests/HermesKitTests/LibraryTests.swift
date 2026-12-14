@@ -2,6 +2,56 @@ import Foundation
 import Testing
 @testable import HermesKit
 
+@Suite("Library preview sources")
+struct LibraryPreviewTests {
+    @Test func choosesAReaderOnlyForSupportedItems() {
+        func source(_ kind: LibraryEntry.Kind, _ format: String, _ ref: String) -> LibraryPreviewSource? {
+            LibraryPreviewSource(item: LibraryEntry(kind: kind, title: "Preview", format: format,
+                                                    ref: ref, sessionID: "chat", profile: "default"))
+        }
+        #expect(source(.artifact, "html", "artifact") == .web(svg: false))
+        #expect(source(.artifact, "python", "artifact") == .text(separator: nil))
+        #expect(source(.file, "svg", "/files/diagram.svg") == .web(svg: true))
+        #expect(source(.file, "pdf", "/files/report.pdf")?.maxBytes == 2 * 1024 * 1024)
+        #expect(source(.file, "csv", "~/report.csv") == .text(separator: ","))
+        #expect(source(.file, "yaml", "/files/recipe.yaml")?.maxBytes == 512 * 1024)
+        #expect(source(.file, "zip", "~/report.zip") == nil)
+        #expect(source(.file, "txt", "attached:report.txt") == nil)
+        #expect(source(.file, "json", "/files/.private/session.json") == nil)
+        #expect(source(.link, "example.com", "https://example.com") == nil)
+    }
+
+    @Test func excerptPreservesIndentedLinesButBoundsAndRejectsNonText() {
+        let rows = ["first", "  second", ""] + Array(repeating: String(repeating: "x", count: 120), count: 15)
+        let lines = LibraryPreviewSource.excerpt(rows.joined(separator: "\r\n"))
+        #expect(lines.count == 12)
+        #expect(Array(lines.prefix(3)) == Array(rows.prefix(3)))
+        #expect(lines[3].count == 96)
+        #expect(LibraryPreviewSource.excerpt(" \n").isEmpty)
+        #expect(LibraryPreviewSource.excerpt("file\0bytes").isEmpty)
+    }
+
+    @Test func downloadsSmallFilesAndSkipsOversizedOrEmptyFiles() async throws {
+        let body = Data("content".utf8)
+        let server = try await LoopbackServer.start { line, _ in
+            if line.contains("missing") { return .page(404, "application/json", Data()) }
+            if line.contains("grew"), line.hasPrefix("GET") { return .page(200, "text/plain", Data(repeating: 65, count: 32)) }
+            return .page(200, "text/plain", line.contains("empty") ? Data() : body)
+        }
+        defer { server.stop() }
+        let client = BackendClient(baseURL: server.baseURL, credential: .sessionToken("test"))
+        #expect(try await client.libraryPreviewData("/small.txt", profile: "writer", maxBytes: 16) == body)
+        #expect(try await client.libraryPreviewData("/large.txt", profile: "writer", maxBytes: 4) == nil)
+        #expect(try await client.libraryPreviewData("/empty.txt", profile: "writer", maxBytes: 16) == nil)
+        #expect(try await client.libraryPreviewData("/grew.txt", profile: "writer", maxBytes: 16) == nil)
+        await #expect(throws: BackendClient.Failure.self) {
+            try await client.libraryPreviewData("/missing.txt", profile: "writer", maxBytes: 16)
+        }
+        #expect(server.requests.map { $0.split(separator: " ").first } == ["HEAD", "GET", "HEAD", "HEAD", "HEAD", "GET", "HEAD"])
+        #expect(server.heads.dropFirst().first?.lowercased().contains("x-hermes-session-token: test") == true)
+    }
+}
+
 @Suite("Library scanner")
 struct LibraryScannerTests {
     private let html = "<!doctype html><html><head><title>Pricing card</title></head><body>"

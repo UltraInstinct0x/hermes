@@ -22,11 +22,10 @@ The design is Library-Home, Library-Search and Library-Sources in the Neo design
   the rest two rows of two preview cards by default, or three rows in list view. The layout button
   beside the Bot and chat menus remembers the choice without changing Media. Each section has
   **See All**; another pill shows that section whole.
-- **Previews** distinguish documents, Markdown, code, data, archives and other files; artifacts
-  show web, table, Markdown or code illustrations and a badge when there are multiple versions.
-  Link cards show the host and URL path, without the query or fragment. List rows use small
-  type-specific thumbnails. These previews use the index only: browsing doesn't read the files
-  or contact the sites.
+- **Previews** show HTML and SVG snapshots, the first PDF page, or the first lines of text, code
+  and tables when content is available. Artifact cards show a badge when there are multiple versions.
+  Cards fall back to type illustrations while loading or when content can't be previewed. Link cards
+  show the host and URL path without contacting the site. List rows use small type-specific thumbnails.
 - **See All** keeps the grid or list choice, with a layout button in the toolbar except on Media.
   Files have type filters with counts; with All selected in grid view, multiple types get their
   own labeled grids. Links have site filters with counts. Items within each group are newest first.
@@ -112,6 +111,10 @@ the chat shows:
   never holds it), HTML and SVG in the Inspector's sandbox (`SandboxedArtifactView`: its policy as
   a response header, no network, links only through `WebLink`), code as read-only text. Open chat
   goes to the chat.
+- **Grid previews** read artifacts from that same chat and files from the gateway download route
+  (up to 512 KiB, or 2 MiB for a PDF). HTML and SVG snapshots run offscreen without scripts or
+  network access. Only a limited number of thumbnails and excerpts are kept in memory; the index
+  still contains metadata only.
 - **A picture, video or file** with a full gateway path opens its chat with the file in that
   chat's Inspector, read-only through the gateway, where its card in the reply opens it: a page or
   PDF in the Preview, a picture or video as media, anything else as text

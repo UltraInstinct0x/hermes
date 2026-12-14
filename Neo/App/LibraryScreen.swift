@@ -1,6 +1,9 @@
 import HermesKit
 import HermesPush
+import Observation
+import PDFKit
 import SwiftUI
+import WebKit
 
 /// How Library reaches the iPhone nav (`docs/neo-library.md` §3): a chat it opens stays over
 /// Library in slot 3, and the chat list's search hands its results over to it. Nil on iPad and Mac,
@@ -156,14 +159,14 @@ struct LibraryScreen: View {
             if all.isEmpty {
                 LibraryEmptyNote(filtered: true).modifier(SidebarRowInsets())
             } else {
-                LibrarySectionItems(workspace: workspace, section: section, items: all, layout: library.layout) { open(.item($0)) }
+                LibrarySectionItems(workspace: workspace, library: library, section: section, items: all, layout: library.layout) { open(.item($0)) }
             }
         } else {
             ForEach(LibrarySection.browseOrder, id: \.self) { section in
                 let all = LibraryQuery.section(section, in: library.items)
                 if !all.isEmpty {
                     LibrarySectionHeader(section: section, count: all.count)
-                    LibrarySectionItems(workspace: workspace, section: section,
+                    LibrarySectionItems(workspace: workspace, library: library, section: section,
                                         items: Array(all.prefix(LibraryQuery.browseLimit(section, layout: library.layout))),
                                         layout: library.layout) { open(.item($0)) }
                 }
@@ -515,6 +518,7 @@ extension LibraryScope {
 /// A section's items: media as tiles, the rest as preview cards or rows.
 struct LibrarySectionItems: View {
     let workspace: BotWorkspace
+    let library: LibraryModel
     let section: LibrarySection
     let items: [LibraryEntry]
     let layout: LibraryViewLayout
@@ -533,7 +537,7 @@ struct LibrarySectionItems: View {
         } else if layout == .grid {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2), spacing: 10) {
                 ForEach(items) { item in
-                    LibraryGridCard(workspace: workspace, item: item) { open(item) }
+                    LibraryGridCard(workspace: workspace, library: library, item: item) { open(item) }
                 }
             }
             .padding(.vertical, 4)
@@ -757,8 +761,228 @@ private enum LibraryPreviewStyle {
     }
 }
 
+enum LibraryCardContent {
+    case image(PlatformImage, layout: ImageLayout)
+    case text([String], separator: Character?)
+
+    enum ImageLayout {
+        case page, diagram, website
+    }
+}
+
+@Observable
+final class LibraryPreviewCache {
+    private struct Revision: Equatable {
+        let date: Date?
+        let versions: Int
+
+        init(_ item: LibraryEntry) {
+            date = item.at
+            versions = item.versions
+        }
+    }
+
+    private struct Cached {
+        let revision: Revision
+        let content: LibraryCardContent
+    }
+
+    private struct Load {
+        let revision: Revision
+        let token: UUID
+        let task: Task<Void, Never>
+    }
+
+    private var cached: [String: Cached] = [:]
+    @ObservationIgnored private var oldestFirst: [String] = []
+    @ObservationIgnored private var inFlight: [String: Load] = [:]
+    @ObservationIgnored private var lanes: [Task<Void, Never>?] = [nil, nil, nil]
+    @ObservationIgnored private var nextLane = 0
+
+    func content(for item: LibraryEntry) -> LibraryCardContent? {
+        guard let preview = cached[item.id], preview.revision == Revision(item) else { return nil }
+        return preview.content
+    }
+
+    func load(_ item: LibraryEntry, library: LibraryModel) async {
+        guard !Task.isCancelled, let source = LibraryPreviewSource(item: item), content(for: item) == nil else { return }
+        let id = item.id
+        let revision = Revision(item)
+        if let existing = inFlight[id], existing.revision == revision {
+            await existing.task.value
+            return
+        }
+        inFlight[id]?.task.cancel()
+        let token = UUID()
+        let previous = lanes[nextLane]
+        let task = Task { [weak self, weak library] in
+            defer {
+                if self?.inFlight[id]?.token == token { self?.inFlight[id] = nil }
+            }
+            await previous?.value
+            guard !Task.isCancelled, let library, let preview = try? await Self.read(item, source: source, library: library),
+                  !Task.isCancelled, let self, inFlight[id]?.token == token else { return }
+            oldestFirst.removeAll { $0 == id }
+            if oldestFirst.count == 60 { cached.removeValue(forKey: oldestFirst.removeFirst()) }
+            cached[id] = Cached(revision: revision, content: preview)
+            oldestFirst.append(id)
+        }
+        lanes[nextLane] = task
+        nextLane = (nextLane + 1) % lanes.count
+        inFlight[id] = Load(revision: revision, token: token, task: task)
+        await task.value
+    }
+
+    func cancelLoads() {
+        for load in inFlight.values { load.task.cancel() }
+        inFlight.removeAll()
+        lanes = [nil, nil, nil]
+        nextLane = 0
+    }
+
+    func clear() {
+        cancelLoads()
+        cached.removeAll()
+        oldestFirst.removeAll()
+    }
+
+    private static func read(_ item: LibraryEntry, source: LibraryPreviewSource,
+                             library: LibraryModel) async throws -> LibraryCardContent? {
+        let text: String
+        var artifact: Artifact?
+        if item.kind == .artifact {
+            guard let found = try await library.artifact(item) else { return nil }
+            artifact = found
+            text = found.latest.content
+            guard text.utf8.count <= source.maxBytes else { return nil }
+        } else {
+            guard let data = try await library.previewFile(item, maxBytes: source.maxBytes) else { return nil }
+            try Task.checkCancellation()
+            if source == .pdf {
+                guard let document = PDFDocument(data: data), let page = document.page(at: 0) else { return nil }
+                let image = withExtendedLifetime(document) {
+                    page.thumbnail(of: CGSize(width: 300, height: 380), for: .cropBox)
+                }
+                return .image(image, layout: .page)
+            }
+            guard let decoded = String(data: data, encoding: .utf8), !decoded.utf8.contains(0) else { return nil }
+            text = decoded
+        }
+        try Task.checkCancellation()
+        switch source {
+        case .web(let svg):
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let document: String
+            if let artifact {
+                document = ArtifactTabView.document(for: artifact, content: text)
+            } else {
+                document = svg ? Self.svgDocument(text) : text
+            }
+            guard let image = try await LibraryWebThumbnail().snapshot(document) else { return nil }
+            return .image(image, layout: svg ? .diagram : .website)
+        case .text(let separator):
+            let lines = LibraryPreviewSource.excerpt(text)
+            let delimiter = separator ?? (artifact?.detection.language == "csv" ? "," : artifact?.detection.language == "tsv" ? "\t" : nil)
+            return lines.isEmpty ? nil : .text(lines, separator: delimiter)
+        case .pdf:
+            return nil
+        }
+    }
+
+    private static func svgDocument(_ content: String) -> String {
+        "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"><style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:transparent}svg{max-width:100%;max-height:100%}</style></head><body>\(content)</body></html>"
+    }
+}
+
+private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
+    private static let origin = URL(string: "https://artifact.hermes.invalid/")!
+    private static let policy = "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline' data:; script-src 'none'; font-src data:; frame-src 'none'; form-action 'none'; base-uri 'none'"
+    private let webView: WKWebView
+    private var navigation: WKNavigation?
+    private var expectsLoad = false
+    private var completion: CheckedContinuation<Bool, Never>?
+
+    override init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 300), configuration: configuration)
+        super.init()
+        webView.navigationDelegate = self
+    }
+
+    func snapshot(_ html: String) async throws -> PlatformImage? {
+        try Task.checkCancellation()
+        var document = html
+        if document.range(of: "name=\"viewport\"", options: .caseInsensitive) == nil {
+            let viewport = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            if let head = document.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) {
+                document.insert(contentsOf: viewport, at: head.upperBound)
+            } else {
+                document = viewport + document
+            }
+        }
+        let response = HTTPURLResponse(url: Self.origin, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "text/html; charset=utf-8",
+                                                      "Content-Security-Policy": Self.policy])!
+        let timeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            self?.finish(false)
+        }
+        defer {
+            timeout.cancel()
+            webView.stopLoading()
+        }
+        let ready = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: false); return }
+                completion = continuation
+                expectsLoad = true
+                navigation = webView.loadSimulatedRequest(URLRequest(url: Self.origin), response: response,
+                                                          responseData: Data(document.utf8))
+                if navigation == nil { finish(false) }
+            }
+        } onCancel: {
+            Task { @MainActor in self.finish(false) }
+        }
+        guard ready else { return nil }
+        try Task.checkCancellation()
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = 384
+        return try await webView.takeSnapshot(configuration: config)
+    }
+
+    private func finish(_ success: Bool) {
+        webView.stopLoading()
+        let continuation = completion
+        completion = nil
+        continuation?.resume(returning: success)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if action.targetFrame?.isMainFrame == true, action.request.url == Self.origin, expectsLoad {
+            expectsLoad = false
+            return .allow
+        }
+        return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if navigation === self.navigation { finish(true) }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        if navigation === self.navigation { finish(false) }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        if navigation === self.navigation { finish(false) }
+    }
+}
+
 private struct LibraryGridCard: View {
     let workspace: BotWorkspace
+    let library: LibraryModel
     let item: LibraryEntry
     let action: () -> Void
 
@@ -769,7 +993,7 @@ private struct LibraryGridCard: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
-                LibraryPreviewCanvas(item: item)
+                LibraryPreviewCanvas(item: item, preview: library.previews.content(for: item))
                 VStack(alignment: .leading, spacing: 4) {
                     if typeSize.isAccessibilitySize {
                         title
@@ -795,6 +1019,10 @@ private struct LibraryGridCard: View {
         .accessibilityLabel(LibraryLine.itemLabel(item, workspace: workspace))
         .accessibilityHint(LibraryLine.openHint(item))
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
+        .task(id: PreviewRequest(item: item, online: item.kind == .file
+                                ? workspace.roster?.isConnected == true : workspace.connection.isOnline || workspace.roster?.isConnected == true)) {
+            await library.previews.load(item, library: library)
+        }
     }
 
     private var title: some View {
@@ -808,18 +1036,27 @@ private struct LibraryGridCard: View {
             ? VisibleText.of(item.format) : LibraryLine.place(item, workspace: workspace)
         return [item.at.map { LibraryFormat.stamp($0) }, source].compactMap { $0 }.joined(separator: " · ")
     }
+
+    private struct PreviewRequest: Equatable {
+        let item: LibraryEntry
+        let online: Bool
+    }
 }
 
-/// These illustrations use only index metadata; browsing never reads a file or contacts a link.
 private struct LibraryPreviewCanvas: View {
     let item: LibraryEntry
+    let preview: LibraryCardContent?
     private var style: LibraryPreviewStyle { LibraryPreviewStyle(item) }
 
     var body: some View {
         style.tint.opacity(0.13)
             .frame(height: 112)
             .overlay {
-                illustration
+                if let preview {
+                    content(preview)
+                } else {
+                    illustration
+                }
             }
             .overlay(alignment: .topLeading) {
                 Image(systemName: style.symbol)
@@ -842,6 +1079,56 @@ private struct LibraryPreviewCanvas: View {
             }
             .clipped()
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func content(_ preview: LibraryCardContent) -> some View {
+        switch preview {
+        case .image(let image, let layout):
+            GeometryReader { geometry in
+                let picture = Image(platformImage: image).resizable()
+                switch layout {
+                case .page:
+                    picture.scaledToFit()
+                        .frame(width: min(150, geometry.size.width))
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                        .padding(.top, 6)
+                case .diagram:
+                    picture.scaledToFit()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                case .website:
+                    picture.scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                }
+            }
+        case .text(let lines, let separator):
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(lines.indices, id: \.self) { row in
+                    if let separator {
+                        let cells = Array(lines[row].split(separator: separator, omittingEmptySubsequences: false).prefix(5))
+                        HStack(spacing: 2) {
+                            ForEach(cells.indices, id: \.self) { column in
+                                Text(verbatim: String(cells[column]))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(style.tint.opacity(row == 0 ? 0.20 : 0.07))
+                            }
+                        }
+                    } else {
+                        Text(verbatim: lines[row].isEmpty ? " " : lines[row])
+                    }
+                }
+            }
+            .font(.system(size: 6.5, design: item.kind == .artifact && item.format != "markdown"
+                          || separator != nil || LibraryFileCategory.category(for: item.format) == .code ? .monospaced : .default))
+            .foregroundStyle(Theme.primaryText)
+            .lineLimit(1)
+            .padding(6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 5))
+            .padding(.leading, 42)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
+        }
     }
 
     @ViewBuilder
@@ -1056,7 +1343,7 @@ struct LibraryResults: View {
                 LibrarySectionHeader(section: section, count: items.count, showsSeeAll: scope == .all) {
                     scope = LibraryScope(rawValue: section.rawValue) ?? .all
                 }
-                LibrarySectionItems(workspace: workspace, section: section,
+                LibrarySectionItems(workspace: workspace, library: library, section: section,
                              items: scope == .all ? Array(items.prefix(LibraryQuery.browseLimit(section))) : items,
                              layout: .list) { open(.item($0)) }
             }
@@ -1261,6 +1548,7 @@ struct LibrarySectionPage: View {
             }
         }
         .accessibilityIdentifier("library.section.\(section.rawValue)")
+        .onDisappear { library.previews.cancelLoads() }
     }
 
     @ViewBuilder
@@ -1323,7 +1611,7 @@ struct LibrarySectionPage: View {
     }
 
     private func sectionItems(_ items: [LibraryEntry]) -> some View {
-        LibrarySectionItems(workspace: workspace, section: section, items: items, layout: library.layout, open: open)
+        LibrarySectionItems(workspace: workspace, library: library, section: section, items: items, layout: library.layout, open: open)
     }
 
     private func chip(_ title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
