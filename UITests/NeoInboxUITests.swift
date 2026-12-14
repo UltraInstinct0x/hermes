@@ -324,6 +324,16 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(arxiv.waitForNonExistence(timeout: 5))
         app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
 
+        app.buttons["skills.header.back"].tap()
+        XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
+        app.buttons["neoNav.slot1"].tap()
+        XCTAssertTrue(gateway.waitForExistence(timeout: 10))
+        gateway.tap()
+        app.buttons["Skills"].tap()
+        XCTAssertTrue(app.staticTexts["skills.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "not a matching skill")
+
         app.buttons["neoNav.slot3"].tap()
         XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["projects.new"].isHittable)

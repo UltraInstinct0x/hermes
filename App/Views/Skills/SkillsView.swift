@@ -11,9 +11,6 @@ struct SkillsView: View {
 
     /// The window's skill filter, kept with the window.
     @SceneStorage("skills.query") private var query = ""
-    #if HERMES_NEO && os(iOS)
-    @State private var composerDraft = ""
-    #endif
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(WindowRouter.self) private var router: WindowRouter?
@@ -32,7 +29,7 @@ struct SkillsView: View {
 
     private var filterQuery: String {
         #if HERMES_NEO && os(iOS)
-        if !usesGrid { return NeoSearchOrAsk.message(composerDraft) ?? "" }
+        if !usesGrid { return NeoSearchOrAsk.message(workspace.skillsComposerQuery) ?? "" }
         #endif
         return query
     }
@@ -68,6 +65,9 @@ struct SkillsView: View {
     }
 
     var body: some View {
+        #if HERMES_NEO && os(iOS)
+        @Bindable var workspace = workspace
+        #endif
         Group {
             #if os(macOS)
             if workspace.showsLearned {
@@ -83,7 +83,7 @@ struct SkillsView: View {
         }
         #if HERMES_NEO && os(iOS)
         .neoScreenHeader("Skills", id: "skills.header", enabled: !usesGrid, showsBack: showsBack)
-        .neoComposer(workspace: workspace, place: .skills, query: $composerDraft)
+        .neoComposer(workspace: workspace, place: .skills, query: $workspace.skillsComposerQuery)
         #endif
         .background(Theme.canvas)
         #if os(macOS)
@@ -127,7 +127,7 @@ struct SkillsView: View {
             guard let pending else { return }
             query = pending
             #if HERMES_NEO && os(iOS)
-            composerDraft = pending
+            workspace.skillsComposerQuery = pending
             #endif
             workspace.pendingSkillQuery = nil
         }
