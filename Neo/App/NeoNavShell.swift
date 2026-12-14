@@ -230,8 +230,11 @@ struct NeoNavShell: ViewModifier {
     }
 
     private func updateComposerQuery(from previous: ComposerQuery, to current: ComposerQuery) {
-        guard current.isCompact else { return }
-        if (!previous.isCompact || previous.mode != current.mode), let saved = listQueries[current.mode] {
+        guard current.isCompact else {
+            listQueries.removeAll()
+            return
+        }
+        if previous.isCompact, previous.mode != current.mode, let saved = listQueries[current.mode] {
             workspace.searchText = saved
             if current.mode == .chats {
                 // The field can be unchanged when both sides had the same text.
