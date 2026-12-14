@@ -42,6 +42,16 @@ struct NeoNavStacksTests {
         #expect(stacks.page?.showsGlobalComposer == true)
     }
 
+    @Test func pushedTasksKeepsTheComposerWithRoutinesPinned() {
+        var stacks = NeoNavStacks()
+        stacks.show(.feed, parentProject: nil) { $0 == .two ? .tasks : root($0) }
+        #expect(stacks.current == .two)
+        #expect(stacks.page?.selection == .feed)
+        #expect(stacks.page?.showsGlobalComposer == true)
+        stacks.popped()
+        #expect(stacks.page == nil)
+    }
+
     @Test func allBotsReturnsToHomeWithoutPushingADuplicate() {
         var stacks = NeoNavStacks()
         stacks.show(nil, parentProject: nil, slotOneIsHome: true, root: root)

@@ -270,6 +270,25 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testTasksOpenedFromQuickOpenKeepsItsComposerWithRoutinesPinned() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,routines", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                          "-HERMES_OPEN_QUICK", "Tasks"])
+        let tasks = app.buttons["Tasks"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 30))
+        tasks.tap()
+        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 15))
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
+        XCTAssertTrue(app.buttons["neoNav.slot2"].label.hasPrefix("Routines"))
+        field.tap()
+        field.typeText("unmatched task query")
+        XCTAssertTrue(app.staticTexts["No tasks match your search."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Send"].isEnabled)
+    }
+
+    @MainActor
     func testHomeScrollMovesOnlyTheHomeIconBesideTheComposer() {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])

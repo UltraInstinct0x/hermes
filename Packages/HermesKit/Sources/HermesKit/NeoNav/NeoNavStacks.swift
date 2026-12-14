@@ -46,7 +46,7 @@ public struct NeoNavStacks: Equatable, Sendable {
 
         public var showsGlobalComposer: Bool {
             switch selection {
-            case .board, .skills: true
+            case .board, .skills, .feed: true
             default: false
             }
         }
