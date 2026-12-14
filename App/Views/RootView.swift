@@ -931,6 +931,11 @@ struct MainView: View {
                       storedSelectionGateway == workspace.id.uuidString else { return }
                 reopen(stored)
             }
+            #if HERMES_NEO
+            .onChange(of: workspace.selection, initial: true) { _, selection in
+                if case .board(let address) = selection { NeoNavBoard.remember(address, for: workspace.id) }
+            }
+            #endif
             // Another chat, Bot or page: the composer it typed into is gone.
             .onChange(of: workspace.selection) {
                 #if os(macOS)
