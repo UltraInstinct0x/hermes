@@ -97,6 +97,28 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testHomeGatewayAndSettingsSitInlineWithYourBots() {
+        let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let header = app.staticTexts["neoHome.yourBots"]
+        let gateway = app.buttons["neoHome.gatewayMenu"]
+        let settings = app.buttons["neoHome.settings"]
+        XCTAssertTrue(header.waitForExistence(timeout: 30))
+        XCTAssertTrue(gateway.isHittable)
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertFalse(app.navigationBars["Home"].exists)
+        XCTAssertEqual(gateway.frame.midY, header.frame.midY, accuracy: 2)
+        XCTAssertEqual(settings.frame.midY, header.frame.midY, accuracy: 2)
+        XCTAssertGreaterThan(gateway.frame.midX, header.frame.midX)
+        XCTAssertGreaterThan(settings.frame.midX, gateway.frame.midX)
+        XCTAssertTrue(gateway.label.hasPrefix("Gateway,"))
+        XCTAssertEqual(settings.label, "Settings")
+
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testHomeBotChatAndSessionDisclosureAreSeparateActions() {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
@@ -147,7 +169,7 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertTrue(app.buttons["New Bot"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["New Group Chat"].isEnabled)
             attachComposerScreenshot("composer-bots-menu-\(appearance)")
-            app.navigationBars.firstMatch.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
 
             field.tap()
             let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
@@ -239,7 +261,7 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertFalse(app.buttons["neoNav.expand"].exists)
         }
 
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["neoHome.yourBots"].waitForExistence(timeout: 30))
         expectComposer(on: "Home", slot: 1)
         for (slot, destination) in [(2, "Tasks"), (3, "Library"), (4, "Needs You")] {
             app.buttons["neoNav.slot\(slot)"].tap()
@@ -275,8 +297,8 @@ final class NeoInboxUITests: XCTestCase {
         let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
         let field = app.textFields["neoNav.searchOrAsk"]
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 30))
-        let gateway = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Gateway,")).firstMatch
+        let gateway = app.buttons["neoHome.gatewayMenu"]
+        XCTAssertTrue(gateway.waitForExistence(timeout: 30))
         gateway.tap()
         app.buttons["Skills"].tap()
         XCTAssertTrue(app.navigationBars["Skills"].waitForExistence(timeout: 15))
