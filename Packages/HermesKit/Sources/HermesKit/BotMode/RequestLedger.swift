@@ -18,6 +18,8 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
     public let profileID: String?
     public let profile: String
     public let sessionID: String?
+    public let storedSessionID: String?
+    public var chatSessionID: String? { storedSessionID ?? sessionID }
     public let kind: String
     public let state: String
     public let prompt: String?
@@ -129,6 +131,7 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case ledgerID = "ledger_id", requestID = "request_id", gatewayID = "gateway_id"
         case profileID = "profile_id", sessionID = "session_id"
+        case storedSessionID = "stored_session_id"
         case createdAt = "created_at", expiresAt = "expires_at", answeredAt = "answered_at", answeredBy = "answered_by"
         case settledAt = "settled_at"
         case profile, kind, state, prompt, choices, outcome
@@ -575,6 +578,7 @@ public struct RequestLedgerClient: Sendable {
             return try? decode(.object([
                 "request_id": .string(id), "kind": .string(kind), "state": .string("open"),
                 "session_id": .string(runtime), "profile": .string(profile), "profile_id": .string(profile),
+                "stored_session_id": .string(sessionID),
                 "gateway_id": .string(source.gatewayID), "created_at": .number(0),
                 "prompt": prompt[kind == "approval" ? "command" : "question"] ?? .null,
                 "choices": prompt["choices"] ?? .null,

@@ -1004,12 +1004,24 @@ final class BotWorkspace: Identifiable {
     /// tree, which reaches further back).
     /// - Parameter projectID: the project home it was opened from, so Back returns to it.
     func open(_ session: HermesSession, fromProject projectID: String? = nil) {
+        if openCanonicalBotChat(session.id, lineageRoot: session.lineageRootID) != nil { return }
         list(session)
         if let projectID {
             select(.session(session.stableID), fromProject: projectID)
         } else {
             selection = .session(session.stableID)
         }
+    }
+
+    @discardableResult
+    func openCanonicalBotChat(_ id: String, lineageRoot: String? = nil, profile: String? = nil) -> ConversationModel? {
+        guard let roster, let owner = roster.profiles.first(where: {
+            (profile == nil || $0.name == profile)
+                && $0.canonicalSession?.matches(sessionID: id, lineageRoot: lineageRoot) == true
+        })?.name else { return nil }
+        sidebarMode = .bots
+        pick(.bot(owner))
+        return roster.conversation(for: owner)
     }
 
     func openLedgerChat(_ session: HermesSession, profile: String) {
@@ -1038,6 +1050,10 @@ final class BotWorkspace: Identifiable {
             roster.conversation(for: botName).searchFocus = focus
             return
         }
+        if let conversation = openCanonicalBotChat(result.sessionID, lineageRoot: result.lineageRoot) {
+            conversation.searchFocus = focus
+            return
+        }
         sidebarMode = .chats
         let known = allSessions.first { $0.id == result.sessionID || (result.lineageRoot != nil && $0.stableID == result.lineageRoot) }
         var session = known ?? HermesSession(id: result.sessionID)
@@ -1058,9 +1074,8 @@ final class BotWorkspace: Identifiable {
     /// Checkpoints… from a chat's menu: opens the chat with its checkpoints on top.
     func showCheckpoints(for session: HermesSession) {
         open(session)
-        let conversation = conversation(forKey: session.stableID)
-        conversation.loadIfNeeded()
-        conversation.checkpoints.showTimeline()
+        currentConversation.loadIfNeeded()
+        currentConversation.checkpoints.showTimeline()
     }
 
     /// The composer at the bottom of a project home: its next chat in that project.

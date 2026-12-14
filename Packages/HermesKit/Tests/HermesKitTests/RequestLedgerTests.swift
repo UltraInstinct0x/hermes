@@ -24,6 +24,7 @@ import Testing
         #expect(scan.failure == nil)
         #expect(scan.rows.map(\.requestID) == ["question", "command"])
         #expect(scan.rows.allSatisfy { $0.sessionID == "runtime" && $0.profileID == "writer" && $0.gatewayID == "box" })
+        #expect(scan.rows.map(\.chatSessionID) == ["stored", "stored"])
         let command = try #require(scan.rows.last?.nativeApproval(in: live))
         #expect(command.canReviewInApp)
         #expect(!command.isPlainCommand, "Missing notification safety metadata must not block in-app review")

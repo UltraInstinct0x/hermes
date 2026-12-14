@@ -14,7 +14,8 @@ or Bot Chat when that gateway is available locally. The hub refreshes on connect
 on request frames, native approval/question events and session changes, and every 30 seconds
 while visible. Settled notification links still open the owning chat without showing answer controls.
 Live and unsupported ledger sources are scanned through session snapshots, including
-native `prompts`, without opening a chat. Successfully checked sessions replace stale box
+native `prompts`, without opening a chat. A native request keeps its runtime id for answering
+and the listed session id for opening its chat. Successfully checked sessions replace stale box
 requests; an unreachable session never counts as an empty one. When a request settles locally,
 its card slides into **Earlier** without answer controls (or moves without animation with
 Reduce Motion). It stays there as the box catches up; stale copies neither reopen it nor

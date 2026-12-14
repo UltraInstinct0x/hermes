@@ -46,7 +46,9 @@ struct BotChatTitle: View {
 
     private func subtitle(for status: BotHeaderStatus, bot: BotProfile?) -> String {
         switch status {
-        case .handle: "@\(bot?.mentionTag ?? botName)"
+        case .handle:
+            if let model = bot?.model, !model.isEmpty { ModelNames.display(model) }
+            else { "@\(bot?.mentionTag ?? botName)" }
         case .activeNow: String(localized: "Active now")
         case .background: String(localized: "Working in the background")
         case .needsYou(let need): ActivityLine.waiting(need).text

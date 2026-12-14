@@ -314,7 +314,7 @@ final class NeedsYouFeed {
                         try await RequestLedgerClient(transport: request).chatOwnerInstallID(profile: profile)
                     }), let owner = Self.workspace(installID: installID, in: app), owner === workspace,
                           workspace.roster === roster, app.workspaces[gateway] != nil else { continue }
-                    let chat = row.sessionID.flatMap { workspace.session(forKey: workspace.unreadKey(forStoredSession: $0)) }
+                    let chat = row.chatSessionID.flatMap { workspace.session(forKey: workspace.unreadKey(forStoredSession: $0)) }
                     settle(row, receipt: receipt, names: RequestNames(installID: installID, bot: roster.bot(named: profile)?.title,
                                                                      chat: chat?.title, approval: nil), route: route, routeGateway: gateway)
                 }
@@ -728,7 +728,7 @@ final class NeedsYouFeed {
 
     @discardableResult
     func openLocalChat(_ row: LedgerRow, app: AppModel, window: UUID?) -> ConversationModel? {
-        guard let workspace = localWorkspace(for: row, in: app), let session = row.sessionID else { return nil }
+        guard let workspace = localWorkspace(for: row, in: app), let session = row.chatSessionID else { return nil }
         return openChat(session, profile: row.profileID ?? row.profile, title: displayNames(for: row)?.chat,
                         in: workspace, app: app, window: window)
     }
@@ -761,11 +761,8 @@ final class NeedsYouFeed {
     private func openChat(_ session: String, profile: String, title: String?, in workspace: BotWorkspace,
                           app: AppModel, window: UUID?) -> ConversationModel? {
         app.select(workspace.id, in: window)
-        if let bot = workspace.roster?.bot(named: profile),
-           bot.canonicalSession.map({ $0.id == session || $0.resolvedID == session }) == true {
-            workspace.sidebarMode = .bots
-            workspace.selection = .bot(profile)
-            return workspace.roster?.conversation(for: profile)
+        if let conversation = workspace.openCanonicalBotChat(session, profile: profile) {
+            return conversation
         } else {
             workspace.sidebarMode = .chats
             let key = workspace.unreadKey(forStoredSession: session)
@@ -812,12 +809,14 @@ final class NeedsYouFeed {
                 let profiles = try await request("profiles.list", ["include_sessions": .bool(false)])
                 let installID = profiles["install_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
                 let bot = profiles["profiles"]?.arrayValue?.first { $0["name"]?.stringValue == profile }.map(BotProfile.init(json:))
-                guard let id = row.sessionID else { return RequestNames(installID: installID, bot: bot?.title, chat: nil, approval: nil) }
+                guard let id = row.sessionID, let chatID = row.chatSessionID else {
+                    return RequestNames(installID: installID, bot: bot?.title, chat: nil, approval: nil)
+                }
                 let list = try await request("session.list", [
                     "profile": .string(profile), "limit": .number(200), "include_hidden": .bool(true),
                 ])
                 let chat = list["sessions"]?.arrayValue?.first {
-                    $0["id"]?.stringValue == id || $0["resolved_id"]?.stringValue == id
+                    $0["id"]?.stringValue == chatID || $0["resolved_id"]?.stringValue == chatID
                 }
                 var approval: ApprovalRequest?
                 var clarification: NativeClarification?
@@ -854,7 +853,7 @@ final class NeedsYouFeed {
 
     func represents(_ session: HermesSession, in workspace: BotWorkspace, app: AppModel) -> Bool {
         snapshot?.open.contains { row in
-            (row.sessionID == session.id || row.sessionID == session.stableID)
+            (row.chatSessionID == session.id || row.chatSessionID == session.stableID)
                 && localWorkspace(for: row, in: app) === workspace
         } == true
     }

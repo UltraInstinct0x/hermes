@@ -13,6 +13,11 @@ struct ModelPickerButton: View {
         if let model = conversation.model {
             return ModelNames.display(model.model)
         }
+        if let profile = conversation.ledgerProfile, profile != (workspace.bot.profileName ?? "default") {
+            let bot = workspace.roster?.bot(named: profile)
+            if let model = bot?.model, !model.isEmpty { return ModelNames.display(model) }
+            return bot?.title ?? profile
+        }
         if let key = conversation.stableKey, let model = workspace.session(forKey: key)?.model, !model.isEmpty {
             return ModelNames.display(model)
         }
