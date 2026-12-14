@@ -111,8 +111,8 @@ public enum NeoNavPlace {
     public static func slot(selection: SidebarItem?, showsDetail: Bool, parentProject: String? = nil) -> NeoNavSlot {
         guard showsDetail else { return .one }
         switch selection {
-        case nil, .session: return parentProject == nil ? .one : .three
-        case .bot, .group: return .one
+        case nil, .session, .bot: return parentProject == nil ? .one : .three
+        case .group: return .one
         case .feed, .tasks: return .two
         case .library, .allProjects, .project, .board, .skills: return .three
         case .needsYou: return .four

@@ -138,6 +138,23 @@ struct NeoNavStacksTests {
         #expect(stacks.page == .init(selection: .project("p")))
     }
 
+    @Test func aBotChatFromAProjectStaysInSlotThreeAndRestoresTheProject() throws {
+        let bot = SidebarItem.bot("ada")
+        var stacks = NeoNavStacks()
+        stacks.show(.project("p"), parentProject: nil, root: root)
+        stacks.show(bot, parentProject: "p", root: root)
+        #expect(stacks.current == .three)
+        #expect(stacks.page == .init(selection: bot, parentProject: "p"))
+
+        stacks.show(.feed, parentProject: nil, root: root)
+        let page = try #require(stacks.left[.three])
+        #expect(stacks.tap(.three) == .restore(page))
+        #expect(page.restoredSelection == .project("p"))
+        stacks.show(page.restoredSelection, parentProject: nil, root: root)
+        #expect(stacks.current == .three)
+        #expect(stacks.page == .init(selection: .project("p")))
+    }
+
     @Test func openChatFromTasksLandsInChatsAndSetsNothingAsideInTasks() {
         var stacks = NeoNavStacks()
         stacks.show(.feed, parentProject: nil, root: root)
