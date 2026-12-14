@@ -121,13 +121,21 @@ struct NeoNavShell: ViewModifier {
     private var chrome: NeoNavChrome {
         let destination = frontDestination
         let page = stacks.stacks.page
-        return NeoNavChrome(presentation: navPresentation, isCollapsed: navCollapsed) { collapsed in
+        let activeButton = navPresentation == .collapsed
+            ? NeoCollapsedNavButton(destination: destination, slot: stacks.stacks.current, morph: navMorph,
+                                    expand: { setCollapsed(false) })
+            : nil
+        return NeoNavChrome(presentation: navPresentation, isCollapsed: navCollapsed, activeButton: activeButton) { collapsed in
             guard frontDestination == destination, stacks.stacks.page == page else { return }
-            pillFocused = false
-            holding = nil
-            guard navCollapsed != collapsed else { return }
-            withAnimation(reduceMotion ? nil : Theme.snappy) { navCollapsed = collapsed }
+            setCollapsed(collapsed)
         }
+    }
+
+    private func setCollapsed(_ collapsed: Bool) {
+        if pillFocused { pillFocused = false }
+        if holding != nil { holding = nil }
+        guard navCollapsed != collapsed else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { navCollapsed = collapsed }
     }
 
     private var composerQuery: ComposerQuery {
@@ -136,60 +144,52 @@ struct NeoNavShell: ViewModifier {
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
-        Group {
-            // A compact window's slots each keep a stack of their own, in place of the
-            // collapsed split view's one (`NeoNavStacksView`).
-            if isCompact {
-                NeoNavStacksView(workspace: workspace, model: stacks, chrome: chrome) { listQueries[.chats] = "" }
-                    // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
-                    // the tap still opens the row or result it landed on.
-                    .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
-            } else {
-                content
-            }
-        }
-        .overlay {
-            if holding != nil {
-                // Everything but the nav dims; a tap or a drag anywhere puts the row away.
-                Theme.scrim
-                    .ignoresSafeArea(edges: .top)
-                    .contentShape(Rectangle())
-                    .onTapGesture { holding = nil }
-                    .gesture(DragGesture(minimumDistance: 8).onEnded { _ in holding = nil })
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-            }
-        }
-        .animation(reduceMotion ? nil : Theme.snappy, value: holding)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isCompact {
-                VStack(spacing: 0) {
-                    if showsChatsComposer {
-                        NeoCompactComposer(workspace: workspace, place: .chats, text: $workspace.searchText,
-                                           focused: $pillFocused, chrome: chrome)
-                    }
-                    NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks,
-                              isExpanded: navPresentation == .expanded, morph: navMorph, holding: $holding)
+        VStack(spacing: 0) {
+            Group {
+                // A compact window's slots each keep a stack of their own, in place of the
+                // collapsed split view's one (`NeoNavStacksView`).
+                if isCompact {
+                    NeoNavStacksView(workspace: workspace, model: stacks, chrome: chrome) { listQueries[.chats] = "" }
+                        // A tap anywhere above the pill puts its keyboard away. Alongside, not instead:
+                        // the tap still opens the row or result it landed on.
+                        .simultaneousGesture(TapGesture().onEnded { pillFocused = false }, isEnabled: pillFocused)
+                } else {
+                    content
                 }
-                .background {
-                    if navPresentation != .hidden || (showsChatsComposer && pillFocused) {
-                        // A screen-owned Composer already fades to canvas at the top of this inset.
-                        NeoBottomSurface(fadesAtTop: !hasScreenComposer)
-                            .ignoresSafeArea(.container, edges: .bottom)
-                    }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isCompact, showsChatsComposer {
+                    NeoCompactComposer(workspace: workspace, place: .chats, text: $workspace.searchText,
+                                       focused: $pillFocused, chrome: chrome)
                 }
-                .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
-                .zIndex(1)
+            }
+            .overlay {
+                if holding != nil {
+                    // Everything but the nav dims; a tap or a drag anywhere puts the row away.
+                    Theme.scrim
+                        .ignoresSafeArea(edges: .top)
+                        .contentShape(Rectangle())
+                        .onTapGesture { holding = nil }
+                        .gesture(DragGesture(minimumDistance: 8).onEnded { _ in holding = nil })
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : Theme.snappy, value: holding)
+            if isCompact {
+                // Keep the tabs below the destination's Composer, outside its scroll inset.
+                NeoNavBar(workspace: workspace, pinsModel: pinsModel, stacks: stacks,
+                          isExpanded: navPresentation == .expanded, morph: navMorph, holding: $holding)
+                    .background {
+                        if navPresentation == .expanded {
+                            NeoBottomSurface(fadesAtTop: !hasScreenComposer && !showsChatsComposer)
+                                .ignoresSafeArea(.container, edges: .bottom)
+                        }
+                    }
+                    .zIndex(1)
             }
         }
-        .overlay(alignment: .bottomLeading) {
-            if isCompact, navPresentation == .collapsed {
-                collapsedNavButton
-                    .padding(.leading, NeoCompactComposer.horizontalPadding)
-                    .padding(.bottom, NeoCompactComposer.verticalPadding)
-                    .transition(.identity)
-            }
-        }
+        .animation(reduceMotion ? nil : Theme.snappy, value: keyboardIsUp)
         // The keyboard takes the nav's place: only the composer sits on it. A hardware keyboard's
         // shortcut bar is too short to count.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
@@ -229,23 +229,6 @@ struct NeoNavShell: ViewModifier {
             if NeoNavPins.offersChoice(slot, botMode: botMode) { holding = slot }
         }
         #endif
-    }
-
-    // Both ends of the morph live in the shell, not in separate tab or navigation hosts.
-    private var collapsedNavButton: some View {
-        Button {
-            chrome.setCollapsed(false)
-        } label: {
-            NeoNavIcon(destination: frontDestination, badge: nil)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Circle())
-                .glassEffect(.regular, in: Circle())
-                .modifier(NeoNavIconMorph(slot: stacks.stacks.current, namespace: navMorph, isEnabled: !reduceMotion))
-                .frame(width: NeoCompactComposer.iconSize, height: NeoCompactComposer.iconSize)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("\(frontDestination.title), Show Navigation"))
-        .accessibilityIdentifier("neoNav.expand")
     }
 
     private func updateComposerQuery(from previous: ComposerQuery, to current: ComposerQuery) {
@@ -575,6 +558,28 @@ private struct ShowOptionsAction: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+struct NeoCollapsedNavButton: View {
+    let destination: NeoNavDestination
+    let slot: NeoNavSlot
+    let morph: Namespace.ID
+    let expand: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: expand) {
+            NeoNavIcon(destination: destination, badge: nil)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Circle())
+                .glassEffect(.regular, in: Circle())
+                .modifier(NeoNavIconMorph(slot: slot, namespace: morph, isEnabled: !reduceMotion))
+                .frame(width: NeoCompactComposer.iconSize, height: NeoCompactComposer.iconSize)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("\(destination.title), Show Navigation"))
+        .accessibilityIdentifier("neoNav.expand")
     }
 }
 

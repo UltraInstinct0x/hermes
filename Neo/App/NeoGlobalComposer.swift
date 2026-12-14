@@ -37,12 +37,6 @@ private struct NeoComposerChrome: ViewModifier {
                 if let chrome {
                     NeoCompactComposer(workspace: workspace, place: place, text: $query,
                                        focused: $focused, chrome: chrome, create: create)
-                        .background {
-                            if chrome.presentation != .hidden || focused {
-                                NeoBottomSurface()
-                                    .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
-                            }
-                        }
                 }
             }
             .onDisappear {
@@ -118,6 +112,7 @@ private struct NeoComposerChrome: ViewModifier {
 struct NeoNavChrome {
     let presentation: NeoNavPresentation
     let isCollapsed: Bool
+    let activeButton: NeoCollapsedNavButton?
     let setCollapsed: (Bool) -> Void
 }
 
@@ -165,11 +160,8 @@ struct NeoCompactComposer: View {
     var body: some View {
         if chrome.presentation != .hidden || focused.wrappedValue {
             HStack(alignment: .bottom, spacing: 8) {
-                if chrome.presentation == .collapsed {
-                    Color.clear
-                        .frame(width: Self.iconSize, height: Self.iconSize)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                if let button = chrome.activeButton {
+                    button
                         .transition(.identity)
                 }
                 NeoSearchOrAskPill(workspace: workspace, place: place, text: $text, focused: focused,
@@ -177,6 +169,10 @@ struct NeoCompactComposer: View {
             }
             .padding(.horizontal, chrome.presentation == .expanded ? Self.expandedHorizontalPadding : Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
+            .background {
+                NeoBottomSurface()
+                    .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
+            }
             .animation(reduceMotion ? nil : Theme.snappy, value: chrome.isCollapsed)
             .transition(.identity)
         }
