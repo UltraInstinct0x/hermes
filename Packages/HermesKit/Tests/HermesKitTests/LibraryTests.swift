@@ -18,7 +18,9 @@ struct LibraryPreviewTests {
         #expect(source(.file, "zip", "~/report.zip") == nil)
         #expect(source(.file, "txt", "attached:report.txt") == nil)
         #expect(source(.file, "json", "/files/.private/session.json") == nil)
-        #expect(source(.link, "example.com", "https://example.com") == nil)
+        #expect(source(.link, "example.com", "https://example.com") == .link(URL(string: "https://example.com")!))
+        #expect(source(.link, "local", "file:///etc/passwd") == nil)
+        #expect(source(.link, "app", "hermesapp://library") == nil)
     }
 
     @Test func excerptPreservesIndentedLinesButBoundsAndRejectsNonText() {
@@ -60,6 +62,20 @@ struct LibraryPreviewTests {
         }
         #expect(server.requests.map { $0.split(separator: " ").first } == ["HEAD", "GET", "HEAD", "HEAD", "HEAD", "GET", "HEAD"])
         #expect(server.heads.dropFirst().first?.lowercased().contains("x-hermes-session-token: test") == true)
+    }
+
+    @Test func fallsBackToBoundedGetWhenHeadIsNotAllowed() async throws {
+        let body = Data("<html><body>Hi</body></html>".utf8)
+        let server = try await LoopbackServer.start { line, _ in
+            if line.hasPrefix("HEAD") { return .page(405, "application/json", Data()) }
+            if line.contains("oversized") { return .page(200, "text/html", Data(repeating: 65, count: 64)) }
+            return .page(200, "text/html", body)
+        }
+        defer { server.stop() }
+        let client = BackendClient(baseURL: server.baseURL, credential: .sessionToken("test"))
+        #expect(try await client.libraryPreviewData("/page.html", profile: "writer", maxBytes: 128) == body)
+        #expect(try await client.libraryPreviewData("/oversized.html", profile: "writer", maxBytes: 16) == nil)
+        #expect(server.requests.map { $0.split(separator: " ").first } == ["HEAD", "GET", "HEAD", "GET"])
     }
 }
 

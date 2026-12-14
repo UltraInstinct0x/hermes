@@ -22,7 +22,7 @@ public enum LibraryFileCategory: String, CaseIterable, Sendable {
 }
 
 public enum LibraryPreviewSource: Equatable, Sendable {
-    case web(svg: Bool), pdf, text(separator: Character?)
+    case web(svg: Bool), pdf, text(separator: Character?), link(URL)
 
     public init?(item: LibraryEntry) {
         switch item.kind {
@@ -45,7 +45,10 @@ public enum LibraryPreviewSource: Equatable, Sendable {
             case let format where LibraryFileCategory.category(for: format) == .code: self = .text(separator: nil)
             default: return nil
             }
-        case .picture, .video, .link:
+        case .link:
+            guard let url = URL(string: item.ref), WebLink.isWeb(url) else { return nil }
+            self = .link(url)
+        case .picture, .video:
             return nil
         }
     }
@@ -123,23 +126,33 @@ public enum LibraryPreviewSource: Equatable, Sendable {
 
 extension BackendClient {
     /// Check access through the normal download route before streaming a preview into memory.
+    /// Falls back to a bounded streaming GET if the gateway or proxy refuses HEAD (405/501)
+    /// or omits Content-Length (chunked encoding).
     public func libraryPreviewData(_ path: String, profile: String, maxBytes: Int) async throws -> Data? {
         guard maxBytes > 0 else { return nil }
         let query = [URLQueryItem(name: "path", value: path), URLQueryItem(name: "profile", value: profile)]
-        let (_, head) = try await restResponse("api/fs/download", method: "HEAD", query: query)
-        guard let length = head.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init),
-              length > 0, length <= maxBytes else { return nil }
+        var knownLength: Int?
+        do {
+            let (_, head) = try await restResponse("api/fs/download", method: "HEAD", query: query)
+            if let length = head.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init) {
+                guard length > 0, length <= maxBytes else { return nil }
+                knownLength = length
+            }
+        } catch Failure.http(405, _), Failure.http(501, _) {
+            // Some gateways/proxies only expose GET on /api/fs/download; fall through to bounded GET.
+        }
         try Task.checkCancellation()
         var url = baseURL.appending(path: "api/fs/download")
         url.append(queryItems: query)
         var request = URLRequest(url: url)
         for (name, value) in authorizationHeaders() { request.setValue(value, forHTTPHeaderField: name) }
-        let (bytes, response) = try await RemoteMedia.session.bytes(for: GatewayAccessRegistry.shared.prepared(request))
+        let (bytes, response) = try await streamBytes(for: GatewayAccessRegistry.shared.prepared(request))
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               http.expectedContentLength <= maxBytes else { return nil }
         var data = Data()
-        data.reserveCapacity(length)
+        let reserve = knownLength ?? (http.expectedContentLength > 0 ? Int(http.expectedContentLength) : 0)
+        if reserve > 0 { data.reserveCapacity(min(reserve, maxBytes)) }
         for try await byte in bytes {
             guard data.count < maxBytes else { return nil }
             data.append(byte)

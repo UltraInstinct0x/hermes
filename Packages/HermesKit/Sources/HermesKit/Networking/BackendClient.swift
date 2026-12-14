@@ -724,6 +724,10 @@ public actor BackendClient {
         try await send(path: path, method: method, query: query, accept: "*/*", headers: headers)
     }
 
+    func streamBytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        try await session.bytes(for: request)
+    }
+
     /// A call to the kanban plugin (`/api/plugins/kanban/<path>`); the Board's calls are in
     /// `BoardAPI.swift`.
     func kanban(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: JSONValue? = nil) async throws -> JSONValue {

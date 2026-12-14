@@ -1,8 +1,10 @@
 import HermesKit
 import HermesPush
+import LinkPresentation
 import Observation
 import PDFKit
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// How Library reaches the iPhone nav (`docs/neo-library.md` §3): a chat it opens stays over
@@ -708,13 +710,18 @@ private enum LibraryPreviewStyle {
     init(_ item: LibraryEntry) {
         switch item.kind {
         case .file:
-            self = switch LibraryFileCategory.category(for: item.format) {
-            case .documents: .document
-            case .markdown: .markdown
-            case .code: .code
-            case .data: .table
-            case .archives: .archive
-            case .other: .generic
+            switch item.format.lowercased() {
+            case "html", "htm", "svg":
+                self = .web
+            default:
+                self = switch LibraryFileCategory.category(for: item.format) {
+                case .documents: .document
+                case .markdown: .markdown
+                case .code: .code
+                case .data: .table
+                case .archives: .archive
+                case .other: .generic
+                }
             }
         case .artifact:
             self = switch item.format {
@@ -765,9 +772,16 @@ enum LibraryCardContent {
     case image(PlatformImage, layout: ImageLayout)
     case text([String])
     case table(String, separator: Character)
+    case link(LinkPreview)
 
     enum ImageLayout {
         case page, diagram, website
+    }
+
+    struct LinkPreview {
+        let title: String?
+        let image: PlatformImage?
+        let icon: PlatformImage?
     }
 }
 
@@ -862,6 +876,10 @@ final class LibraryPreviewCache {
 
     private static func read(_ item: LibraryEntry, source: LibraryPreviewSource,
                              library: LibraryModel) async throws -> LibraryCardContent? {
+        if case .link(let url) = source {
+            guard let link = try await LibraryLinkThumbnail().load(url) else { return nil }
+            return .link(link)
+        }
         let text: String
         var artifact: Artifact?
         if item.kind == .artifact {
@@ -892,14 +910,14 @@ final class LibraryPreviewCache {
             } else {
                 document = svg ? Self.svgDocument(text) : text
             }
-            guard let image = try await LibraryWebThumbnail().snapshot(document) else { return nil }
+            guard let image = try await LibraryWebThumbnail(transparent: svg).snapshot(document) else { return nil }
             return .image(image, layout: svg ? .diagram : .website)
         case .text(let separator):
             let delimiter = separator ?? (artifact?.detection.language == "csv" ? "," : artifact?.detection.language == "tsv" ? "\t" : nil)
             if let delimiter { return .table(text, separator: delimiter) }
             let lines = LibraryPreviewSource.excerpt(text)
             return lines.isEmpty ? nil : .text(lines)
-        case .pdf:
+        case .pdf, .link:
             return nil
         }
     }
@@ -912,21 +930,54 @@ final class LibraryPreviewCache {
 private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
     private static let origin = URL(string: "https://artifact.hermes.invalid/")!
     private static let policy = "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline' data:; script-src 'none'; font-src data:; frame-src 'none'; form-action 'none'; base-uri 'none'"
+    /// Serialize WebKit thumbnail snapshots so cold start on iPhone doesn't spawn parallel WebContent processes.
+    private static var queue: Task<Void, Never>?
     private let webView: WKWebView
     private var navigation: WKNavigation?
     private var expectsLoad = false
     private var completion: CheckedContinuation<Bool, Never>?
+    #if os(iOS)
+    private var hostView: UIView?
+    #endif
 
-    override init() {
+    init(transparent: Bool = false) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 300), configuration: configuration)
+        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 480, height: 320), configuration: configuration)
         super.init()
         webView.navigationDelegate = self
+        if transparent {
+            #if os(macOS)
+            webView.setValue(false, forKey: "drawsBackground")
+            #else
+            webView.isOpaque = false
+            webView.backgroundColor = .clear
+            webView.scrollView.backgroundColor = .clear
+            #endif
+        }
     }
 
     func snapshot(_ html: String) async throws -> PlatformImage? {
+        try Task.checkCancellation()
+        let previous = Self.queue
+        var result: PlatformImage?
+        let work = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            result = try? await render(html)
+        }
+        Self.queue = work
+        await withTaskCancellationHandler {
+            await work.value
+        } onCancel: {
+            work.cancel()
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func render(_ html: String) async throws -> PlatformImage? {
         try Task.checkCancellation()
         var document = html
         if document.range(of: "name=\"viewport\"", options: .caseInsensitive) == nil {
@@ -937,16 +988,22 @@ private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
                 document = viewport + document
             }
         }
-        let response = HTTPURLResponse(url: Self.origin, statusCode: 200, httpVersion: nil,
+        #if os(iOS)
+        attachOffscreen()
+        #endif
+        let response = HTTPURLResponse(url: Self.origin, statusCode: 200, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "text/html; charset=utf-8",
                                                       "Content-Security-Policy": Self.policy])!
         let timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
             self?.finish(false)
         }
         defer {
             timeout.cancel()
             webView.stopLoading()
+            #if os(iOS)
+            detachOffscreen()
+            #endif
         }
         let ready = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -961,11 +1018,42 @@ private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
             Task { @MainActor in self.finish(false) }
         }
         guard ready else { return nil }
+        try await Task.sleep(for: .milliseconds(50))
         try Task.checkCancellation()
         let config = WKSnapshotConfiguration()
+        config.rect = webView.bounds
         config.snapshotWidth = 384
+        config.afterScreenUpdates = true
         return try await webView.takeSnapshot(configuration: config)
     }
+
+    #if os(iOS)
+    /// On iOS, WebKit's compositor only paints a WKWebView reliably when it is in a UIWindow hierarchy.
+    private func attachOffscreen() {
+        guard let window = Self.activeWindow() else { return }
+        let host = UIView(frame: CGRect(x: -10_000, y: -10_000, width: webView.frame.width, height: webView.frame.height))
+        host.alpha = 0.01
+        host.isUserInteractionEnabled = false
+        host.accessibilityElementsHidden = true
+        host.clipsToBounds = true
+        host.addSubview(webView)
+        window.addSubview(host)
+        host.layoutIfNeeded()
+        hostView = host
+    }
+
+    private func detachOffscreen() {
+        webView.removeFromSuperview()
+        hostView?.removeFromSuperview()
+        hostView = nil
+    }
+
+    private static func activeWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return active?.windows.first(where: \.isKeyWindow) ?? active?.windows.first
+    }
+    #endif
 
     private func finish(_ success: Bool) {
         webView.stopLoading()
@@ -992,6 +1080,48 @@ private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         if navigation === self.navigation { finish(false) }
+    }
+}
+
+private final class LibraryLinkThumbnail {
+    private var provider: LPMetadataProvider?
+
+    func load(_ url: URL) async throws -> LibraryCardContent.LinkPreview? {
+        try Task.checkCancellation()
+        let provider = LPMetadataProvider()
+        provider.timeout = 8
+        provider.shouldFetchSubresources = true
+        self.provider = provider
+        defer { self.provider = nil }
+        let metadata = try await withTaskCancellationHandler {
+            try await provider.startFetchingMetadata(for: url)
+        } onCancel: {
+            Task { @MainActor in self.cancel() }
+        }
+        try Task.checkCancellation()
+        let title = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = title.flatMap { $0.isEmpty ? nil : VisibleText.of($0) }
+        let image = await Self.loadImage(from: metadata.imageProvider)
+        try Task.checkCancellation()
+        let icon = await Self.loadImage(from: metadata.iconProvider)
+        guard image != nil || icon != nil || cleanTitle != nil else { return nil }
+        return LibraryCardContent.LinkPreview(title: cleanTitle, image: image, icon: icon)
+    }
+
+    private func cancel() {
+        provider?.cancel()
+        provider = nil
+    }
+
+    private static func loadImage(from provider: NSItemProvider?) async -> PlatformImage? {
+        guard let provider, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) else { return nil }
+        let data: Data? = await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                continuation.resume(returning: data)
+            }
+        }
+        guard let data, !data.isEmpty, data.count <= 4 * 1024 * 1024 else { return nil }
+        return PlatformImage(data: data)
     }
 }
 
@@ -1034,8 +1164,11 @@ private struct LibraryGridCard: View {
         .accessibilityLabel(LibraryLine.itemLabel(item, workspace: workspace))
         .accessibilityHint(LibraryLine.openHint(item))
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
-        .task(id: PreviewRequest(item: item, online: item.kind == .file
-                                ? workspace.roster?.isConnected == true : workspace.connection.isOnline || workspace.roster?.isConnected == true,
+        .task(id: PreviewRequest(item: item, online: item.kind == .link
+                                ? true
+                                : item.kind == .file
+                                ? workspace.roster?.isConnected == true
+                                : workspace.connection.isOnline || workspace.roster?.isConnected == true,
                                 fileGeneration: item.kind == .file ? library.previews.fileGeneration : 0)) {
             await library.previews.load(item, library: library)
         }
@@ -1076,12 +1209,7 @@ private struct LibraryPreviewCanvas: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                Image(systemName: style.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 8))
-                    .padding(8)
+                badge.padding(8)
             }
             .overlay(alignment: .topTrailing) {
                 if item.kind == .artifact, item.versions > 1 {
@@ -1144,6 +1272,58 @@ private struct LibraryPreviewCanvas: View {
                     }
                 }
             }
+        case .link(let link):
+            if let image = link.image {
+                GeometryReader { geometry in
+                    Image(platformImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .center)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let title = link.title {
+                        Text(title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.primaryText)
+                            .lineLimit(2)
+                    }
+                    Text(item.format.isEmpty ? String(localized: "Link") : VisibleText.of(item.format))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
+                    if let url = URL(string: item.ref), WebLink.isWeb(url), !url.path().isEmpty, url.path() != "/" {
+                        Text(VisibleText.of(url.path()))
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+                .padding(.top, 38)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        if case .link(let link) = preview, let icon = link.icon {
+            Image(platformImage: icon)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 28, height: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.18))
+                }
+        } else {
+            Image(systemName: style.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
