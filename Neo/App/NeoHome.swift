@@ -150,12 +150,21 @@ struct NeoHome: View {
         let subagents: [HermesSession] = []
         let isOpen = searching ? !collapsedWhileSearching.contains(bot.name) : expanded.contains(bot.name)
         let shouldRead = (searching || isOpen) && roster.isConnected
-        let visible = matchesBot || !sessions.isEmpty || !subagents.isEmpty
+        // A Hermes that lists a Bot's chats (upstream's BotChats): the same chats as the Bots list.
+        let listsChats = roster.chatsSupport != .unsupported
+        let others = (roster.otherChats[bot.name] ?? [])
+            .filter { matchesBot || NeoSearchOrAsk.matches(query, in: $0.displayTitle, $0.preview ?? "") }
+        let shownOthers = Array(others.prefix(shownChats[bot.name] ?? 5))
+        let visible = matchesBot || (listsChats ? !others.isEmpty : (!sessions.isEmpty || !subagents.isEmpty))
         return VStack(alignment: .leading, spacing: 4) {
             if visible {
                 VStack(alignment: .leading, spacing: 4) {
                     botHeader(bot, isOpen: isOpen)
-                    if isOpen {
+                    if isOpen, listsChats {
+                        otherChatRows(shownOthers, total: others.count, bot: bot)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                    } else if isOpen {
                         VStack(alignment: .leading, spacing: 4) {
                             if !sessions.isEmpty { sessionRows("Chats", sessions, bot: bot, symbol: "bubble.left") }
                             if allChats.count > sessions.count || (recent[bot.name]?.count ?? 0) >= loadLimit(bot.name) {
@@ -188,7 +197,8 @@ struct NeoHome: View {
         }
         .task(id: shouldRead) {
             guard shouldRead else { return }
-            await read(bot.name)
+            if roster.chatsSupport != .unsupported { roster.readOtherChats(of: bot.name) }
+            if roster.chatsSupport != .supported { await read(bot.name) }
         }
     }
 
@@ -302,6 +312,59 @@ struct NeoHome: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// A Bot's other chats, as the Bots list keeps them (`BotOtherChatRow`): newest first, then
+    /// Show More, and New Chat, which Hermes makes only on the first send.
+    private func otherChatRows(_ chats: [BotOtherChat], total: Int, bot: BotProfile) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(chats) { chat in
+                let state = roster.chatState(bot.name, chat)
+                Button { workspace.pick(.botChat(bot.name, chat.id)) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: state.needsYou ? "hand.raised.fill" : (state.running ? "circle.dotted" : "bubble.left"))
+                            .foregroundStyle(state.needsYou ? Theme.warning : Theme.secondaryText)
+                            .frame(width: 20)
+                            .accessibilityHidden(true)
+                        Text(VisibleText.of(chat.displayTitle))
+                            .font(state.unread.isUnread ? .body.weight(.semibold) : .body)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let time = chat.time {
+                            Text(BoardCopy.ago(time, now: .now))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(state.unread.isUnread ? Theme.primaryText : Theme.tertiaryText)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("neoHome.chat.\(chat.id)")
+            }
+            if total > chats.count {
+                Button("Show \(min(10, total - chats.count)) More") {
+                    shownChats[bot.name] = (shownChats[bot.name] ?? 5) + 10
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+            }
+            if roster.otherChats[bot.name] == nil {
+                SkeletonRows(count: 2)
+            }
+            if roster.chatsSupport == .supported {
+                Button { workspace.startChat(with: bot.name) } label: {
+                    Label("New Chat", systemImage: "square.and.pencil")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.link)
+                .accessibilityIdentifier("neoHome.newChat.\(bot.name)")
             }
         }
     }
