@@ -98,17 +98,22 @@ def _reviewed_inventory(inventory, profile, tools):
 def capability_manifest(profile, board, provider, model, request, inventory):
     body = request.get("body") if isinstance(request, dict) else None
     tools = body.get("tools", []) if isinstance(body, dict) else None
+    if isinstance(body, dict) and "tools" not in body and "toolConfig" in body:
+        config = body["toolConfig"]
+        tools = config.get("tools") if isinstance(config, dict) else None
     schemas = {}
     if isinstance(tools, list):
         for tool in tools:
             if not isinstance(tool, dict):
                 continue
-            tool = tool.get("function", tool)
+            tool = tool.get("function", tool.get("toolSpec", tool))
             if not isinstance(tool, dict):
                 continue
             name = tool.get("name")
             if isinstance(name, str) and LABEL.fullmatch(name):
                 schema = tool.get("parameters", tool.get("input_schema", {}))
+                if isinstance(tool.get("inputSchema"), dict):
+                    schema = tool["inputSchema"].get("json", {})
                 schemas[name] = opaque(json.dumps(schema, sort_keys=True, separators=(",", ":")))
     return json.dumps({
         "profile": profile, "board": board,

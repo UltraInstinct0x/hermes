@@ -107,6 +107,22 @@ def test_autonomy_observer_joins_worker_session_and_redacts_payload(plugin, monk
     assert b"private-" not in writer.store.path.read_bytes()
 
 
+def test_manifest_reads_bedrock_converse_tool_specs(plugin):
+    autonomy = importlib.import_module("harness_test.autonomy")
+
+    def manifest(body):
+        return json.loads(autonomy.capability_manifest("hermesbot", "default", "bedrock", "model",
+                                                      {"body": body}, {}))["tool_schemas"]
+
+    schema = {"type": "object", "properties": {"query": {"type": "string"}}}
+    bedrock = manifest({"toolConfig": {"tools": [
+        {"toolSpec": {"name": "search", "inputSchema": {"json": schema}}},
+        {"cachePoint": {"type": "default"}},
+    ]}})
+    assert list(bedrock) == ["search"]
+    assert bedrock == manifest({"tools": [{"function": {"name": "search", "parameters": schema}}]})
+
+
 def test_dispatch_heartbeat_is_root_scoped_and_reports_successful_pilot_ticks(plugin, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "hermes_constants", SimpleNamespace(
         get_hermes_home=lambda: tmp_path, get_default_hermes_root=lambda **kw: tmp_path))
