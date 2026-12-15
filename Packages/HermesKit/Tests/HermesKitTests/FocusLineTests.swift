@@ -56,4 +56,15 @@ struct FocusLineTests {
         #expect(!FocusLine.collapses(top: 600, visibleBottom: 800, scrolledUp: true))
         #expect(!FocusLine.collapses(top: 900, visibleBottom: 800, scrolledUp: false))
     }
+
+    @Test func whatsOutOfSightAboveCloses() {
+        #expect(FocusLine.collapsesAbove(bottom: 40, visibleTop: 44))
+        #expect(!FocusLine.collapsesAbove(bottom: 60, visibleTop: 44))
+    }
+
+    @Test func closingAboveMovesTheScrollByWhatClosed() {
+        #expect(FocusLine.offsetAfterClosingAbove(offset: 900, heightBefore: 3000, heightAfter: 2760) == 660)
+        #expect(FocusLine.offsetAfterClosingAbove(offset: 100, heightBefore: 3000, heightAfter: 2700) == 0)
+        #expect(FocusLine.offsetAfterClosingAbove(offset: 900, heightBefore: 3000, heightAfter: 3100) == 900)
+    }
 }

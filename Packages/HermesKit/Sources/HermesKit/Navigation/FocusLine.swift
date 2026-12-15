@@ -2,8 +2,9 @@ import CoreGraphics
 
 /// Where Needs You's focus line sits and what it opens (`docs/neo-requests.md`, Needs You, Focus
 /// line). A card or detail opens once its top scrolls up past the line and stays open behind it;
-/// ahead of the line it stays compact. Things only ever close below the line, so opening and closing
-/// never move what the person is reading.
+/// ahead of the line it stays compact. Things close only out of sight: below the visible area as the
+/// person scrolls back up, or above it once the scroll stops, with the scroll moved by what closed,
+/// so opening and closing never move what the person is reading.
 public enum FocusLine {
     /// How far down the visible area the line sits, between the header and the Composer.
     public static let fraction: CGFloat = 0.4
@@ -53,6 +54,18 @@ public enum FocusLine {
     /// out of sight below the visible area, so closing never moves anything they can see.
     public static func collapses(top: CGFloat, visibleBottom: CGFloat, scrolledUp: Bool) -> Bool {
         scrolledUp && top > visibleBottom
+    }
+
+    /// Whether an open card or detail closes because it scrolled out of sight above the visible
+    /// area: its bottom is above the top, under the header. Done once the scroll stops, with the
+    /// scroll moved by the height that closed.
+    public static func collapsesAbove(bottom: CGFloat, visibleTop: CGFloat) -> Bool {
+        bottom < visibleTop
+    }
+
+    /// Where to scroll after content above the visible area closed, so what's visible stays put.
+    public static func offsetAfterClosingAbove(offset: CGFloat, heightBefore: CGFloat, heightAfter: CGFloat) -> CGFloat {
+        max(0, offset - max(0, heightBefore - heightAfter))
     }
 
     /// Whether the scroll is slow enough for the focus to move while it's still going.
