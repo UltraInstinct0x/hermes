@@ -6,6 +6,10 @@ public enum NeoNavPresentation: Equatable, Sendable {
     public init(isCollapsed: Bool, keyboardIsUp: Bool) {
         self = keyboardIsUp ? .hidden : (isCollapsed ? .collapsed : .expanded)
     }
+
+    public func showsComposerBackdrop(increaseContrast: Bool) -> Bool {
+        self != .collapsed || increaseContrast
+    }
 }
 
 /// Each slot's own navigation stack on iPhone (`docs/neo-interface.md`, Bottom navigation). A slot

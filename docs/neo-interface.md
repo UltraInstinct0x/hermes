@@ -146,7 +146,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   In compact iOS, the inset glass Composer floats over the scrolling page, with the four
   expanded tabs in their own row below it. One seamless fade starts transparent at the top and
   reaches the canvas at the bottom, with a
-  stronger fade under Increase Contrast. Bottom clearance lets the last row scroll above the
+  stronger fade under Increase Contrast. When the tabs collapse, only the glass Composer
+  and active tab button float over the content; Increase Contrast keeps the fade.
+  Bottom clearance lets the last row scroll above the
   controls. Sending while dictating finishes dictation and includes the recognized words.
   With an empty field, Send stays disabled until dictation starts listening.
   If a call takes the microphone, the words already heard stay in the field without sending.

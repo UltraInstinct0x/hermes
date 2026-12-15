@@ -176,6 +176,7 @@ struct NeoCompactComposer: View {
     var create: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     private var metrics = NeoCompactComposerMetrics()
 
     var body: some View {
@@ -193,8 +194,10 @@ struct NeoCompactComposer: View {
                      : Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
             .background {
-                NeoBottomSurface()
-                    .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
+                if chrome.presentation.showsComposerBackdrop(increaseContrast: contrast == .increased) {
+                    NeoBottomSurface()
+                        .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
+                }
             }
             .animation(reduceMotion ? nil : Theme.snappy, value: chrome.presentation)
             .transition(.identity)

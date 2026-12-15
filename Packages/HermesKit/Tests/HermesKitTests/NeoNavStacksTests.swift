@@ -501,6 +501,15 @@ struct NeoListTests {
         #expect(!NeoSearchOrAsk.ComposerTarget.botChat.supportsModelPicker)
     }
 
+    @Test func collapsedComposerOnlyKeepsItsBackdropWithIncreaseContrast() {
+        #expect(!NeoNavPresentation.collapsed.showsComposerBackdrop(increaseContrast: false))
+        #expect(NeoNavPresentation.collapsed.showsComposerBackdrop(increaseContrast: true))
+        for presentation in [NeoNavPresentation.expanded, .hidden] {
+            #expect(presentation.showsComposerBackdrop(increaseContrast: false))
+            #expect(presentation.showsComposerBackdrop(increaseContrast: true))
+        }
+    }
+
     @Test func navigationPresentsFourSlotsOrOneActiveIconButNotBoth() {
         #expect(NeoNavPresentation(isCollapsed: false, keyboardIsUp: false) == .expanded)
         #expect(NeoNavPresentation(isCollapsed: true, keyboardIsUp: false) == .collapsed)
