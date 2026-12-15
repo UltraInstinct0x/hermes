@@ -1,5 +1,6 @@
 import Foundation
 import HermesKit
+import HermesPush
 import Observation
 import os
 import SwiftUI
@@ -19,7 +20,10 @@ final class ConversationModel: Identifiable {
     /// Identity that survives compression rotations (lineage root, or the first session id).
     private(set) var stableKey: String?
     /// The chat's key in the inbox (`UnreadStore`): its Bot, or its session.
-    var inboxKey: String? { botName.map(UnreadStore.botKey) ?? stableKey }
+    var inboxKey: String? {
+        if isOtherBotChat { return stableKey }
+        return botName.map(UnreadStore.botKey) ?? stableKey
+    }
     /// ⌘↓ (Jump to Latest): bumped, the transcript goes to the end.
     var jumpToLatestRequests = 0
     /// The transcript is scrolled up from the end (⌘↓ is offered only then, so at the end it still
@@ -33,6 +37,7 @@ final class ConversationModel: Identifiable {
             lastLineVersion &+= 1
             syncDerivedState()
             refreshWidgetFacts()
+            publishBotWidgetReply()
         }
     }
     /// Counts changes to what the chat list's last line is read from (`rowLastLine`): the rows,
@@ -40,6 +45,8 @@ final class ConversationModel: Identifiable {
     @ObservationIgnored private(set) var lastLineVersion = 0
     @ObservationIgnored private var announcedLineVersion = 0
     @ObservationIgnored private var lineSawFinishedTurn = false
+    /// When the answer the Bot widget last heard about finished (`publishBotWidgetReply`).
+    @ObservationIgnored private var widgetReplyMark: Date?
     private(set) var loadState: LoadState = .idle
     /// The user message of the turn in flight, shown until the server transcript has it.
     private(set) var pendingUser: UserEntry? { didSet { lastLineVersion &+= 1; syncDerivedState(); refreshWidgetFacts() } }
@@ -136,7 +143,9 @@ final class ConversationModel: Identifiable {
     @ObservationIgnored private var newChatCreateKey = UUID().uuidString
     /// The name `/new <name>` gave this chat before it has a session: its create stores it.
     @ObservationIgnored var newChatTitle: String?
-    /// "Reconnecting…" while a detached run's event stream is down.
+    /// "Reconnecting…" while a detached run's event stream is down. Cleared only when set: every
+    /// streamed piece clears it, and a write redraws the chat as the words' own redraw waits
+    /// (`applyToLive`).
     private(set) var connectionNote: String? { didSet { syncDerivedState() } }
     /// Increments whenever a turn completes, for haptics and scroll anchoring.
     private(set) var completedTurns = 0
@@ -651,8 +660,16 @@ final class ConversationModel: Identifiable {
         return ComposerSend.decide(ComposerSend.State(
             hasContent: hasContent, hasQueued: !queue.isEmpty && editingQueued == nil, isWorking: isWorking,
             isStopping: isStopping, isFinishing: isFinishing, isTurnOpen: isBotTurnOpen,
-            steersHelper: canSteerHelper, isReachable: isReachable, answersRequest: composerRoute.answers && hasDraftText
+            steersHelper: canSteerHelper, isReachable: isReachable, answersRequest: composerRoute.answers && hasDraftText,
+            isStartingFresh: isStartingFresh
         ))
+    }
+
+    /// This Bot's chat is being archived for a fresh start: nothing is sent until the new chat opens
+    /// (`ComposerSend`, `docs/bots-groups-skills.md` §1.5).
+    private var isStartingFresh: Bool {
+        guard let botName, let roster else { return false }
+        return roster.isStartingFresh(botName)
     }
 
     /// Something typed while a turn runs can go out now.
@@ -683,7 +700,7 @@ final class ConversationModel: Identifiable {
 
     /// Where this chat's queue is kept: a new chat's under its key on the device until Hermes makes it.
     private var queueKey: String? {
-        if let botName, let roster { return "bot-\(roster.botID.uuidString)-\(botName)" }
+        if let botStoreKey { return botStoreKey }
         return stableKey ?? waitingChat?.key
     }
 
@@ -720,7 +737,7 @@ final class ConversationModel: Identifiable {
     var canSendCommand: Bool {
         guard let draftCommand else { return false }
         let waitsOnlyForSend = SlashCommands.known(draftCommand)?.confirmsOnSend == true
-        guard waitsOnlyForSend || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard waitsOnlyForSend || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isStartingFresh else { return false }
         if isBotChat { return roster?.isConnected == true }
         return usesGateway || workspace?.client != nil
     }
@@ -883,6 +900,47 @@ final class ConversationModel: Identifiable {
 
     var isBotChat: Bool { botName != nil }
 
+    /// One of the Bot's other chats (`docs/bots-groups-skills.md` §1.2b), not its Bot Chat: a
+    /// stored chat, or a new one Hermes makes on the first send. It runs over the Bot's socket like
+    /// the Bot Chat, but never looks for or makes the Bot Chat.
+    private(set) var isOtherBotChat = false
+
+    /// One of the Bot's other chats: `chatID` is its stored id, `nil` for a new chat.
+    convenience init(roster: BotRoster, botName: String, chatID: String?, workspace: BotWorkspace?) {
+        self.init(roster: roster, botName: botName, workspace: workspace)
+        isOtherBotChat = true
+        sessionID = chatID
+        let key = BotChats.key(botName, chatID: chatID)
+        stableKey = key
+        goal = UserDefaults.standard.string(forKey: "goal.\(key)")
+        queue = FollowUpQueueStore.load(key: "bot-\(roster.botID.uuidString)-\(key)")
+        keptFromBefore = FollowUpQueueStore.loadOutbox(key: "bot-\(roster.botID.uuidString)-\(key)")
+    }
+
+    /// Where a Bot's chat keeps its queue and transcript on the device: the Bot Chat under the
+    /// Bot's name, another chat under its own key.
+    private var botStoreKey: String? {
+        guard let botName, let roster else { return nil }
+        if isOtherBotChat, let stableKey { return "bot-\(roster.botID.uuidString)-\(stableKey)" }
+        return "bot-\(roster.botID.uuidString)-\(botName)"
+    }
+
+    /// Lets go of this chat's live session on the gateway, so Hermes can delete the chat (it
+    /// refuses while any session holds it). Only when idle.
+    func letGoOfSession() async {
+        guard !isWorking, !isFinishing, let roster = gatewayRoster, let runtime = runtimeSessionID else { return }
+        if (try? await roster.sessionAuthority()) == true {
+            if let subscription = attachedSubscriptionID {
+                _ = try? await roster.request("session.detach", SessionMutation.detachParams(
+                    sessionID: runtime, subscriptionID: subscription, profile: gatewayProfile))
+            }
+        } else {
+            _ = try? await CheckpointsClient { method, params in try await roster.request(method, params) }.closeSession(sessionID: runtime)
+        }
+        runtimeSessionID = nil
+        attachedSubscriptionID = nil
+    }
+
     // MARK: - Transport
 
     /// The socket that carries this chat over the gateway protocol: the Bot's roster, or for a
@@ -935,11 +993,80 @@ final class ConversationModel: Identifiable {
     // MARK: Inspector (docs/inspector.md)
 
     @ObservationIgnored private var inspectorStore: InspectorModel?
-    /// This chat's Inspector: its tabs and what's behind them.
+    /// Flips once something makes the Inspector, so a chat on screen that showed none looks again.
+    private var madeInspector = false
+
+    /// This chat's Inspector: its tabs and what's behind them. Made the first time something
+    /// opens in it (`docs/inspector.md` §1).
     var inspector: InspectorModel {
         if let inspectorStore { return inspectorStore }
+        let model = makeInspector()
+        if !madeInspector { madeInspector = true }
+        return model
+    }
+
+    /// The Inspector as the chat on screen shows it: the one made, or one made now when this chat
+    /// kept tabs or the Bot pins some. Otherwise none, so showing or switching chats makes nothing,
+    /// reads nothing and writes nothing (`docs/inspector.md` §1).
+    var shownInspector: InspectorModel? {
+        _ = madeInspector
+        if let inspectorStore { return inspectorStore }
+        guard let workspace else { return nil }
+        guard !workspace.inspectorPins.tabs.isEmpty || hasSavedTabs(in: workspace) else { return nil }
+        return makeInspector()
+    }
+
+    /// The last "no tabs kept" answer, so the screen's every pass doesn't decode the chat's record
+    /// again. It holds until the chat's key changes or any chat writes its tabs.
+    @ObservationIgnored private var noSavedTabs: (key: String?, workspaceID: UUID, generation: Int)?
+
+    private func hasSavedTabs(in workspace: BotWorkspace) -> Bool {
+        let generation = InspectorModel.savedTabsGeneration
+        if let noSavedTabs, noSavedTabs.key == stableKey, noSavedTabs.workspaceID == workspace.id,
+           noSavedTabs.generation == generation { return false }
+        let has = InspectorModel.hasSavedTabs(chatKey: stableKey, workspaceID: workspace.id)
+        noSavedTabs = has ? nil : (stableKey, workspace.id, generation)
+        return has
+    }
+
+    /// The Inspector sits beside the chat (the Mac, iPad landscape), set by the chat screen and
+    /// handed to the Inspector whenever it's made.
+    @ObservationIgnored var inspectorIsPanel = false {
+        didSet {
+            guard let inspectorStore, inspectorIsPanel != oldValue else { return }
+            inspectorStore.showsAsPanel = inspectorIsPanel
+            inspectorStore.prefersPanel = inspectorIsPanel
+        }
+    }
+
+    @ObservationIgnored private var artifactCache: (key: Int, artifacts: [Artifact])?
+
+    /// Artifacts found in the chat's replies (`artifact-detect.ts`), each with its versions. The
+    /// chat keeps them, not its Inspector, so a reply's cards need no Inspector made.
+    var artifacts: [Artifact] {
+        let replies: [(turnID: String, text: String, at: Date?)] = items.compactMap { item in
+            guard case .assistant(let turn) = item, !turn.isWorking, !turn.answer.isEmpty else { return nil }
+            return (turn.id, turn.answer, turn.finishedAt ?? turn.startedAt)
+        }
+        // Every reply row asks, on every pass: the key has to be cheap. `utf8.count` is O(1);
+        // `count` walked every character of every reply, per row.
+        var hasher = Hasher()
+        for reply in replies {
+            hasher.combine(reply.turnID)
+            hasher.combine(reply.text.utf8.count)
+        }
+        let key = hasher.finalize()
+        if let cache = artifactCache, cache.key == key { return cache.artifacts }
+        let found = Artifact.collect(from: replies)
+        artifactCache = (key, found)
+        return found
+    }
+
+    private func makeInspector() -> InspectorModel {
         let pins = workspace?.inspectorPins ?? InspectorPins(workspaceID: UUID())
         let model = InspectorModel(conversation: self, pins: pins)
+        model.showsAsPanel = inspectorIsPanel
+        model.prefersPanel = inspectorIsPanel
         inspectorStore = model
         if let workspace { model.restore(chatKey: stableKey, workspaceID: workspace.id) }
         return model
@@ -947,6 +1074,70 @@ final class ConversationModel: Identifiable {
 
     /// The Inspector, only if this chat has made one.
     var inspectorIfLoaded: InspectorModel? { inspectorStore }
+
+    /// This Turn's base: the commit HEAD pointed at as the turn started (`docs/inspector.md` §2.5).
+    /// A chat whose Inspector isn't loaded keeps it in its saved record, so a turn makes no
+    /// Inspector. A new chat has no record yet, so its Inspector holds the base until it has one.
+    private func recordTurnBase() {
+        if let inspectorStore {
+            inspectorStore.turnStarted()
+            return
+        }
+        guard let workspace, let stableKey else {
+            inspector.turnStarted()
+            return
+        }
+        guard let folder = workingFolder, let backend = workspace.roster?.boardClient else { return }
+        let workspaceID = workspace.id
+        Task { [weak self] in
+            guard let sha = try? await backend.revParse(folder, ref: "HEAD") else { return }
+            // The Inspector may have opened while Hermes answered; it would write over the record.
+            if let inspector = self?.inspectorStore {
+                inspector.turnBaseRecorded(sha)
+            } else {
+                InspectorModel.saveTurnBase(sha, chatKey: stableKey, workspaceID: workspaceID)
+            }
+        }
+    }
+
+    /// The chat's working folder on the gateway, where its Inspector's Files and Changes look and
+    /// its replies' files resolve. The chat answers it, so a reply naming a file makes no Inspector.
+    var workingFolder: String? {
+        if let cwd = liveWorkspace?.cwd, !cwd.isEmpty { return cwd }
+        if let placement {
+            if let cwd = placement.cwd { return cwd }
+            if let projectID = placement.projectID, let path = workspace?.projects.project(projectID)?.primaryPath { return path }
+        }
+        return workspace?.projects.defaultFolder
+    }
+
+    /// The Bot Screen's `display.status` as the chat on screen last read it, for the ··· menu's
+    /// Open Screen (`docs/inspector.md` §2.6). The chat keeps it, not its Inspector, so asking
+    /// makes no Inspector.
+    private(set) var screenStatus: BotScreenStatus?
+
+    /// The ··· menu offers Open Screen: the gateway can give the Bot a screen.
+    var offersOpenScreen: Bool {
+        BotScreenStatus.offersOpenScreen(screenStatus) || inspectorIfLoaded?.offersOpenScreen == true
+    }
+
+    /// Asks `display.status` for the ··· menu, as the Screen tab does for itself.
+    func refreshScreenStatus() async {
+        guard let roster = workspace?.roster else { return }
+        let params: [String: JSONValue] = gatewayProfile.map { ["profile": .string($0)] } ?? [:]
+        do {
+            screenStatus = BotScreenStatus(json: try await roster.request("display.status", params, timeout: .seconds(15)))
+        } catch {
+            ConnectionLog.logger.error("screen status: \((error as NSError).domain, privacy: .public) \((error as NSError).code)")
+        }
+    }
+
+    /// `display.status`, broadcast when a screen starts or stops on the gateway: a chat that
+    /// asked reads it again, and so does its Screen tab.
+    func screenStatusChanged() {
+        if screenStatus != nil { Task { await refreshScreenStatus() } }
+        inspectorIfLoaded?.screenStatusChanged()
+    }
 
     /// Before a turn: with Browser set to In this app, this chat's browser registers with the
     /// gateway for the session the turn runs in, so Hermes's browser tools come here (`docs/web.md`
@@ -1229,7 +1420,7 @@ final class ConversationModel: Identifiable {
         case .loaded, .failed:
             return true
         case .idle, .loading:
-            guard let botName else { return true } // a new chat has nothing to load
+            guard let botName, !isOtherBotChat else { return true } // a new chat has nothing to load
             // The gateway's own list: the device's copy can be missing a Bot Chat made since.
             return roster?.hasLiveList == true && roster?.bot(named: botName)?.canonicalSession == nil
         }
@@ -1355,7 +1546,7 @@ final class ConversationModel: Identifiable {
         if working != isWorking {
             isWorking = working
             // This Turn's base, and Hermes's ink dots going out when it's done.
-            if working, usesGateway, !isBotChat { inspector.turnStarted() }
+            if working, usesGateway, !isBotChat { recordTurnBase() }
             if !working { inspectorStore?.turnFinished() }
             // The person's own turn slows Hermes's chat-list reads: no sign the Mac is busy
             // (`docs/connecting-and-voice.md` §3).
@@ -1588,7 +1779,7 @@ final class ConversationModel: Identifiable {
         let built = await Task.detached(priority: .userInitiated) {
             let items = TranscriptBuilder.build(fromTurnStart(messages, hasEarlier: hasEarlier), hidesSilence: hidesSilence)
             // Every finished reply's artifacts lifted here: the rows and the chat's artifacts
-            // (`InspectorModel.artifacts`) read them on the main thread, where a chat of long code
+            // (`ConversationModel.artifacts`) read them on the main thread, where a chat of long code
             // replies took hundreds of milliseconds per pass.
             for case .assistant(let turn) in items where !turn.isWorking && !turn.answer.isEmpty {
                 _ = ArtifactDetector.liftingArtifacts(from: turn.answer)
@@ -1726,6 +1917,10 @@ final class ConversationModel: Identifiable {
     /// chat lost track of isn't settled: the roster keeps asking after it (`BotRoster.chatLostTurn`).
     private func announceSettledTurn(lost: Bool = false) {
         guard let botName, let roster else { return }
+        if isOtherBotChat {
+            roster.otherChatsMayHaveMoved(botName)
+            return
+        }
         if lost {
             roster.chatLostTurn(botName, rows: rawMessages)
         } else {
@@ -1898,7 +2093,7 @@ final class ConversationModel: Identifiable {
 
     /// Where this chat's transcript is kept on the device: per gateway, per chat.
     private var cacheKey: String? {
-        if let botName, let roster { return "bot-\(roster.botID.uuidString)-\(botName)" }
+        if let botStoreKey { return botStoreKey }
         guard let workspace, let stableKey else { return nil }
         return "\(workspace.bot.id.uuidString)-\(stableKey)"
     }
@@ -2308,6 +2503,26 @@ final class ConversationModel: Identifiable {
     /// Flashes a row (a quote's source, or the passage just quoted).
     func flash(_ rowID: String, why: QuotedReply.Flash = .shown) {
         flashRequest = FlashRequest(rowID: rowID, count: (flashRequest?.count ?? 0) + 1, why: why)
+    }
+
+    /// Stages content handed off from the Share Extension or the "Send to Bot" shortcut in the
+    /// composer (`docs/composer.md` §8.4). It never sends: shared content is untrusted, so the
+    /// person reads it here and taps Send.
+    func receiveShared(text: String, images: [ImageAttachment], files newFiles: [FileAttachment]) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !images.isEmpty || !newFiles.isEmpty else { return }
+
+        if !trimmed.isEmpty {
+            let existing = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            draft = existing.isEmpty ? trimmed : "\(existing)\n\n\(trimmed)"
+        }
+        if !images.isEmpty {
+            let room = max(0, ShareMessageComposer.maxImages - attachments.count)
+            attachments.append(contentsOf: images.prefix(room))
+        }
+        if !newFiles.isEmpty {
+            files.append(contentsOf: newFiles)
+        }
     }
 
     func send() {
@@ -4465,7 +4680,7 @@ final class ConversationModel: Identifiable {
                 let subscription = Task { @MainActor [weak self] in
                     for try await event in client.runEvents(runID: runID, after: self?.live?.lastSeq) {
                         guard let self else { return }
-                        self.connectionNote = nil
+                        if self.connectionNote != nil { self.connectionNote = nil }
                         self.lastRunEventAt = .now
                         self.apply(event.event, seq: event.seq)
                         if self.live?.isFinished == true { return }
@@ -4520,7 +4735,7 @@ final class ConversationModel: Identifiable {
                 // and offers the sign-in, so this asks nothing more until it's done
                 // (`resumeIfNeeded` ends the wait); the run goes on on the gateway meanwhile
                 // (`docs/connecting-and-voice.md` §11.10).
-                connectionNote = nil
+                if connectionNote != nil { connectionNote = nil }
                 workspace?.checkConnectionNow()
                 skipBackoff = false
                 let pause = Task { try await Task.sleep(for: .seconds(3600)) }
@@ -4824,7 +5039,7 @@ final class ConversationModel: Identifiable {
     private func finishTurn(fetch: @escaping (String) async throws -> SessionTranscript) async {
         let wasStopping = isStopping
         isStopping = false
-        connectionNote = nil
+        if connectionNote != nil { connectionNote = nil }
         settleFallback?.cancel()
         guard let finished = live else { return }
         // Skills shows a skill Hermes wrote here without a refresh (docs/bots-groups-skills.md §3).
@@ -4989,7 +5204,7 @@ final class ConversationModel: Identifiable {
         if let botName {
             seenActivity = .now
             seenChat = nil // the next roster read describes this turn
-            roster?.turnFinished(in: botName)
+            if isOtherBotChat { roster?.otherChatsMayHaveMoved(botName) } else { roster?.turnFinished(in: botName) }
         } else {
             workspace?.turnFinished(in: self)
         }
@@ -5662,7 +5877,10 @@ extension ConversationModel {
             async let shown: Void = opening ? showKept(kept) : ()
             do {
                 let stored: String?
-                if !roster.isConnected, roster.bot(named: botName)?.canonicalSession == nil {
+                if isOtherBotChat {
+                    // Another chat is its own stored id; a new one has nothing to load yet.
+                    stored = sessionID
+                } else if !roster.isConnected, roster.bot(named: botName)?.canonicalSession == nil {
                     // Opened before the roster came (a launch, from the device): the id the chat
                     // had, else the kept copy's. Without either, the roster calls back once online.
                     stored = sessionID ?? kept?.sessionID
@@ -5854,6 +6072,7 @@ extension ConversationModel {
         if let runtimeSessionID { return runtimeSessionID }
         guard let botName else { return try await ensureChatRuntime() }
         guard let roster else { throw GatewaySocket.Failure.notConnected }
+        if isOtherBotChat { return try await ensureOtherChatRuntime(botName, roster: roster) }
         if sessionID == nil {
             // Fails closed: a lookup error must never mint a second Bot Chat.
             sessionID = try await roster.resolveBotChat(botName)
@@ -5875,6 +6094,37 @@ extension ConversationModel {
             // named the chat from `session.create`'s `title`.
         }
         return runtime
+    }
+
+    /// Another chat of the Bot's: resumed, or for a new chat made now, on its first send, in the
+    /// Bot's profile and untitled, so Hermes titles it from the conversation (`docs/bots-groups-skills.md` §1.2b).
+    private func ensureOtherChatRuntime(_ botName: String, roster: BotRoster) async throws -> String {
+        if sessionID != nil { return try await attachForSend() }
+        // The same key on every try, under the name each dispatcher reads, so a create whose
+        // answer was lost gets this chat back instead of a second one in the Bot's list.
+        let requestKey = newChatCreateKey
+        let created = try await roster.request { sessionAuthority in
+            SessionCall(method: "session.create", params: [
+                "profile": .string(botName), "follow_profile_config": .bool(true),
+                sessionAuthority ? "request_id" : "idempotency_key": .string(requestKey),
+            ])
+        }
+        guard let runtime = created["session_id"]?.stringValue else {
+            throw Problem.undecodable(method: "session.create")
+        }
+        runtimeSessionID = runtime
+        replayCursor = ReplayCursor()
+        if let stored = created["stored_session_id"]?.stringValue {
+            sessionID = stored
+            roster.otherChatCreated(botName, chat: self, id: stored)
+        }
+        return runtime
+    }
+
+    /// The new chat got its stored id: it's kept under that from now on.
+    func rekeyOtherChat(_ key: String) {
+        guard isOtherBotChat, stableKey != key else { return }
+        stableKey = key
     }
 
     /// `messageID` is the message's submission id, the same on every try (`PromptSubmitContract`).
@@ -6713,7 +6963,7 @@ extension ConversationModel {
             beginRemoteTurn()
             Task { await readRemoteTurn() }
         }
-        connectionNote = nil
+        if connectionNote != nil { connectionNote = nil }
         if Self.turnEvents.contains(event.type) || event.type == "message.complete" {
             executionFence.event(event.executionGeneration, turn: live?.turn.id)
             turnGate.take()
@@ -7987,7 +8237,7 @@ extension ConversationModel {
     /// The access gateway refused the roster's socket: it waits for the sign-in and says nothing
     /// of reconnecting meanwhile (`docs/connecting-and-voice.md` §11.10).
     func botChatWaitsForSignIn() {
-        connectionNote = nil
+        if connectionNote != nil { connectionNote = nil }
     }
 
     /// The roster's socket is back: re-attach and catch up on what was missed.
@@ -8048,7 +8298,7 @@ extension ConversationModel {
             }
             let held = catchUpBuffer ?? []
             catchUpBuffer = nil
-            connectionNote = nil
+            if connectionNote != nil { connectionNote = nil }
             guard live != nil else {
                 // A transcript fetched moments ago (the socket connecting as the app starts) is
                 // current: only a real outage needs catching up. Idle either way: Up Next goes, by
@@ -8312,6 +8562,50 @@ struct BotChatMark: Equatable {
     }
 }
 
+// MARK: - Archive and Start Fresh (docs/bots-groups-skills.md §1.5)
+
+extension ConversationModel {
+    /// The chat was archived on Hermes and a new one takes its place: this one lets go of its
+    /// session and forgets what the device kept of it, so nothing brings the archived chat back.
+    /// Up Next stays: it's kept for the Bot, and its messages go to the new chat.
+    func letGoForFreshStart() async {
+        if let roster = gatewayRoster, let runtime = runtimeSessionID {
+            if (try? await roster.sessionAuthority()) == true {
+                if let subscription = attachedSubscriptionID {
+                    _ = try? await roster.request("session.detach", SessionMutation.detachParams(
+                        sessionID: runtime, subscriptionID: subscription, profile: gatewayProfile))
+                }
+            } else {
+                _ = try? await CheckpointsClient { method, params in try await roster.request(method, params) }.closeSession(sessionID: runtime)
+            }
+        }
+        runtimeSessionID = nil
+        attachedSubscriptionID = nil
+        cancelAll()
+        if let stableKey {
+            UserDefaults.standard.removeObject(forKey: "parts.\(stableKey)")
+            UserDefaults.standard.removeObject(forKey: "goal.\(stableKey)")
+        }
+        keptTurn = KeptTurn()
+        if let cacheKey { await TranscriptCache.removeNow(cacheKey) }
+    }
+
+    /// When this Bot's chat started fresh, for the divider at its top: only while the chat shows
+    /// nothing from before then.
+    var startedFreshAt: Date? {
+        guard let botName, let date = roster?.freshStarts[botName] else { return nil }
+        if let first = rawMessages.first?.timestamp, first < date.addingTimeInterval(-1) { return nil }
+        return date
+    }
+
+    /// The reply failed in a way sending again repeats (a refused key, a policy, no credit): a
+    /// Bot's chat offers to start fresh instead of Try Again.
+    func startsFresh(after failure: TurnFailure) -> Bool {
+        isBotChat && failure.provider == nil && failure.canRetry && !failure.mayResend
+            && failure.problem.id == "run.failed" && failure.problem.actions.isEmpty
+    }
+}
+
 /// A turn that ended badly, as shown under the transcript.
 struct TurnFailure: Equatable {
     let message: String
@@ -8357,6 +8651,28 @@ extension ConversationModel {
             }
         }
         if facts != widgetFacts { widgetFacts = facts }
+    }
+
+    /// The Bot widget's reply line follows the Bot Chat's newest finished answer
+    /// (`docs/bots-groups-skills.md` §1.1a). Rows change with every update, so it does nothing
+    /// until a newer answer has finished, and only then reads the shared store.
+    fileprivate func publishBotWidgetReply() {
+        #if os(iOS)
+        guard let botName, !isOtherBotChat, let roster else { return }
+        guard let turn = items.lastAssistantAnswer, let at = turn.finishedAt,
+              at != widgetReplyMark else { return }
+        widgetReplyMark = at
+        guard let target = BotWidget.Target(gatewayID: roster.botID, profile: botName) else { return }
+        let shared = PushShared.current
+        guard BotWidgetDirectoryStore(defaults: shared.defaults).read().bot(target) != nil else { return }
+        let showDetails = shared.preferences.showDetails
+        let store = BotWidgetReplyStore(defaults: shared.defaults)
+        let before = store.read(target: target, showDetails: showDetails)
+        store.write(turn.answer, at: at, target: target, writer: .app, showDetails: showDetails)
+        if before != store.read(target: target, showDetails: showDetails) {
+            Task { await BotWidgetReload.matching(target) }
+        }
+        #endif
     }
 
     /// How this chat's widgets reach the store and send their answers; one per chat.
@@ -8492,5 +8808,18 @@ extension ConversationModel {
         await widgets.announceClient(runtime: runtime, storedID: stored, text: text, profile: gatewayProfile) { method, params in
             try await roster.request(method, params)
         }
+    }
+}
+
+private extension Array where Element == TranscriptItem {
+    /// The newest assistant turn that finished with an answer.
+    var lastAssistantAnswer: AssistantTurn? {
+        for item in reversed() {
+            if case .assistant(let turn) = item, case .complete = turn.state,
+               !turn.answer.isEmpty, turn.finishedAt != nil {
+                return turn
+            }
+        }
+        return nil
     }
 }

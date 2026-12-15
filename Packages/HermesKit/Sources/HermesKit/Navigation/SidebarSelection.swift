@@ -13,6 +13,9 @@ public enum SidebarItem: Hashable, Sendable {
     case skills
     /// A Bot's Bot Chat, keyed by profile name.
     case bot(String)
+    /// One of a Bot's other chats, by profile name and stored session id; a nil id is a new chat
+    /// with that Bot, made on its first send (`docs/bots-groups-skills.md` §1.2b).
+    case botChat(String, String?)
     /// A hosted group chat, keyed by room id.
     case group(String)
     /// A project's home, keyed by project id (`docs/projects.md`).
@@ -32,6 +35,7 @@ public enum SidebarItem: Hashable, Sendable {
         case .library: "library"
         case .skills: "skills"
         case .bot(let name): "bot:\(name)"
+        case .botChat(let name, let id): "botChat:\(name)" + (id.map { ":\($0)" } ?? "")
         case .group(let id): "group:\(id)"
         case .project(let id): "project:\(id)"
         case .board(let id): "board:\(id)"
@@ -49,6 +53,10 @@ public enum SidebarItem: Hashable, Sendable {
         case ("library", _): self = .library
         case ("skills", _): self = .skills
         case ("bot", let name?): self = .bot(name)
+        case ("botChat", let rest?):
+            let ids = rest.split(separator: ":", maxSplits: 1).map(String.init)
+            guard let name = ids.first, !name.isEmpty else { return nil }
+            self = .botChat(name, ids.count > 1 ? ids[1] : nil)
         case ("group", let id?): self = .group(id)
         case ("project", let id?): self = .project(id)
         case ("board", let id?): self = .board(id)
@@ -92,6 +100,7 @@ public enum DetailRoute: Hashable, Sendable {
         switch selection {
         case nil where mode == .bots && hasBotMode: self = .botsHome
         case nil, .session, .bot: self = parentProject.map(DetailRoute.projectChat) ?? .chat
+        case .botChat: self = .chat
         case .tasks: self = .tasks
         case .needsYou: self = .needsYou
         case .feed: self = .feed

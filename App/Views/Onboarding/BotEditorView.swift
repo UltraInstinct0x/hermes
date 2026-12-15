@@ -50,6 +50,9 @@ struct BotEditorView: View {
     /// The fields hold the saved gateway already. Coming back from the Access page appears the
     /// form again, and filling it again would drop what was changed there, a new sign-in included.
     @State private var populated = false
+    /// Whether the gateway being edited has a key saved, read once when the form fills so the
+    /// Keychain isn't asked on every redraw. Without one, the key field asks for it again.
+    @State private var hasSavedKey = false
     /// Whether a VPN is up, for the words of a name that didn't resolve (`conn.dns`).
     @State private var route: RouteWatcher?
     @FocusState private var focusedField: Field?
@@ -90,7 +93,16 @@ struct BotEditorView: View {
            access.clientID.trimmingCharacters(in: .whitespaces).isEmpty || (access.typedSecret == nil && !access.hasSavedSecret) {
             return false
         }
-        return editingBot != nil || !apiKey.trimmingCharacters(in: .whitespaces).isEmpty
+        return keepsSavedKey || !apiKey.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// An empty key field keeps the saved key; with none saved, a key has to be typed.
+    private var keepsSavedKey: Bool {
+        editingBot != nil && hasSavedKey
+    }
+
+    private var keyPrompt: Text {
+        Text(keepsSavedKey ? "Unchanged" : "API_SERVER_KEY")
     }
 
     private var isInsecure: Bool {
@@ -162,9 +174,9 @@ struct BotEditorView: View {
                 HStack {
                     Group {
                         if revealsKey {
-                            TextField("API key", text: $apiKey, prompt: Text(editingBot == nil ? "API_SERVER_KEY" : "Unchanged"))
+                            TextField("API key", text: $apiKey, prompt: keyPrompt)
                         } else {
-                            SecureField("API key", text: $apiKey, prompt: Text(editingBot == nil ? "API_SERVER_KEY" : "Unchanged"))
+                            SecureField("API key", text: $apiKey, prompt: keyPrompt)
                         }
                     }
                     .focused($focusedField, equals: .key)
@@ -643,6 +655,7 @@ struct BotEditorView: View {
             focusedField = .address
             return
         }
+        hasSavedKey = app.apiKey(for: bot)?.isEmpty == false
         name = bot.name
         address = bot.baseURL.absoluteString
         accent = BotAccent(rawValue: bot.accent) ?? .gold
@@ -654,7 +667,7 @@ struct BotEditorView: View {
         }
         access = GatewayAccessDraft(
             bot.access, hasSavedSecret: app.accessSecret(for: bot) != nil, identity: app.clientIdentity(for: bot),
-            session: app.accessSession(for: bot)
+            session: app.accessSession(for: bot), savedHeaderNames: Set(app.accessHeaders(for: bot).keys)
         )
         sessionAddress = bot.baseURL
     }
@@ -663,7 +676,12 @@ struct BotEditorView: View {
     /// unless a new one was typed; and the addresses they go to.
     private func accessTrial(gateway url: URL) -> (credentials: GatewayAccessRegistry.Credentials?, addresses: [URL]) {
         let addresses = [url] + (botMode ? backendURL.map { [$0] } ?? [] : [])
-        return (access.credentials(savedSecret: savedAccessSecret), addresses)
+        return (access.credentials(savedSecret: savedAccessSecret, savedExtraHeaders: savedAccessHeaders), addresses)
+    }
+
+    /// The extra headers' saved values, for rows whose value wasn't typed again.
+    private var savedAccessHeaders: [String: String] {
+        editingBot.map { app.accessHeaders(for: $0) } ?? [:]
     }
 
     /// The saved service token secret, when no new one was typed.
@@ -676,13 +694,19 @@ struct BotEditorView: View {
         if let refusal = (error as? HermesError)?.accessRefusal {
             accessCheck = .refused(refusal, host: accessHost)
         } else {
-            accessCheck = error == nil && access.method != .none ? .passed : nil
+            accessCheck = error == nil && access.access != nil ? .passed : nil
         }
     }
 
     /// Check Again on the Access status card: checks the settings on screen, saving nothing.
     private func checkAccess() async {
         guard let url = normalizedURL else { return }
+        // A header row Save would refuse is left out of what's sent, so a check couldn't speak for it.
+        if let problem = access.extraHeadersProblem(savedExtraHeaders: savedAccessHeaders) {
+            accessCheck = nil
+            phase = .failed(Problem.accessDraft(problem))
+            return
+        }
         let key = checkedKey
         let trial = accessTrial(gateway: url)
         do {
@@ -706,6 +730,10 @@ struct BotEditorView: View {
         if access.method == .serviceToken, trial.credentials == nil {
             let problem = access.problem(savedSecret: savedAccessSecret)
             phase = .failed(Problem.accessDraft(problem ?? String(localized: "Check the service token in Access.")))
+            return
+        }
+        if let problem = access.extraHeadersProblem(savedExtraHeaders: savedAccessHeaders) {
+            phase = .failed(Problem.accessDraft(problem))
             return
         }
         phase = .checking
@@ -779,13 +807,14 @@ struct BotEditorView: View {
                     try app.updateBot(
                         bot, apiKey: typedKey.isEmpty ? nil : typedKey, backendCredential: credential,
                         accessSecret: access.typedSecret, certificate: access.identity,
-                        accessSession: .set(access.savedSession), editing: editingBot, botModeStop: botModeStop
+                        accessSession: .set(access.savedSession), accessHeaders: access.headerValues(saved: savedAccessHeaders),
+                        editing: editingBot, botModeStop: botModeStop
                     )
                 } else {
                     added = try app.addBot(
                         name: finalName, baseURL: url, apiKey: key, accent: accent, backend: link, backendCredential: credential,
                         access: access.access, accessSecret: access.typedSecret, certificate: access.identity,
-                        accessSession: access.savedSession
+                        accessSession: access.savedSession, accessHeaders: access.headerValues(saved: [:])
                     )
                     if let botModeStop, let added { app.workspaces[added.id]?.roster?.stayStopped(botModeStop) }
                 }

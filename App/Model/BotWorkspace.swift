@@ -206,9 +206,12 @@ final class BotWorkspace: Identifiable {
             if case .session(let key) = selection { lastChatKey = key }
             if selection == nil { lastChatKey = nil }
             navigation.selectionChanged(to: selection, keepsPlace: keepsPlace, fromProject: openingFromProject)
+            selected.select(selection)
             openSelection()
         }
     }
+    /// The selection as the sidebar's rows read it, one row at a time (`SelectionTracker`).
+    let selected = SelectionTracker()
     /// Whether the selected screen is on screen and when a compact window pushes it
     /// (`docs/design-to-swiftui.md` §6).
     private(set) var navigation = CompactNavigation()
@@ -252,6 +255,8 @@ final class BotWorkspace: Identifiable {
     private func openSelection() {
         let bot: String? = if navigation.showsDetail, case .bot(let name) = selection { name } else { nil }
         if roster?.openBot != bot { roster?.openBot = bot }
+        let chat: String? = if navigation.showsDetail, case .botChat(let name, let id) = selection { BotChats.key(name, chatID: id) } else { nil }
+        if roster?.openChatKey != chat { roster?.openChatKey = chat }
         if let key = unread.openKey {
             activity.opened(key)
             // Marked unread by hand: opening it clears the dot (`docs/inbox.md` §4).
@@ -327,6 +332,21 @@ final class BotWorkspace: Identifiable {
         } else {
             reselect(item)
         }
+    }
+
+    /// When a notice or chat link last chose what this gateway shows (`docs/notifications.md` §3).
+    @ObservationIgnored private var openedFromOutsideAt: ContinuousClock.Instant?
+
+    /// A notice or chat link is choosing what to show: a window's restored selection, which the
+    /// Mac can hand over after the tap, must not replace it.
+    func openedFromOutside() {
+        openedFromOutsideAt = .now
+    }
+
+    /// Whether a window restoring its last selection should leave it alone, because a notice or
+    /// link chose what to show while the app was starting (its wait ends within 30 s).
+    var keepsOutsideChoice: Bool {
+        openedFromOutsideAt.map { .now - $0 < .seconds(45) } ?? false
     }
 
     /// The gateway answered (or gave up): the detail resolves what the window opened on again,
@@ -792,9 +812,41 @@ final class BotWorkspace: Identifiable {
         case .bot(let name):
             if let roster { return roster.conversation(for: name) }
             return draft
+        case .botChat(let name, let id):
+            if let roster { return roster.chatConversation(name, chatID: id) }
+            return draft
         default:
             return draft
         }
+    }
+
+    /// A new chat with a Bot got its id from Hermes: the selection follows it, in place
+    /// (`docs/bots-groups-skills.md` §1.2b).
+    func otherChatCreated(_ name: String, id: String) {
+        guard selection == .botChat(name, nil) else { return }
+        reselect(.botChat(name, id))
+    }
+
+    /// The Bot whose chat is open, for ⌘N's New Chat with <Bot> (`docs/bots-groups-skills.md` §1.2b).
+    var openBotName: String? {
+        switch selection {
+        case .bot(let name), .botChat(let name, _): name
+        default: nil
+        }
+    }
+
+    /// A fresh chat with a Bot. Nothing is made on Hermes until the first send, so opening it
+    /// and leaving never adds an empty chat.
+    func startChat(with name: String) {
+        sidebarMode = .bots
+        pick(.botChat(name, nil))
+        composerFocusRequest = roster?.chatConversation(name, chatID: nil).id
+    }
+
+    /// A chat was archived or deleted: its screen goes back to the Bot Chat.
+    func otherChatRemoved(_ name: String, id: String) {
+        guard selection == .botChat(name, id) else { return }
+        reselect(.bot(name))
     }
 
     /// A chat this window already has open, by its id (an Inspector tab's own window).
@@ -922,6 +974,7 @@ final class BotWorkspace: Identifiable {
         var all = conversations.map { ($0.key, $0.value) }
         if let roster {
             all += roster.botConversations.map { (UnreadStore.botKey($0.key), $0.value) }
+            all += roster.loadedChatConversations.map { ($0.key, $0.value) }
         }
         return all
     }
@@ -932,15 +985,24 @@ final class BotWorkspace: Identifiable {
         if let roster, let bot = roster.profiles.first(where: { $0.canonicalSession?.id == id || $0.canonicalSession?.resolvedID == id }) {
             return UnreadStore.botKey(bot.name)
         }
+        // Another of a Bot's chats: its line goes to that chat's row (`docs/bots-groups-skills.md` §1.2b).
+        if let roster {
+            for (name, chats) in roster.otherChats where chats.contains(where: { $0.id == id }) {
+                return BotChats.key(name, chatID: id)
+            }
+        }
         return allSessions.first { $0.id == id || $0.stableID == id }?.stableID ?? id
     }
+
+    /// The sidebar's rows in order on the Mac, which is never compact (`MacDebugDriver`).
+    var sidebarOrder: [SidebarItem] { sidebarOrder(compact: false) }
 
     /// The sidebar's rows in order: the group chats and Bots in Bots mode, else the chats.
     func sidebarOrder(compact: Bool) -> [SidebarItem] {
         if filtersBots {
             let query = searchText.trimmingCharacters(in: .whitespaces)
             return inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.map { .group($0.id) }
-                + inboxBots.filter { $0.matchesInboxQuery(query) }.map { .bot($0.name) }
+                + inboxBots.filter { botMatches($0, query: query) }.map { .bot($0.name) }
         }
         return inboxSessions(matching: effectiveChatFilter(compact: compact)).map { .session($0.stableID) }
     }
@@ -1037,6 +1099,16 @@ final class BotWorkspace: Identifiable {
     /// Mac the sidebar comes out beside it.
     func showChatList() {
         sidebarMode = .chats
+        navigation.dismiss()
+        chatListRequests += 1
+    }
+
+    /// All Chats from a Bot's title menu (`docs/bots-groups-skills.md` §1.2b): the Bots list with
+    /// that Bot unfolded. On iPhone the list comes back over the chat; on iPad and Mac the sidebar
+    /// comes out beside it. No sheet.
+    func showAllChats(of name: String) {
+        roster?.chatFolds.setOpen(name, true)
+        sidebarMode = .bots
         navigation.dismiss()
         chatListRequests += 1
     }
@@ -1814,6 +1886,8 @@ final class BotWorkspace: Identifiable {
     /// that went away, so the app says so and comes back by itself. A Mac app behind other apps
     /// checks every 2 minutes, and again as it comes to the front (`cameToFront`).
     @ObservationIgnored private var keeper: Task<Void, Never>?
+    /// Whether the keeper runs, so a failure it retries is on its way back (`docs/notifications.md` §3).
+    var keepsConnected: Bool { keeper != nil }
     private static let healthInterval: Double = 30
     private static let healthIntervalInBack: Double = 120
     @ObservationIgnored private var lastHealthCheck = Date.distantPast
@@ -2078,5 +2152,57 @@ extension Array where Element == TranscriptItem {
             if case .user(let entry) = item, !entry.text.isEmpty { return entry.text }
         }
         return nil
+    }
+}
+
+/// Which sidebar row is selected, as the rows read it (`docs/inbox.md` §2): each row follows a
+/// box of its own, so picking a row redraws the row it leaves and the row it lights, not every row
+/// in the list. Views that show the selected screen still read `BotWorkspace.selection`.
+final class SelectionTracker {
+    /// One row's share of the selection.
+    @Observable final class Box {
+        fileprivate(set) var isSelected = false
+    }
+
+    private var boxes = RowSlots<SidebarItem?, Box>()
+    private var current: SidebarItem?
+
+    /// Whether `item` is selected, followed for that row alone. `nil` is All Bots.
+    func isSelected(_ item: SidebarItem?) -> Bool {
+        box(item).isSelected
+    }
+
+    private func box(_ item: SidebarItem?) -> Box {
+        boxes.slot(for: item) {
+            let box = Box()
+            box.isSelected = item == current
+            return box
+        }
+    }
+
+    fileprivate func select(_ item: SidebarItem?) {
+        guard item != current else { return }
+        boxes.move(\.isSelected, from: .some(current), to: .some(item))
+        current = item
+    }
+
+    /// Chats, Bots and group chats that left the lists drop their boxes (`UnreadStore`'s pruning,
+    /// with the same row keys). Every other row is one of a handful and keeps its box.
+    func prune(keeping keys: Set<String>) {
+        boxes.prune(keeping: []) { item, _ in
+            guard item != current, let key = item.flatMap(Self.rowKey) else { return true }
+            return keys.contains(key)
+        }
+    }
+
+    /// The row key (`UnreadStore`'s) of a chat, a Bot, a Bot's chat or a group chat.
+    private static func rowKey(_ item: SidebarItem) -> String? {
+        switch item {
+        case .session(let key): key
+        case .bot(let name): UnreadStore.botKey(name)
+        case .botChat(let name, let id): BotChats.key(name, chatID: id)
+        case .group(let id): UnreadStore.groupKey(id)
+        default: nil
+        }
     }
 }

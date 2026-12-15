@@ -28,8 +28,15 @@ set -euo pipefail
 umask 022
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ASC_BYPASS_KEYCHAIN=1
 cd "$(dirname "$0")/.."
-# Builds share the Mac with other work, so they use at most half its cores.
-JOBS=$(( $(sysctl -n hw.ncpu) / 2 )); [ "$JOBS" -ge 1 ] || JOBS=1
+# A GitHub Actions runner is a machine of its own with only a few cores, and the release has to fit
+# its job timeout, so it builds with all of them. On a Mac shared with other work, builds use at most
+# half its cores.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  JOBS=$(sysctl -n hw.ncpu)
+else
+  JOBS=$(( $(sysctl -n hw.ncpu) / 2 ))
+fi
+[ "$JOBS" -ge 1 ] || JOBS=1
 
 IOS=1 MAC=1 DRY_RUN=0
 BUILD_NUMBER="$(date -u +%y%m%d%H%M)"
@@ -50,17 +57,23 @@ TEAM_ID="29ZNGBT83H"
 BUNDLE_ID="co.caffeinatedcode.hermes"
 ASC_APP_ID="6822000332"
 APP_GROUP="group.co.caffeinatedcode.hermes"
-# App Store profiles on Distribution P6CMUV82AA, by bundle id: the app and its push extensions
-# (docs/notifications.md). The iOS archive signs with them by hand (project.yml, Release). The app's
-# carries the iCloud key-value entitlement (hidden plugins sync, docs/plugins.md §9.3).
+# App Store profiles on Distribution P6CMUV82AA, by bundle id: the app, its push extensions
+# (docs/notifications.md) and the share extension (docs/composer.md §8). The iOS archive signs
+# with them by hand (project.yml, Release). The app's carries the iCloud key-value entitlement
+# (hidden plugins sync, docs/plugins.md §9.3).
 IOS_PROFILES=(
   "$BUNDLE_ID|Hermes App Store iCloud"
   "$BUNDLE_ID.NotificationService|Hermes Notifications App Store"
   "$BUNDLE_ID.NotificationContent|Hermes Requests App Store"
   "$BUNDLE_ID.Widgets|Hermes Widgets App Store"
+  "$BUNDLE_ID.Share|Hermes Share App Store"
 )
-# The Mac app's Developer ID profile, for the same iCloud key-value entitlement (project.yml, Release).
+# The Mac app's Developer ID profile, for the same iCloud key-value entitlement, and its Share
+# extension's (docs/composer.md §8.6); both allow the team-prefixed App Group the two share
+# (project.yml, Release).
 MAC_PROFILE="Hermes Developer ID"
+MAC_SHARE_PROFILE="Hermes Share Developer ID"
+MAC_SHARE_GROUP="$TEAM_ID.$BUNDLE_ID"
 PROFILES_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 INFISICAL_PROJECT="2afda67b-d54c-4256-808e-a6027fc22c15"
 ESCROW="/shared/apple/signing-caf73-20261005-e4rd77v8r4"
@@ -216,6 +229,10 @@ ORIGINAL_KEYCHAINS=()
 while IFS= read -r line; do ORIGINAL_KEYCHAINS+=("$(echo "$line" | tr -d '" ')"); done < <(security list-keychains -d user)
 ORIGINAL_DEFAULT="$(security default-keychain -d user 2>/dev/null | tr -d '" ' || true)"
 INSTALLED_PROFILES="$WORK/installed-profiles.txt"
+# 1 while CHANGELOG.md carries this build's section uncommitted (staged for the app bundle, below),
+# so a release that stops early leaves the checkout as it found it.
+STAGED_CHANGELOG=0
+PREVIOUS_TAG=""
 cleanup() {
   if [ "$CI_RELEASE" = 1 ]; then
     security delete-keychain "$KEYCHAIN" 2>/dev/null || true
@@ -239,6 +256,7 @@ cleanup() {
   if [ -f "$INSTALLED_PROFILES" ]; then
     while IFS= read -r installed; do [ -n "$installed" ] && rm -f "$installed"; done < "$INSTALLED_PROFILES"
   fi
+  if [ "$STAGED_CHANGELOG" = 1 ]; then git checkout -- CHANGELOG.md 2>/dev/null || true; fi
   find "$WORK" -type f -exec rm -P -f {} + 2>/dev/null || true
   rm -rf "$WORK"
   ci_shred_secrets
@@ -357,9 +375,10 @@ archive() { # <iOS|macOS>
   log "archive $1"
   # Both sign by hand with the escrowed identities, so no development certificate is ever minted:
   # iOS with project.yml's App Store profiles (push needs the production aps-environment), the Mac
-  # with Developer ID and project.yml's Developer ID profile (the iCloud key-value entitlement needs
-  # one), re-signed after export below. The profile stays set on the app target alone: given here,
-  # it would reach every target the archive builds, and not all of them can take a profile.
+  # with Developer ID and project.yml's Developer ID profiles (the iCloud key-value entitlement and
+  # the Share extension's App Group need them), re-signed after export below. Each profile stays set
+  # on its own target: given here, it would reach every target the archive builds, and not all of
+  # them can take a profile.
   local style=()
   [ "$1" = macOS ] && style=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$DEVID_SHA")
   "${XCB[@]}" archive -project Hermes.xcodeproj -scheme Hermes -configuration Release \
@@ -369,9 +388,11 @@ archive() { # <iOS|macOS>
     || { grep -m 20 -E "error:" "$OUT/archive-$1.log" || true; exit 1; }
 }
 
-assert_release_app() { # <Info.plist> <binary> — the real app, never the demo build
+assert_release_app() { # <Info.plist> <binary> <CHANGELOG.md> — the real app, never the demo build
   [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1")" = "$BUNDLE_ID" ] || { echo "wrong bundle id in $1"; exit 1; }
   [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$1")" = "$BUILD_NUMBER" ] || { echo "wrong build number in $1"; exit 1; }
+  # What's New reads this build's own section from the changelog the app ships with.
+  grep -qF "### Build $BUILD_NUMBER " "$3" || { echo "$3 has no section for build $BUILD_NUMBER"; exit 1; }
   local text
   text="$(strings "$2")" || { echo "couldn't read the strings in $2"; exit 1; }
   if grep -q HERMES_BOOTSTRAP <<<"$text"; then echo "demo bootstrap compiled into a Release build"; exit 1; fi
@@ -400,6 +421,20 @@ expect() { # <bundle> <key path> <value>
   [ "$(entitlement "$1" "$2")" = "$3" ] || { echo "$(basename "$1"): $2 isn't $3"; exit 1; }
 }
 
+# --- Changelog in the app (docs/releasing.md §Changelog in the app) --------------------------------
+# What's New and Version History read the CHANGELOG.md the app ships with (docs/onboarding.md §5), so
+# this build's section goes in before archiving. It stays uncommitted until the tag is made (below);
+# the cleanup restores the file when the release stops before that. The notes run from the release
+# before this one to HEAD (public TestFlight, GitHub release, CHANGELOG).
+if [ $DRY_RUN = 0 ]; then git fetch --quiet --tags origin main; fi
+PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "v$VERSION-$BUILD_NUMBER" HEAD 2>/dev/null || true)"
+if [ $IOS = 1 ] || [ $MAC = 1 ]; then
+  log "changelog: build $BUILD_NUMBER since ${PREVIOUS_TAG:-the first commit}"
+  git diff --quiet -- CHANGELOG.md || { echo "CHANGELOG.md has uncommitted changes; release from a clean checkout"; exit 1; }
+  STAGED_CHANGELOG=1
+  python3 -I Scripts/release_notes.py changelog "$VERSION" "$BUILD_NUMBER" "$PREVIOUS_TAG"
+fi
+
 # --- iOS → TestFlight ----------------------------------------------------------------------------
 if [ $IOS = 1 ]; then
   log "App Store profiles"
@@ -414,7 +449,7 @@ if [ $IOS = 1 ]; then
 
   archive iOS
   APP="$OUT/Hermes-iOS.xcarchive/Products/Applications/Hermes.app"
-  assert_release_app "$APP/Info.plist" "$APP/Hermes"
+  assert_release_app "$APP/Info.plist" "$APP/Hermes" "$APP/CHANGELOG.md"
 
   ios_options() { # <export|upload>
     cat > "$OUT/ExportOptions-iOS-$1.plist" <<EOF
@@ -449,8 +484,8 @@ EOF
     expect "$bundle" com.apple.security.application-groups:0 "$APP_GROUP"
     expect "$bundle" keychain-access-groups:0 "$TEAM_ID.$BUNDLE_ID.push"
   done
-  [ "$(ls -d "$PAYLOAD"/PlugIns/*.appex | wc -l | tr -d ' ')" = 3 ] || { echo "expected 3 extensions"; exit 1; }
-  echo "push entitlements ok (app + 3 extensions)"
+  [ "$(ls -d "$PAYLOAD"/PlugIns/*.appex | wc -l | tr -d ' ')" = 4 ] || { echo "expected 4 extensions"; exit 1; }
+  echo "push entitlements ok (app + 4 extensions)"
   # Pairing codes are universal links on hermesapp.dev (docs/connecting-and-voice.md §2): without
   # this the Camera opens them in Safari instead of Hermes.
   expect "$PAYLOAD" com.apple.developer.associated-domains:0 applinks:hermesapp.dev
@@ -475,10 +510,12 @@ fi
 
 # --- macOS → notarized DMG + Sparkle ---------------------------------------------------------------
 if [ $MAC = 1 ]; then
-  log "Developer ID profile"
+  log "Developer ID profiles"
   mkdir -p "$PROFILES_DIR"
   install_profile "$MAC_PROFILE" provisionprofile
   echo " → $BUNDLE_ID"
+  install_profile "$MAC_SHARE_PROFILE" provisionprofile
+  echo " → $BUNDLE_ID.Share"
   archive macOS
   log "export macOS (Developer ID)"
   cat > "$OUT/ExportOptions-macOS.plist" <<EOF
@@ -490,14 +527,17 @@ if [ $MAC = 1 ]; then
   <key>teamID</key><string>$TEAM_ID</string>
   <key>signingStyle</key><string>manual</string>
   <key>signingCertificate</key><string>$DEVID_SHA</string>
-  <key>provisioningProfiles</key><dict><key>$BUNDLE_ID</key><string>$MAC_PROFILE</string></dict>
+  <key>provisioningProfiles</key><dict>
+    <key>$BUNDLE_ID</key><string>$MAC_PROFILE</string>
+    <key>$BUNDLE_ID.Share</key><string>$MAC_SHARE_PROFILE</string>
+  </dict>
 </dict></plist>
 EOF
   "${XCB[@]}" -exportArchive -archivePath "$OUT/Hermes-macOS.xcarchive" -exportPath "$OUT/mac" \
     -exportOptionsPlist "$OUT/ExportOptions-macOS.plist" > "$OUT/export-macOS.log" 2>&1 \
     || { grep -m 20 -E "error" "$OUT/export-macOS.log" || true; exit 1; }
   APP="$OUT/mac/Hermes.app"
-  assert_release_app "$APP/Contents/Info.plist" "$APP/Contents/MacOS/Hermes"
+  assert_release_app "$APP/Contents/Info.plist" "$APP/Contents/MacOS/Hermes" "$APP/Contents/Resources/CHANGELOG.md"
   [ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$APP/Contents/Info.plist")" != "" ] || { echo "no SUFeedURL"; exit 1; }
 
   # Sparkle's nested code loses Hardened Runtime through -exportArchive; re-sign inside-out, never --deep.
@@ -509,21 +549,38 @@ EOF
     # bash 3.2 (macOS) treats an empty array as unbound under set -u, hence the +-expansion.
     codesign --force --options runtime --timestamp ${extra[@]+"${extra[@]}"} --sign "$DEVID_SHA" "$component"
   done
+  # The Share extension (docs/composer.md §8.6) goes before the app that seals it, keeping its own
+  # entitlements: the sandbox, read-only access to what was shared and the App Group.
+  SHARE_APPEX="$APP/Contents/PlugIns/HermesMacShare.appex"
+  [ -d "$SHARE_APPEX" ] || { echo "Hermes.app: no HermesMacShare.appex"; exit 1; }
+  [ "$(ls -d "$APP"/Contents/PlugIns/*.appex | wc -l | tr -d ' ')" = 1 ] || { echo "expected 1 Mac extension"; exit 1; }
+  codesign --force --options runtime --timestamp --preserve-metadata=entitlements --sign "$DEVID_SHA" "$SHARE_APPEX"
   codesign --force --options runtime --timestamp --preserve-metadata=entitlements,requirements,flags --sign "$DEVID_SHA" "$APP"
   codesign --verify --deep --strict "$APP"
+  embedded_profile() { # <bundle> <profile name> — the bundle embeds the Developer ID profile so named
+    local embedded
+    [ -f "$1/Contents/embedded.provisionprofile" ] || { echo "$(basename "$1"): no embedded.provisionprofile"; exit 1; }
+    embedded="$(security cms -D -i "$1/Contents/embedded.provisionprofile" 2>/dev/null | plutil -extract Name raw -o - - 2>/dev/null || true)"
+    [ "$embedded" = "$2" ] || { echo "$(basename "$1"): the embedded profile isn't \"$2\""; exit 1; }
+  }
   # Hidden plugins sync through iCloud key-value storage (docs/plugins.md §9.3): the re-signed app
   # keeps the entitlement, and embeds the Developer ID profile that allows it, or it won't launch.
-  [ -f "$APP/Contents/embedded.provisionprofile" ] || { echo "Hermes.app: no embedded.provisionprofile"; exit 1; }
-  embedded="$(security cms -D -i "$APP/Contents/embedded.provisionprofile" 2>/dev/null | plutil -extract Name raw -o - - 2>/dev/null || true)"
-  [ "$embedded" = "$MAC_PROFILE" ] || { echo "Hermes.app: the embedded profile isn't \"$MAC_PROFILE\""; exit 1; }
+  embedded_profile "$APP" "$MAC_PROFILE"
+  embedded_profile "$SHARE_APPEX" "$MAC_SHARE_PROFILE"
   expect "$APP" com.apple.developer.ubiquity-kvstore-identifier "$TEAM_ID.$BUNDLE_ID"
   # The microphone entitlement comes from a build setting (project.yml); it must survive the file.
   expect "$APP" com.apple.security.device.audio-input true
   echo "iCloud key-value entitlement ok (macOS, $MAC_PROFILE)"
+  # The app and its Share extension hand shares over through the team-prefixed App Group.
+  expect "$APP" com.apple.security.application-groups:0 "$MAC_SHARE_GROUP"
+  expect "$SHARE_APPEX" com.apple.security.application-groups:0 "$MAC_SHARE_GROUP"
+  expect "$SHARE_APPEX" com.apple.security.app-sandbox true
+  expect "$SHARE_APPEX" com.apple.security.files.user-selected.read-only true
+  echo "Share menu ok (macOS, $MAC_SHARE_PROFILE, App Group $MAC_SHARE_GROUP)"
   # The loader must find the embedded framework (the trap that once shipped dead DMGs).
   RPATHS="$(otool -l "$APP/Contents/MacOS/Hermes" | awk '/LC_RPATH/ {getline; getline; print $2}')"
   case "$RPATHS" in *"@executable_path/../Frameworks"*) ;; *) echo "missing @executable_path/../Frameworks rpath"; exit 1 ;; esac
-  for component in "$APP" "$SPARKLE" "$SV/XPCServices/Installer.xpc" "$SV/Autoupdate"; do
+  for component in "$APP" "$SHARE_APPEX" "$SPARKLE" "$SV/XPCServices/Installer.xpc" "$SV/Autoupdate"; do
     flags="$(codesign -dvv "$component" 2>&1 || true)"
     case "$flags" in *"runtime"*) ;; *) echo "no Hardened Runtime on $component"; exit 1 ;; esac
     case "$flags" in *"TeamIdentifier=$TEAM_ID"*) ;; *) echo "not signed by team $TEAM_ID: $component"; exit 1 ;; esac
@@ -602,12 +659,6 @@ EOF
   fi
 fi
 
-# The release before this one: notes run from it to HEAD (public TestFlight, GitHub release, CHANGELOG).
-if [ $DRY_RUN = 0 ]; then
-  git fetch --quiet --tags origin main
-  PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "v$VERSION-$BUILD_NUMBER" HEAD 2>/dev/null || true)"
-fi
-
 # --- iOS → public TestFlight (docs/releasing.md §Public TestFlight) ------------------------------------
 # Every release goes to the "Public Beta" group and to beta review too (Vedran, 2026-10-20). Runs after
 # the Mac so the build has processed meanwhile. A refusal (a build already waiting for review, a
@@ -660,6 +711,8 @@ if [ $DRY_RUN = 0 ]; then
     github gh release create "$TAG" --repo "$SOURCE_REPO" --target "$(git rev-parse HEAD)" ${PRERELEASE[@]+"${PRERELEASE[@]}"} \
       --title "Hermes $VERSION$([ $BETA = 1 ] && echo ' beta') ($BUILD_NUMBER)" --notes-file "$OUT/release-notes.md"
     # The changelog commit lands after the tag, so the next release's notes skip it ("Changelog:").
+    # The section is already in place from before archiving; this adds it for a release that built
+    # nothing, and adds nothing twice.
     python3 -I Scripts/release_notes.py changelog "$VERSION" "$BUILD_NUMBER" "$PREVIOUS_TAG"
     if git diff --quiet -- CHANGELOG.md; then
       echo "source: CHANGELOG.md already has build $BUILD_NUMBER"
@@ -674,6 +727,7 @@ if [ $DRY_RUN = 0 ]; then
         PUSH_REMOTE="https://github.com/$SOURCE_REPO.git"
       fi
       git "${GIT_ID[@]}" commit --quiet -m "Changelog: Hermes $VERSION beta ($BUILD_NUMBER)" -- CHANGELOG.md
+      STAGED_CHANGELOG=0
       CHANGELOG_COMMIT="$(git rev-parse HEAD)"
       # main usually moves during a release: replay the commit on the newest main in a clean worktree
       # (this checkout carries the test run's Package.resolved), and try a second time if it moves again.

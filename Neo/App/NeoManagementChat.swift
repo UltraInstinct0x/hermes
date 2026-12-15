@@ -18,7 +18,7 @@ extension ConversationModel {
         neoAutoArchive = false
         Task { [weak self] in
             do {
-                try await backend.archiveSession(storedSessionID: sessionID, profile: profile)
+                try await backend.setArchived(true, storedSessionID: sessionID, profile: profile)
                 workspace.removeAutoArchivedSession(key)
             } catch {
                 guard let self else { return }

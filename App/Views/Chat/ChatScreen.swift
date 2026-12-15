@@ -86,21 +86,23 @@ struct ChatScreen: View {
 
     /// The Team opens in the Inspector's Team tab; on iPhone a helper still pushes its own page.
     private var helperNavigator: HelperNavigator {
-        let store = conversation.helpers
-        let inspector = conversation.inspector
+        let conversation = conversation
         let helpersInInspector = isWide
+        // The Inspector is asked for only when a helper opens, so drawing the chat never makes one.
         return HelperNavigator(
+            chat: ObjectIdentifier(conversation),
+            opensInInspector: helpersInInspector,
             openTeam: { id in
-                store.pushedHelper = nil
-                store.shownHelper = nil
-                inspector.openTeam(id)
+                conversation.helpers.pushedHelper = nil
+                conversation.helpers.shownHelper = nil
+                conversation.inspector.openTeam(id)
             },
             openHelper: { helperID, teamID in
                 if helpersInInspector {
-                    store.shownHelper = helperID
-                    inspector.openTeam(teamID)
+                    conversation.helpers.shownHelper = helperID
+                    conversation.inspector.openTeam(teamID)
                 } else {
-                    store.pushedHelper = helperID
+                    conversation.helpers.pushedHelper = helperID
                 }
             }
         )
@@ -145,6 +147,9 @@ struct ChatScreen: View {
                     .onTapGesture { botCards?.setOpen(false) }
                     .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { _ in botCards?.setOpen(false) })
                     .accessibilityHidden(true)
+                // Typing closes them too. Only while they're open: watching the draft from the
+                // screen itself redrew the whole chat on every keystroke (`docs/chat.md` §3c).
+                DraftWatcher(conversation: conversation) { botCards?.setOpen(false) }
             }
         }
         // The Mac never opens the cards' panel (`BotCardsPlacement`), so it skips the global
@@ -183,6 +188,12 @@ struct ChatScreen: View {
                         .zIndex(1)
                         .transition(.opacity)
                 }
+                // The archive under way (`startFreshToast`, `docs/bots-groups-skills.md` §1.5).
+                if let roster, let name = conversation.botName, roster.isStartingFresh(name) {
+                    StartFreshToast()
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 // ⌘F: find in the loaded chat (`docs/search.md` §2).
                 if conversation.findText != nil {
                     FindInChatBar(conversation: conversation)
@@ -190,6 +201,7 @@ struct ChatScreen: View {
                 }
             }
             .animation(.snappy(duration: 0.2), value: conversation.findText == nil)
+            .animation(.snappy(duration: 0.2), value: conversation.botName.map { roster?.isStartingFresh($0) == true } == true)
             .animation(.easeOut(duration: 0.2), value: botCards?.isShown == true)
         }
         // The panel lies over the chat and never sizes it: a list taller than the room would
@@ -199,7 +211,6 @@ struct ChatScreen: View {
         #if !os(macOS)
         .overlay { botCardsLayer }
         #endif
-        .onChange(of: conversation.draft) { closeBotCardsPanel() }
         .onChange(of: composerFocused) { _, focused in
             if focused { closeBotCardsPanel() }
         }
@@ -211,7 +222,7 @@ struct ChatScreen: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         #endif
         .environment(\.helperNavigator, helperNavigator)
-        .environment(\.inspectorModel, conversation.inspector)
+        .environment(\.chatInspector, ChatInspector(conversation: conversation))
         .modifier(HelperPresentation(conversation: conversation, workspace: workspace, navigator: helperNavigator))
         #if os(macOS)
         // The Inspector makes the chat a split view column, sized by AppKit from the chat's
@@ -231,20 +242,7 @@ struct ChatScreen: View {
         #endif
         // Review, Undo, the timeline and the off state (`docs/checkpoints.md`).
         .modifier(CheckpointSheets(model: conversation.checkpoints))
-        // A turn's Changes row where the Inspector isn't beside the chat (`docs/chat.md` §1).
-        .sheet(item: Binding(get: { conversation.inspector.changesSheet }, set: { conversation.inspector.changesSheet = $0 })) { target in
-            TurnChangesSheet(target: target, changes: { conversation.changes(forTurn: $0) }) { path in
-                // The sheet goes first: the Inspector's own sheet rises once it's down.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(450))
-                    conversation.inspector.openFile(path)
-                }
-            }
-        }
-        // The screen stays as chats change: each chat's Inspector learns where it shows.
-        .task(id: "\(ObjectIdentifier(conversation).hashValue)-\(usesInspectorPanel)") {
-            conversation.inspector.showsAsPanel = usesInspectorPanel
-        }
+        .modifier(ChatInspectorHooks(conversation: conversation, usesPanel: usesInspectorPanel))
         // Hermes asks before switching to an expensive model (`config.set` → `confirm_required`).
         .alert(
             String(localized: "Switch to \(ModelNames.display(conversation.modelConfirmation?.selection.model ?? ""))?"),
@@ -258,6 +256,7 @@ struct ChatScreen: View {
         }
         // /restart while replies run on the gateway asks first (`alertRestartRunning`).
         .restartWarning($conversation.pendingRestart)
+        .modifier(StartFreshAlerts(roster: roster, botName: conversation.botName, botTitle: conversation.botName.flatMap(conversation.botTitle)))
         #if os(macOS)
         // The Mac reads the chat's size only at the cards' breakpoints (`BotCardsPlacement`), so
         // it keeps just those: the exact size changed on every frame of a sidebar or Inspector
@@ -371,21 +370,23 @@ struct ChatScreen: View {
         // screen (Mac) counts as leaving: its polling stops until the chat is back.
         .task(id: "\(conversation.id)-\(isActive)") {
             guard isActive else { return }
-            let inspector = conversation.inspector
             let shown = conversation
-            inspector.chatOnScreen()
+            shown.inspectorIfLoaded?.chatOnScreen()
             // While it shows, its background processes are looked at every 5 s (`docs/background-processes.md`
             // §1) and a turn going on elsewhere every 10 s.
             shown.screenChanged(shown: true)
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
             shown.screenChanged(shown: false)
-            inspector.chatLeftScreen()
+            shown.inspectorIfLoaded?.chatLeftScreen()
         }
-        // Whether the Bot's ··· menu offers Open Screen: asked once the chat shows and Bot Mode is up
-        // (`docs/inspector.md` §2.6); starts and stops elsewhere arrive as `display.status`.
-        .task(id: "\(conversation.id)-\(roster?.isConnected == true)") {
-            guard roster?.isConnected == true else { return }
-            await conversation.inspector.screenController().refreshStatus()
+        // Whether the Bot's ··· menu offers Open Screen: asked once the chat has stayed on screen
+        // a moment with Bot Mode up (`docs/inspector.md` §2.6), so flicking through chats asks
+        // nothing and makes no Inspector; starts and stops elsewhere arrive as `display.status`.
+        .task(id: screenStatusTaskID) {
+            guard asksScreenStatus else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            await conversation.refreshScreenStatus()
         }
         .task(id: "\(conversation.id)-\(isActive)") {
             guard isActive, workspace.voiceModeRequested else { return }
@@ -669,8 +670,8 @@ struct ChatScreen: View {
                             .transition(ComposerView.rowAppears)
                     }
                     // iPhone and iPad portrait: the Inspector's pill (`inspectorPill`) above the composer.
-                    if !usesInspectorPanel, !conversation.inspector.tabs.isEmpty, !conversation.inspector.isPresented {
-                        InspectorPill(inspector: conversation.inspector)
+                    if !usesInspectorPanel, let inspector = conversation.shownInspector, !inspector.tabs.isEmpty, !inspector.isPresented {
+                        InspectorPill(inspector: inspector)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .transition(ComposerView.rowAppears)
                     }
@@ -824,6 +825,10 @@ struct ChatScreen: View {
     }
 
     /// The open panel's layer, which reaches under the bars.
+    /// The Bot Screen's status is asked while the chat shows with Bot Mode up (`docs/inspector.md` §2.6).
+    private var asksScreenStatus: Bool { isActive && roster?.isConnected == true }
+    private var screenStatusTaskID: String { "\(conversation.id)-\(asksScreenStatus)" }
+
     private var botCardsLayer: some View {
         Color.clear
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { botCardsLayerFrame = $0 }
@@ -896,11 +901,23 @@ struct ChatScreen: View {
     private var botMenu: some View {
         Menu {
             if let roster, let name = conversation.botName {
-                if let bot = roster.bot(named: name) {
+                if conversation.isOtherBotChat {
+                    // Another chat's own actions first, then the Bot's (`docs/bots-groups-skills.md` §1.2b).
+                    if let id = BotChats.parse(key: conversation.stableKey ?? "")?.chatID,
+                       let chat = roster.otherChats[name]?.first(where: { $0.id == id }) {
+                        BotChatActions(roster: roster, botName: name, chat: chat, running: roster.chatState(name, chat).running)
+                        Divider()
+                    }
+                    Button("Edit Bot…", systemImage: "slider.horizontal.3") { roster.editingBot = name }
+                    Button("Routines…", systemImage: "alarm") { roster.routinesBot = name }
+                    if let bot = roster.bot(named: name) {
+                        Button("Copy @\(bot.mentionTag)", systemImage: "at") { Pasteboard.copy("@\(bot.mentionTag)") }
+                    }
+                } else if let bot = roster.bot(named: name) {
                     BotActions(roster: roster, bot: bot)
                 }
                 Divider()
-                if conversation.inspector.offersOpenScreen {
+                if conversation.offersOpenScreen {
                     Button("Open Screen", systemImage: InspectorTab.Kind.screen.symbol) {
                         conversation.inspector.open(.screen)
                     }
@@ -910,6 +927,21 @@ struct ChatScreen: View {
                     conversation.send()
                 }
                 .disabled(conversation.isWorking || conversation.sessionID == nil)
+                Divider()
+                // Archive and Start Fresh (`startFreshMenu`, `docs/bots-groups-skills.md` §1.5).
+                let busy = conversation.isWorking || roster.isStartingFresh(name)
+                Button {
+                    roster.startFresh[name] = .confirming
+                } label: {
+                    Label("Archive and Start Fresh…", systemImage: "archivebox")
+                    #if !os(macOS)
+                    if busy { Text("Stop the reply first") }
+                    #endif
+                }
+                .disabled(busy || conversation.sessionID == nil)
+                #if os(macOS)
+                .help(busy ? "Stop the reply first" : "Keeps this chat archived on Hermes and opens a new one")
+                #endif
             }
         } label: {
             #if os(macOS)
@@ -927,7 +959,7 @@ struct ChatScreen: View {
     private var inspectorToolbarItem: some ToolbarContent {
         if isWide {
             ToolbarItem(placement: .primaryAction) {
-                InspectorToolbarButton(inspector: conversation.inspector)
+                InspectorToolbarButton(conversation: conversation)
             }
         }
     }
@@ -1224,5 +1256,53 @@ private struct DockSlot: ViewModifier {
         content
             .glassEffectID(id, in: glass)
             .transition(.blurReplace)
+    }
+}
+
+/// Calls `changed` when the chat's draft changes, and draws nothing. It's mounted only while the
+/// Bot's cards are open, so a keystroke otherwise reads no draft outside the composer
+/// (`docs/chat.md` §3c).
+private struct DraftWatcher: View {
+    let conversation: ConversationModel
+    let changed: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: conversation.draft) { changed() }
+    }
+}
+
+/// The chat's ties to its Inspector that don't need the Inspector made: the Changes sheet and
+/// where the Inspector would show (`docs/inspector.md` §1).
+private struct ChatInspectorHooks: ViewModifier {
+    let conversation: ConversationModel
+    let usesPanel: Bool
+
+    func body(content: Content) -> some View {
+        content
+            // A turn's Changes row where the Inspector isn't beside the chat (`docs/chat.md` §1).
+            .sheet(item: changesSheet) { target in
+                TurnChangesSheet(target: target, changes: { conversation.changes(forTurn: $0) }) { path in
+                    // The sheet goes first: the Inspector's own sheet rises once it's down.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(450))
+                        conversation.inspector.openFile(path)
+                    }
+                }
+            }
+            // The screen stays as chats change: each chat learns where its Inspector shows, and
+            // hands it on if it ever makes one.
+            .task(id: "\(ObjectIdentifier(conversation).hashValue)-\(usesPanel)") {
+                conversation.inspectorIsPanel = usesPanel
+            }
+    }
+
+    private var changesSheet: Binding<TurnChangesTarget?> {
+        Binding(
+            get: { conversation.shownInspector?.changesSheet },
+            set: { conversation.inspectorIfLoaded?.changesSheet = $0 }
+        )
     }
 }

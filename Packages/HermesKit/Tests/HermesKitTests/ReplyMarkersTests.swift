@@ -69,10 +69,11 @@ struct ReplyMarkersTests {
         #expect(ReplyFile(path: "kit/b.html").isAbsolute == false)
     }
 
-    @Test func transcriptsKeepMarkerLinesForTheCards() {
-        let text = TranscriptBuilder.cleanAssistantText("Here:\nMEDIA:/tmp/out/chart.png\n")
-        #expect(text == "Here:\nMEDIA:/tmp/out/chart.png")
-        // A MEDIA line that names no gateway file keeps upstream's note.
-        #expect(TranscriptBuilder.cleanAssistantText("MEDIA:chart.png") == "*Attachment on server: chart.png*")
+    @Test func transcriptsLeaveFilesToUpstreamAndKeepPreviewLines() {
+        // Upstream draws a `MEDIA:` file itself (`docs/chat.md` §2); a `::preview` line stays for
+        // Neo's card (`docs/neo-desktop-surface.md` §2).
+        let text = TranscriptBuilder.cleanAssistantText("Here:\nMEDIA:/tmp/out/chart.png\n::preview{file=\"site/page.html\"}\n")
+        #expect(text == "Here:\n\n![chart.png](/tmp/out/chart.png)\n\n::preview{file=\"site/page.html\"}")
+        #expect(ReplyMarkers.markers(in: text) == [.preview(ReplyFile(path: "site/page.html"))])
     }
 }
