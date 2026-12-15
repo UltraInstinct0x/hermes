@@ -97,7 +97,9 @@ struct NeedsYouHub: View {
 
     private var hub: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            // Not lazy: a lazy stack guesses the height of what it hasn't built, and as details open
+            // and close the guess changes, so the list's height swung and the scroll position jumped.
+            VStack(alignment: .leading, spacing: 12) {
                 if feed.snapshot != nil || !openCards.isEmpty || !boards.unreadGateways.isEmpty {
                     if NeoSearchOrAsk.message(query) == nil {
                         ForEach(items(open: openCards)) { item in
@@ -299,8 +301,9 @@ struct NeedsYouHub: View {
         case .openCards(let open):
             // One column on a phone, two or three on an iPad or a Mac window; each card shrinks and
             // fades a little as it scrolls off, and opens its details as it reaches the focus line.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth), spacing: 12, alignment: .top)],
-                      alignment: .leading, spacing: 12) {
+            // Not lazy: a card rebuilt as it scrolls back in would lose what the focus opened and
+            // come back at another height, moving the list.
+            NeedsYouCardGrid(grid: CardGrid(minimumWidth: Self.cardWidth, spacing: 12)) {
                 ForEach(open) { card in
                     openContent(for: card)
                         .environment(\.needsYouFocus, focus)
@@ -633,6 +636,29 @@ private extension View {
             content
                 .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.94, anchor: phase.value < 0 ? .bottom : .top)
                 .opacity(phase.isIdentity ? 1 : 0.65)
+        }
+    }
+}
+
+/// The open cards' grid (`CardGrid`).
+private nonisolated struct NeedsYouCardGrid: Layout {
+    let grid: CardGrid
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        layout(proposal.width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        // At the proposed width, as `sizeThatFits` measured, not the bounds rounded to pixels.
+        for (subview, frame) in zip(subviews, layout(proposal.width ?? bounds.width, subviews).frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(width: frame.width, height: nil))
+        }
+    }
+
+    private func layout(_ width: CGFloat?, _ subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        grid.frames(width: width ?? grid.minimumWidth, count: subviews.count) { index, column in
+            subviews[index].sizeThatFits(ProposedViewSize(width: column, height: nil)).height
         }
     }
 }

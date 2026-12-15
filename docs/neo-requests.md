@@ -101,6 +101,8 @@ there is no second inbox and nothing about them is kept on the device.
   one on an iPhone, two or three on an iPad or a Mac window, up to 1080 points. Headers, waiting
   chats and Earlier keep the 660-point reading width. Each waiting card shrinks a little and
   fades as it scrolls toward an edge, so the ones in view stand out; Reduce Motion keeps the size.
+  The list and its grid are laid out whole, not lazily: a lazy list guesses the height of what it
+  hasn't built, and as details opened the guess swung and the scroll position jumped back.
 - **Focus line.** A line 40% of the way down the visible area, between the header and the
   Composer, opens what scrolls up past it: a card opens once its top crosses the line, and inside
   it each detail (the outcome, the question, every row of the tree) opens on its own the same way,
