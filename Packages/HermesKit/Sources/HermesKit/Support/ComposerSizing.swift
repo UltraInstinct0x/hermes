@@ -52,6 +52,12 @@ public struct ComposerSizing: Equatable, Sendable {
     /// The circle, or 44 pt around it where the circle is smaller, centered on it.
     public var hitTarget: CGFloat { max(buttonDiameter, Self.minimumHitTarget) }
 
+    public static let compactControlInset: CGFloat = 3
+
+    public func compactRowHeight(lineHeight: CGFloat) -> CGFloat {
+        max(hitTarget, lineHeight) + 2 * Self.compactControlInset
+    }
+
     /// How far a circle of `diameter` reaches out on each side to give it a 44 pt hit area.
     public func hitMargin(around diameter: CGFloat) -> CGFloat {
         max(Self.minimumHitTarget - diameter, 0) / 2

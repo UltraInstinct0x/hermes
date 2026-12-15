@@ -185,12 +185,13 @@ final class NeoInboxUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
 
             field.tap()
-            let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
-            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
+            let dictate = app.buttons["neoNav.searchOrAsk.dictate"]
+            XCTAssertTrue(dictate.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["neoNav.searchOrAsk.hideKeyboard"].exists)
             field.typeText("Research")
             XCTAssertTrue(row("Research Buddy", in: app).exists)
             XCTAssertTrue(row("Ada", in: app).waitForNonExistence(timeout: 5))
-            hideKeyboard.tap()
+            dismissComposerKeyboard(in: app)
             XCTAssertEqual(field.value as? String, "Research")
             if appearance == "light" {
                 app.buttons["Send"].tap()
@@ -198,6 +199,7 @@ final class NeoInboxUITests: XCTestCase {
                 XCTAssertTrue(title.waitForExistence(timeout: 15))
                 XCTAssertTrue(title.label.hasPrefix("Hermes"), "Send should open the default Bot, not the filtered Bot")
                 XCTAssertTrue(app.descendants(matching: .any)["You: Research"].firstMatch.waitForExistence(timeout: 15))
+                XCTAssertTrue(app.buttons["Dictate"].firstMatch.exists)
             }
             app.terminate()
         }
@@ -210,11 +212,10 @@ final class NeoInboxUITests: XCTestCase {
                           "-followUpDefault", "sendNext"])
         let field = app.textFields["neoNav.searchOrAsk"]
         let send = app.buttons["Send"]
-        let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
         XCTAssertTrue(row("Hermes", in: app).waitForExistence(timeout: 30))
         field.tap()
         field.typeText("marathon")
-        hideKeyboard.tap()
+        dismissComposerKeyboard(in: app)
         send.tap()
         let stop = app.buttons["Stop"].firstMatch
         XCTAssertTrue(stop.waitForExistence(timeout: 15))
@@ -223,7 +224,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("Queue this next")
-        hideKeyboard.tap()
+        dismissComposerKeyboard(in: app)
         send.tap()
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["1. Queue this next"].waitForExistence(timeout: 5),
@@ -241,14 +242,14 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
         field.typeText(draft)
-        app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+        dismissComposerKeyboard(in: app)
         XCTAssertTrue(hit.waitForExistence(timeout: 10))
         pin("bots", in: app)
         XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
         XCTAssertEqual(field.value as? String, "Search or ask Hermes", "The Chats draft must not filter Bots")
         field.tap()
         field.typeText(draft)
-        app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+        dismissComposerKeyboard(in: app)
         XCTAssertFalse(hit.exists)
         pin("chats", in: app, expectsFilters: false)
         XCTAssertEqual(field.value as? String, draft)
@@ -324,7 +325,7 @@ final class NeoInboxUITests: XCTestCase {
         app.buttons["neoNav.searchOrAsk.clear"].tap()
         field.typeText("not a matching skill")
         XCTAssertTrue(arxiv.waitForNonExistence(timeout: 5))
-        app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
+        dismissComposerKeyboard(in: app)
 
         app.buttons["skills.header.back"].tap()
         XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
@@ -399,6 +400,8 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(expand.label.hasPrefix("Home"))
         XCTAssertLessThanOrEqual(expand.frame.maxX, add.frame.minX)
         XCTAssertTrue(expand.frame.minY < add.frame.maxY && expand.frame.maxY > add.frame.minY)
+        XCTAssertEqual(expand.frame.midY, add.frame.midY, accuracy: 1)
+        XCTAssertEqual(expand.frame.height, add.frame.height + 6, accuracy: 1)
         XCTAssertLessThan(expand.frame.maxX, field.frame.minX)
         XCTAssertGreaterThan(field.frame.width, expandedFieldWidth)
         XCTAssertTrue(field.isHittable)
@@ -449,16 +452,15 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertTrue(row("Swift 6 migration plan", in: app).waitForExistence(timeout: 30))
             let slot = app.buttons["neoNav.slot1"]
             let expand = app.buttons["neoNav.expand"]
-            let hideKeyboard = app.buttons["neoNav.searchOrAsk.hideKeyboard"]
+            let dictate = app.buttons["neoNav.searchOrAsk.dictate"]
             field.tap()
-            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
-            let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-            let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52))
-            lower.press(forDuration: 0, thenDragTo: upper, withVelocity: .fast, thenHoldForDuration: 0)
+            XCTAssertTrue(dictate.waitForExistence(timeout: 5))
+            dismissComposerKeyboard(in: app)
+            app.swipeUp(velocity: .fast)
             XCTAssertTrue(expand.waitForExistence(timeout: 5))
             XCTAssertTrue(expand.label.contains("Chats"))
             XCTAssertFalse(slot.exists)
-            XCTAssertFalse(hideKeyboard.exists)
+            XCTAssertFalse(dictate.exists)
             XCTAssertTrue(field.exists)
             XCTAssertTrue(field.isHittable)
             XCTAssertLessThanOrEqual(expand.frame.maxX, app.buttons["neoNav.composer.new"].frame.minX)
@@ -467,7 +469,7 @@ final class NeoInboxUITests: XCTestCase {
             expand.tap()
             XCTAssertTrue(slot.waitForExistence(timeout: 5))
             XCTAssertFalse(expand.exists)
-            XCTAssertFalse(hideKeyboard.exists)
+            XCTAssertFalse(dictate.exists)
             app.swipeDown(velocity: .fast)
             app.swipeUp(velocity: .fast)
             XCTAssertTrue(expand.waitForExistence(timeout: 5))
@@ -476,6 +478,40 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertFalse(expand.exists)
             app.terminate()
         }
+    }
+
+    @MainActor
+    func testGlobalComposerSendsTypedAndDictatedWordsTogether() async throws {
+        let clips = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "HermesVoiceClips") as? String)
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                          "-HERMES_VOICE_INPUT", "\(clips)/weekly.m4a@0.4"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("Dictation test:")
+        app.buttons["neoNav.searchOrAsk.dictate"].tap()
+        let done = app.buttons["Done"]
+        try await eventually(timeout: 10) { done.exists && done.isEnabled }
+        // The scripted clip takes less than three seconds, starting 0.4 s after listening.
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertTrue(done.exists)
+
+        app.buttons["neoNav.searchOrAsk.submit"].tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@", "You: Dictation test: Delete them, but keep the weekly ones."
+        )).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    private func dismissComposerKeyboard(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let aboveKeyboard = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let belowKeyboard = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.90))
+        aboveKeyboard.press(forDuration: 0, thenDragTo: belowKeyboard, withVelocity: .default, thenHoldForDuration: 0)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

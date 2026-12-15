@@ -83,7 +83,6 @@ struct LibraryScreen: View {
         .neoComposer(workspace: workspace, place: .library, query: $library.query)
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.immediately)
         .background(Theme.canvas)
         .environment(\.references, ReferenceContext(workspace: workspace))
         .navigationTitle("Library")

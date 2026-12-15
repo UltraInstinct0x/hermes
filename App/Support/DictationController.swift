@@ -57,7 +57,7 @@ final class DictationController {
 
     // MARK: Start, finish, cancel
 
-    func start() async {
+    func start(onInterruption: (@MainActor @Sendable () -> Void)? = nil) async {
         guard !isActive else { return }
         generation += 1
         let attempt = generation
@@ -107,7 +107,9 @@ final class DictationController {
                         for await event in stream { await self?.handle(event) }
                     }
                     group.addTask { [weak self] in
-                        for await event in lease.events { await self?.handle(event) }
+                        for await event in lease.events {
+                            await self?.handle(event, attempt: attempt, onInterruption: onInterruption)
+                        }
                     }
                 }
             }
@@ -171,12 +173,16 @@ final class DictationController {
         }
     }
 
-    private func handle(_ event: AudioLeaseEvent) {
+    private func handle(_ event: AudioLeaseEvent, attempt: Int, onInterruption: (@MainActor @Sendable () -> Void)?) {
         switch event {
         case .ended, .paused:
             // A call or a recording took the microphone: keep the words, stop listening.
-            guard isActive else { return }
-            Task { _ = await finish() }
+            guard attempt == generation, isActive else { return }
+            if let onInterruption {
+                onInterruption()
+            } else {
+                Task { _ = await finish() }
+            }
         default:
             break
         }

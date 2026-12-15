@@ -687,8 +687,15 @@ struct ChatScreen: View {
             }
         }
         .frame(maxWidth: Theme.readableWidth + 40)
-        .padding(.horizontal, isWide ? 20 : 10)
+        .padding(.horizontal, composerHorizontalPadding)
         .padding(.bottom, (isWide ? 14 : 6) + lift)
+    }
+
+    private var composerHorizontalPadding: CGFloat {
+        #if HERMES_NEO && os(iOS)
+        if horizontalSizeClass == .compact { return NeoCompactComposer.horizontalPadding }
+        #endif
+        return isWide ? 20 : 10
     }
 
     // MARK: Toolbar
