@@ -4,7 +4,7 @@
 # only accepts a pull request whose repository-required checks passed. `Neo CI` at the end is that
 # check: it fails when any suite failed. The upstream CI (ci.yml) runs only for `main` and needs the
 # maintainers' Xcode runners, so this workflow covers what runs on standard runners: our plugins'
-# tests against the Hermes Agent revision the Box runs, the mock gateway tests and the BFF tests.
+# tests against the Hermes Agent revision the Box runs, the mock gateway tests, the mem0 server tests and the BFF tests.
 # Swift and the app builds are still checked locally before a pull request.
 #
 # Read-only, no secrets, never `pull_request_target`.
@@ -62,8 +62,8 @@ jobs:
           home="$RUNNER_TEMP/home"
           mkdir -p "$home"
           export HOME="$home" HERMES_HOME="$home/.hermes" HERMES_SOURCE="$GITHUB_WORKSPACE/build/hermes-agent"
-          export PYTHONPATH="$HERMES_SOURCE" PYTHONDONTWRITEBYTECODE=1
           python="$HERMES_SOURCE/.venv/bin/python"
+          export PYTHONPATH="$HERMES_SOURCE" PYTHONDONTWRITEBYTECODE=1 HERMES_TEST_PYTHON="$python"
           failed=()
           echo "| Suite | Result |" >> "$GITHUB_STEP_SUMMARY"
           echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
@@ -84,12 +84,35 @@ jobs:
             run "$name" "$python" -m pytest "$target" --import-mode=importlib -p no:cacheprovider -q -rs
           done
           run Tools/mock-hermes python3 -I -m unittest discover -s Tools/mock-hermes/tests
-          run Box/mem0-server "$python" -m pytest Box/mem0-server/tests --import-mode=importlib -p no:cacheprovider -q -rs
           run Box/scripts "$python" -m pytest Box/scripts/tests --import-mode=importlib -p no:cacheprovider -q -rs
           if [ ${#failed[@]} -gt 0 ]; then
             echo "Failed: ${failed[*]}"
             exit 1
           fi
+
+  mem0-server:
+    name: mem0 server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: Box/mem0-server/requirements.txt
+      # The server's own pins without the embedder stack: the tests use fakes and never load a model
+      # (tests/conftest.py).
+      - name: Install the server's requirements
+        working-directory: Box/mem0-server
+        run: |
+          grep -vE '^(torch|sentence-transformers|transformers)([<>=]|$)' requirements.txt > "$RUNNER_TEMP/requirements.txt"
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -r "$RUNNER_TEMP/requirements.txt" pytest
+      - name: Run the tests
+        working-directory: Box/mem0-server
+        run: .venv/bin/python -m pytest tests -p no:cacheprovider -q -rs
 
   bff:
     name: BFF tests
@@ -108,7 +131,7 @@ jobs:
 
   neo-ci:
     name: Neo CI
-    needs: [python-suites, bff]
+    needs: [python-suites, mem0-server, bff]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

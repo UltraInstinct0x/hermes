@@ -96,10 +96,16 @@ def wait_for(predicate, timeout=5.0):
 RUNNING_HOOK_NAMES = ["on_session_end", "on_stream_delta", "on_stream_end", "on_stream_start", "post_tool_call", "pre_llm_call", "pre_tool_call", "subagent_start", "subagent_stop"]
 
 
+def prompt_hook_names(pkg):
+    """The Agent's own approval/clarify prompt hooks, registered only where the Agent has them."""
+    return ["on_session_prompt", "on_session_prompt_settled"] if pkg._session_hooks_available() else []
+
+
 def test_registers_only_observer_hooks(pkg, ctx, monkeypatch):
     monkeypatch.setattr(pkg, "_note", lambda change: None)  # no sender thread in this test
     pkg.register(ctx)
-    assert sorted(ctx.hooks) == sorted(["on_human_input_request", "on_human_input_resolved", "post_llm_call", *RUNNING_HOOK_NAMES])
+    assert sorted(ctx.hooks) == sorted(["on_human_input_request", "on_human_input_resolved", "post_llm_call",
+                                        *prompt_hook_names(pkg), *RUNNING_HOOK_NAMES])
     assert ctx.hooks["on_human_input_request"]() is None, "observers return nothing"
     monkeypatch.setattr(pkg, "_spawn", lambda *a: None)
     assert ctx.hooks["post_llm_call"](platform="cli", turn_id="t", assistant_response="x") is None
@@ -110,7 +116,8 @@ def test_registers_only_observer_hooks(pkg, ctx, monkeypatch):
 def test_the_running_hooks_can_be_switched_off(pkg, ctx, monkeypatch):
     monkeypatch.setenv("HERMES_BOT_PUSH_RUNNING", "0")
     pkg.register(ctx)
-    assert sorted(ctx.hooks) == ["on_human_input_request", "on_human_input_resolved", "post_llm_call"]
+    assert sorted(ctx.hooks) == sorted(["on_human_input_request", "on_human_input_resolved", "post_llm_call",
+                                        *prompt_hook_names(pkg)])
 
 
 def test_a_running_hook_never_raises_even_when_the_board_breaks(pkg, monkeypatch):
