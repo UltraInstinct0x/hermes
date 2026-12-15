@@ -104,8 +104,8 @@ struct NeedsYouHub: View {
             // and close the guess changes, so the list's height swung and the scroll position jumped.
             VStack(alignment: .leading, spacing: 12) {
                 if feed.snapshot != nil || !openCards.isEmpty || !boards.unreadGateways.isEmpty {
-                    if NeoSearchOrAsk.message(query) == nil || docked != nil {
-                        NeoAttentionList(workspace: workspace, docked: $docked) { openedRun = $0 }
+                    if NeoSearchOrAsk.message(query) == nil || docked?.acceptsText == true {
+                        NeoAttentionList(workspace: workspace, includesChatRequests: false, docked: $docked) { openedRun = $0 }
                         ForEach(items(open: openCards)) { item in
                             content(for: item)
                         }

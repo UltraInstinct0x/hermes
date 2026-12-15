@@ -90,7 +90,7 @@ struct BoardCardDetailView: View {
                 commentBar(card, answering: state == .needsYou)
             }
             .animation(Theme.snappy, value: state == .needsYou)
-            .background(Theme.groupedBackground.opacity(0.94))
+            .background(Theme.groupedBackground)
         }
         #if os(iOS)
         .navigationTitle(inInspector ? "" : card.title)
@@ -550,7 +550,11 @@ struct BoardCardDetailView: View {
         return (events + comments.map { .comment($0) }).enumerated().sorted { a, b in
             switch (a.element.date, b.element.date) {
             case let (x?, y?) where x != y: x < y
-            default: a.offset < b.offset
+            // At the same moment, what was said comes before what it moved.
+            default:
+                if case .comment = a.element, case .event = b.element { true }
+                else if case .event = a.element, case .comment = b.element { false }
+                else { a.offset < b.offset }
             }
         }.map(\.element)
     }

@@ -24,7 +24,7 @@ struct NeoHome: View {
     @State private var docked: NeoAsk?
     @Environment(\.calendar) private var calendar
 
-    private var searching: Bool { docked == nil && NeoSearchOrAsk.message(query) != nil }
+    private var searching: Bool { docked?.acceptsText != true && NeoSearchOrAsk.message(query) != nil }
 
     var body: some View {
         ScrollView {
@@ -535,6 +535,9 @@ struct NeoAttentionList: View {
     let workspace: BotWorkspace
     /// Home shows the first few and a link to the rest; Needs You shows all.
     var limit: Int?
+    /// Approvals and questions waiting in chats. Needs You keeps its own cards for them, with
+    /// their safety rules; Home lists them and opens their chat.
+    var includesChatRequests = true
     @Binding var docked: NeoAsk?
     let openRun: (String) -> Void
 
@@ -545,9 +548,11 @@ struct NeoAttentionList: View {
         case board(BoardRequest)
         case widget(WidgetRequest)
         case followUp(BoardFollowUp)
+        case chat(LedgerRow)
 
         var id: String {
             switch self {
+            case .chat(let row): "l\(row.requestID)"
             case .board(let request): "b\(request.id.board)/\(request.id.card)"
             case .widget(let request): "w\(request.id.widget)"
             case .followUp(let followUp): "f\(followUp.id.board)/\(followUp.id.card)"
@@ -561,6 +566,7 @@ struct NeoAttentionList: View {
 
         var date: Date? {
             switch self {
+            case .chat(let row): Date(timeIntervalSince1970: row.createdAt)
             case .board(let request): request.askedAt
             case .widget(let request): request.createdAt
             case .followUp(let followUp): followUp.card.completedAt ?? followUp.card.createdAt
@@ -569,7 +575,8 @@ struct NeoAttentionList: View {
     }
 
     private var items: [Item] {
-        let all = app.needsYouBoard.requests.map(Item.board) + app.needsYouWidgets.requests.map(Item.widget)
+        let chats = includesChatRequests ? (app.needsYou.snapshot?.open ?? []).map(Item.chat) : []
+        let all = chats + app.needsYouBoard.requests.map(Item.board) + app.needsYouWidgets.requests.map(Item.widget)
             + app.needsYouBoard.followUps.map(Item.followUp)
         // Questions before stopped work, then longest waiting first: a Bot asking is blocked on the
         // person; a stopped card waits on a decision that can come later.
@@ -621,6 +628,10 @@ struct NeoAttentionList: View {
             }
         }
         .accessibilityIdentifier("attention")
+        // Answered elsewhere (its sheet, the Watch, another device): put the dock away.
+        .onChange(of: items.map(\.id)) { _, ids in
+            if let id = docked?.id, !ids.contains(id) { docked = nil }
+        }
     }
 
     private func sectionTitle(_ title: LocalizedStringKey, count: Int?) -> some View {
@@ -718,6 +729,14 @@ struct NeoAttentionList: View {
 
     private func describe(_ item: Item) -> Parts {
         switch item {
+        case .chat(let row):
+            let bot = botName(row.profile)
+            let isApproval = row.kind == "approval"
+            let prompt = row.prompt.flatMap { $0.isEmpty ? nil : VisibleText.of($0) }
+            return Parts(symbol: isApproval ? "checkmark.shield" : "questionmark.bubble", tint: Theme.warning,
+                         title: isApproval ? String(localized: "Approve a command") : String(localized: "A question in chat"),
+                         kind: isApproval ? String(localized: "\(bot) needs your approval") : String(localized: "\(bot) asks"),
+                         question: prompt ?? String(localized: "Open the chat to see it."), source: bot)
         case .board(let request):
             let bot = botName(request.card.assignee)
             let holds = request.blocks.isEmpty ? nil
@@ -752,6 +771,14 @@ struct NeoAttentionList: View {
         let workspaces = Array(app.workspaces.values)
         let parts = describe(item)
         switch item {
+        case .chat(let row):
+            // Answered in its chat, where the whole command, its risk and Face ID are (neo-requests.md).
+            return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.source,
+                          question: parts.question, acceptsText: false, placeholder: "") { _ in false } open: {
+                if let conversation = app.needsYou.openLocalChat(row, app: app, window: nil), row.kind == "approval" {
+                    Task { await app.needsYou.openApproval(row, in: conversation) }
+                }
+            }
         case .board(let request):
             let bot = botName(request.card.assignee)
             return NeoAsk(id: item.id, title: String(localized: "\(bot) is waiting for you"), subject: request.card.title,
@@ -764,7 +791,9 @@ struct NeoAttentionList: View {
                 app.taskFeed(for: workspace).openCard(.init(board: request.id.board, id: request.id.card, projectID: nil))
             }
         case .widget(let request):
-            let options = request.multiSelect ? [] : request.options
+            // Only what the Needs You card answers inline gets picks; approvals, forms, private and
+            // signed widgets are answered in their chat (neo-requests.md, Widget questions).
+            let options: [String] = if case .inline = request.answering { request.options } else { [] }
             return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.title,
                           question: parts.question, choices: options, acceptsText: false,
                           placeholder: "") { answer in
@@ -772,6 +801,8 @@ struct NeoAttentionList: View {
                 let sent = await app.needsYouWidgets.answer(request, option: index, app: app)
                 if sent { docked = nil }
                 return sent
+            } open: {
+                app.needsYouWidgets.openChat(request, app: app, window: nil)
             }
         case .followUp(let followUp):
             var choices: [String] = []
