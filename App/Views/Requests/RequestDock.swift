@@ -385,3 +385,250 @@ struct ChatPermissionsSheet: View {
         .presentationDetents([.medium, .large])
     }
 }
+
+// MARK: - Prototype: one ask, docked above whichever composer answers it
+
+/// Something waiting for the person, in the one shape every screen docks above its composer
+/// (prototype `neo-inbox-prototype`): a Bot Chat's question, a Board card's block, a widget
+/// question. A pick answers at once; words typed in the composer below answer it when sent.
+struct NeoAsk: Identifiable {
+    let id: String
+    var symbol = "questionmark.circle.fill"
+    /// "Ada needs you".
+    let title: String
+    /// What it's about: the card or chat, one line.
+    var subject = ""
+    let question: String
+    var choices: [String] = []
+    /// Whether typed words answer it. A stopped card and a widget take only their picks, so the
+    /// Composer keeps its own job while they show.
+    var acceptsText = true
+    /// The composer's prompt while this waits: "Answer Ada".
+    let placeholder: String
+    var answer: @MainActor (String) async -> Bool
+    var open: (() -> Void)?
+    var close: (() -> Void)?
+    /// The whole card is on screen (Needs You), so the Composer shows only which one it answers.
+    var compact = false
+    /// What the ask is about, to look at while answering: the files and pictures its run made.
+    var preview: AnyView?
+}
+
+struct NeoAskDock: View {
+    let ask: NeoAsk
+    @State private var sending: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if ask.compact { strip } else { card }
+    }
+
+    /// "Answering Ada · Write the App Store listing", with ✕ to stop.
+    private var strip: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.warning)
+                .accessibilityHidden(true)
+            Text("\(Text(ask.title).fontWeight(.semibold)) · \(ask.subject)")
+                .font(.footnote)
+                .foregroundStyle(Theme.primaryText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let close = ask.close {
+                iconButton("Stop Answering", "xmark", action: close)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        .frame(minHeight: 40)
+        .glassEffect(.regular, in: .capsule)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askStrip")
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: ask.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+                    .frame(width: 28, height: 28)
+                    .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ask.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.primaryText)
+                    if !ask.subject.isEmpty {
+                        Text(ask.subject)
+                            .font(.caption)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let open = ask.open {
+                    iconButton("Open", "arrow.up.right", action: open)
+                }
+                if let close = ask.close {
+                    iconButton("Not Now", "xmark", action: close)
+                }
+            }
+            Text(ask.question)
+                .font(.body)
+                .foregroundStyle(Theme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let preview = ask.preview {
+                preview
+            }
+            if !ask.choices.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(ask.choices, id: \.self) { choice in
+                        Button {
+                            guard sending == nil else { return }
+                            sending = choice
+                            Task {
+                                _ = await ask.answer(choice)
+                                sending = nil
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if sending == choice { ProgressView().controlSize(.mini) }
+                                Text(choice)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.primaryText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 36)
+                            .background(Theme.controlFill, in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityHint("Answers with this")
+                    }
+                }
+                if ask.acceptsText {
+                    Text("Or type your own answer below.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askDock")
+    }
+
+    private func iconButton(_ label: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(width: 30, height: 30)
+                .background(Theme.controlFill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+}
+
+extension EnvironmentValues {
+    /// The ask docked above the screen's Composer, whose Send then answers it (prototype).
+    @Entry var neoComposerAsk: NeoAsk?
+    /// Which card the Needs You Composer answers; set only by a tap on a card's Answer (prototype).
+    @Entry var needsYouAnswering: Binding<NeoAsk?>?
+}
+
+/// A card's Answer in Needs You: points the Composer at this card. The card stays where it is;
+/// only a slim strip over the Composer says which card it answers (prototype).
+struct NeedsYouAnswerButton: View {
+    let ask: NeoAsk
+    @Environment(\.needsYouAnswering) private var answering
+    #if os(iOS)
+    @Environment(\.sidebarIsCompact) private var isCompact
+    #else
+    private let isCompact = false
+    #endif
+
+    var body: some View {
+        // Only the compact Composer can carry an ask; elsewhere (iPad, Mac, the Bots list) the
+        // answer is typed right on the card.
+        if let answering, isCompact {
+            let isTarget = answering.wrappedValue?.id == ask.id
+            Button {
+                withAnimation(Theme.snappy) { answering.wrappedValue = isTarget ? nil : ask }
+            } label: {
+                Label(isTarget ? String(localized: "Answering in the Composer") : String(localized: "Answer"),
+                      systemImage: isTarget ? "checkmark" : "arrowshape.turn.up.left")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isTarget ? Theme.warning : Theme.primaryText)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(isTarget ? Theme.warningTint : Theme.controlFill, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityHint(isTarget ? "Stops answering this card" : "Type the answer in the Composer below")
+            .accessibilityIdentifier("needsYou.answer")
+        } else {
+            NeedsYouInlineAnswer(ask: ask)
+        }
+    }
+}
+
+/// A typed answer on the card itself, where no Composer can take it.
+struct NeedsYouInlineAnswer: View {
+    let ask: NeoAsk
+    @State private var text = ""
+    @State private var sending = false
+    @FocusState private var focused: Bool
+
+    private var isBoard: Bool { ask.id.hasPrefix("board/") }
+    private var canSend: Bool { !sending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(ask.placeholder, text: $text, axis: .vertical)
+                .focused($focused)
+                .font(.body)
+                .lineLimit(1...6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .textFieldStyle(.plain)
+                .accessibilityIdentifier(isBoard ? "needsYou.boardAnswer" : "needsYou.answerField")
+            Button(action: send) {
+                Text(sending ? String(localized: "Sending…") : String(localized: "Send Answer"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.inkForeground)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Theme.ink, in: Capsule())
+                    .contentShape(Capsule())
+                    .opacity(canSend ? 1 : 0.35)
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(!canSend)
+            .accessibilityIdentifier(isBoard ? "needsYou.boardReply" : "needsYou.answerSend")
+        }
+    }
+
+    private func send() {
+        let answer = text
+        sending = true
+        Task {
+            if await ask.answer(answer) {
+                text = ""
+                focused = false
+            }
+            sending = false
+        }
+    }
+}

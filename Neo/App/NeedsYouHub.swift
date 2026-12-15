@@ -1,5 +1,8 @@
 import HermesKit
 import HermesPush
+#if os(iOS)
+import HermesBox
+#endif
 import SwiftUI
 
 struct NeedsYouHub: View {
@@ -16,8 +19,20 @@ struct NeedsYouHub: View {
     @State private var focus: NeedsYouFocus?
     @State private var focusTracker = NeedsYouFocusTracker()
     @State private var position = ScrollPosition(edge: .top)
+    /// Prototype: the card the Composer answers, set by its Answer.
+    @State private var answering: NeoAsk?
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
+    #if os(iOS)
+    @Environment(\.neoListScroll) private var listScroll
+    #endif
+
+    #if os(iOS)
+    /// The Bot that asked for a phone change, by its title.
+    private func phoneAsker(_ change: PhoneChange) -> String? {
+        change.profile.flatMap { workspace.roster?.bot(named: $0)?.title }
+    }
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
 
@@ -102,7 +117,7 @@ struct NeedsYouHub: View {
             // and close the guess changes, so the list's height swung and the scroll position jumped.
             VStack(alignment: .leading, spacing: 12) {
                 if feed.snapshot != nil || !openCards.isEmpty || !boards.unreadGateways.isEmpty {
-                    if NeoSearchOrAsk.message(query) == nil {
+                    if NeoSearchOrAsk.message(query) == nil || answering != nil {
                         ForEach(items(open: openCards)) { item in
                             content(for: item)
                         }
@@ -157,7 +172,30 @@ struct NeedsYouHub: View {
         #if os(iOS)
         .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
         #endif
+        .environment(\.needsYouAnswering, $answering)
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
+        // While a card is being answered the Composer stays whole: scrolling doesn't shrink it.
+        // (Workaround: the shrunk Composer's field doesn't take focus while an ask is docked;
+        // root cause not found yet.)
+        #if os(iOS)
+        .environment(\.neoListScroll, answering == nil ? listScroll : nil)
+        #endif
+        .environment(\.neoComposerAsk, answering.map { ask in
+            var ask = ask
+            ask.close = { answering = nil }
+            let answer = ask.answer
+            ask.answer = { text in
+                let sent = await answer(text)
+                if sent { answering = nil }
+                return sent
+            }
+            return ask
+        })
+        // Answered or gone elsewhere: the Composer stops answering it.
+        .onChange(of: boards.requests.map(\.id.card) + (feed.snapshot?.open.map(\.requestID) ?? [])) { _, ids in
+            guard let id = answering?.id else { return }
+            if !ids.contains(where: { id.hasSuffix("/" + $0) }) { answering = nil }
+        }
         .background(Theme.canvas)
         .navigationTitle("Needs You")
         .neoPlaceScroll("needsYou")
@@ -435,8 +473,7 @@ struct NeedsYouHub: View {
         case .phoneChange(let id):
             #if os(iOS)
             if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {
-                NeoPhoneChangeCard(change: change)
-                    .padding(.vertical, 4)
+                NeoPhoneChangeCard(change: change, asker: phoneAsker(change), inNeedsYou: true)
                     .accessibilityIdentifier("needsYou.phoneChange")
             }
             #else

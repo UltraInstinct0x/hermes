@@ -215,7 +215,9 @@ def seed():
     add_run(listing, status="blocked", started=t - 40 * 60, ended=t - 25 * 60, outcome="blocked",
             summary="Which category: Developer Tools or Productivity?")
     emit(listing, "blocked", {"reason": "Which App Store category should the listing use: Developer Tools or Productivity?",
-                              "kind": "needs_input", "recurrences": 1, "source_status": "running"}, at=t - 25 * 60)
+                              "kind": "needs_input", "recurrences": 1, "source_status": "running",
+                              # Proposed contract (prototype): the picks a block offers.
+                              "options": ["Developer Tools", "Productivity"]}, at=t - 25 * 60)
 
     swiftdata = new_card("hermes-app", "t_0c2be6f1", "Migrate settings to SwiftData", "blocked", assignee="default",
                          created=t - 86400 + 3600, consecutive_failures=3,

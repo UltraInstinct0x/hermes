@@ -4854,7 +4854,12 @@ def main():
                              "(404 Plugin not found) or not installed (404 Not Found)")
     parser.add_argument("--widgets-upstream", action="store_true",
                         help="upstream's widgets plugin, without Neo's `/app-widgets open` (widgets.py)")
+    parser.add_argument("--showcase-requests", action="store_true",
+                        help="one open example of every way the app asks, all waiting at once (showcase.py); "
+                             "needs --gateway-port")
     args = parser.parse_args()
+    if args.showcase_requests and not args.gateway_port:
+        parser.error("--showcase-requests needs --gateway-port")
     CONFIG["password"] = args.password
     if args.webapp_gateway and not args.password:
         parser.error("--webapp-gateway needs --password")
@@ -5121,6 +5126,12 @@ def main():
         if args.long_chat:
             # After the widgets plugin, which stores the cards one of them shows.
             gateway.seed_landing_chats(widgets)
+        if args.showcase_requests:
+            # After the ledger, push and the widgets plugin: every way the app asks, waiting at once.
+            spec = importlib.util.spec_from_file_location("mock_showcase", here / "showcase.py")
+            showcase = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(showcase)
+            showcase.install(globals(), kanban=kanban, widgets=widgets, phone=phone, inspector=inspector)
     # Boards from Hermes Desktop (docs/chat.md §3): the hermes-genui plugin's routes, and the
     # "desktop board" reply after the widgets plugin, so its word comes first.
     _spec = _util.spec_from_file_location("mock_genui", _pathlib.Path(__file__).resolve().parent / "genui.py")

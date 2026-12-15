@@ -49,6 +49,8 @@ struct NeedsYouCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) private var openURL
+    @Environment(\.needsYouAnswering) private var answeringTarget
+    @Environment(\.sidebarIsCompact) private var isCompact
     @State private var expanded: Bool
     @State private var loadingChildren = false
     @State private var actionCount = 0
@@ -118,7 +120,18 @@ struct NeedsYouCard: View {
                     .accessibilityIdentifier("needsYou.choice")
                 }
             }
-            if feed.localWorkspace(for: row, in: app) != nil {
+            // Where the Composer can take the answer (the compact hub), Answer points it here;
+            // elsewhere Type an answer opens the chat, as before.
+            if let card = feed.nativeClarifications[row.id], answeringTarget != nil, isCompact {
+                // Prototype: typed answers go from the Composer, as in the chat.
+                let bot = feed.localWorkspace(for: row, in: app).map { LibraryLine.botName(row.profileID ?? row.profile, workspace: $0) } ?? row.profile
+                NeedsYouAnswerButton(ask: NeoAsk(id: "ledger/\(row.requestID)", title: String(localized: "Answering \(bot)"),
+                                                 subject: card.question.question, question: card.question.question,
+                                                 placeholder: String(localized: "Answer \(bot)"),
+                                                 answer: { [app, row] text in
+                                                     await app.needsYou.answerClarification(row, text: text, workspaces: Array(app.workspaces.values))
+                                                 }, compact: true))
+            } else if feed.localWorkspace(for: row, in: app) != nil {
                 Button("Type an answer") {
                     actionCount += 1
                     if let conversation = feed.openLocalChat(row, app: app, window: windowID) {
@@ -182,6 +195,24 @@ struct NeedsYouCard: View {
                 Text(title(row))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("needsYou.request")
+            } else if pending {
+                let flagged = names?.approval?.smartDenied == true
+                let prompt = names?.clarification?.question.question ?? row.prompt
+                NeedsYouTaskHeader(title: headline(row, chat: chat, asker: asker),
+                                   symbol: flagged ? "exclamationmark.shield" : (row.kind == "approval" ? "checkmark.shield" : "questionmark.bubble"),
+                                   tint: flagged ? Theme.danger : Theme.warning,
+                                   kind: row.kind == "approval" ? String(localized: "\(asker) needs your approval") : String(localized: "\(asker) asks"),
+                                   since: hubDate) {
+                    if let prompt, !prompt.isEmpty,
+                       !isExpanded || (row.kind == "approval" && names?.approval?.command == nil) {
+                        Text(VisibleText.of(prompt))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondaryText)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(isExpanded ? nil : 2)
+                    }
+                }
+                .accessibilityIdentifier("needsYou.request")
             } else {
                 HStack(spacing: 8) {
                     if !pending {
@@ -205,7 +236,7 @@ struct NeedsYouCard: View {
                     }
                 }
             } else if let prompt = names?.clarification?.question.question ?? row.prompt, !prompt.isEmpty {
-                if hubDate == nil || !isExpanded || row.kind == "approval" {
+                if hubDate == nil || !pending && (!isExpanded || row.kind == "approval") {
                     Text(VisibleText.of(prompt))
                         .font(hubDate == nil ? .footnote : .subheadline.weight(.semibold))
                         .multilineTextAlignment(.leading)
@@ -278,7 +309,7 @@ struct NeedsYouCard: View {
                 }
             }
             if let hubDate {
-                sourceLine(asker: asker, chat: chat, workspace: workspace, date: hubDate)
+                sourceLine(asker: asker, chat: chat, workspace: workspace, date: pending ? nil : hubDate)
             }
         }
         .task(id: !pending && isExpanded) {
@@ -327,13 +358,15 @@ struct NeedsYouCard: View {
     }
 
     @ViewBuilder
-    private func sourceLine(asker: String, chat: String?, workspace: BotWorkspace?, date: Date) -> some View {
+    private func sourceLine(asker: String, chat: String?, workspace: BotWorkspace?, date: Date?) -> some View {
         let gateway = workspace?.bot.name ?? row.gatewayID ?? String(localized: "Gateway")
         let source = [asker, chat == asker ? nil : chat, gateway].compactMap { $0 }.map(VisibleText.of).joined(separator: " · ")
         let label = VStack(alignment: .leading, spacing: 3) {
             Label(source, systemImage: workspace == nil ? "bubble.left" : "arrow.up.right")
-            Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                .foregroundStyle(Theme.secondaryText)
+            if let date {
+                Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
+                    .foregroundStyle(Theme.secondaryText)
+            }
         }
         .font(.caption)
         if workspace != nil {
@@ -349,6 +382,17 @@ struct NeedsYouCard: View {
             .accessibilityIdentifier("needsYou.source")
         } else {
             label.foregroundStyle(Theme.secondaryText)
+        }
+    }
+
+    /// The card's title: the chat it came from when that has a name of its own, else what it wants.
+    private func headline(_ row: LedgerRow, chat: String?, asker: String) -> String {
+        if let chat, chat != asker, chat != String(localized: "Bot Chat") { return chat }
+        return switch row.kind {
+        case "approval": String(localized: "Approve a command")
+        case "clarify": String(localized: "Answer a question")
+        case "sudo", "secret": String(localized: "Password needed")
+        default: String(localized: "Request")
         }
     }
 

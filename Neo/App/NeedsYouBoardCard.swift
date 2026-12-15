@@ -13,12 +13,11 @@ struct NeedsYouBoardCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = true
     @State private var openedByHand = false
-    @State private var answer = ""
-    @FocusState private var focused: Bool
+    @Environment(\.needsYouAnswering) private var answering
 
     private var feed: NeedsYouBoardFeed { app.needsYouBoard }
     private var sending: Bool { feed.sending.contains(request.id) }
-    private var canSend: Bool { !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending }
+    private var askID: String { "board/\(request.id.board)/\(request.id.card)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -48,7 +47,7 @@ struct NeedsYouBoardCard: View {
         .boardCardSurface()
         .environment(\.needsYouOpenedByHand, openedByHand)
         .onChange(of: expanded) { _, open in if !open { openedByHand = false } }
-        .needsYouFollowsFocus($expanded, keepOpen: focused || !answer.isEmpty)
+        .needsYouFollowsFocus($expanded, keepOpen: answering?.wrappedValue?.id == askID)
     }
 
     private func toggle() {
@@ -57,12 +56,8 @@ struct NeedsYouBoardCard: View {
     }
 
     private var summary: some View {
-        NeedsYouTaskHeader(title: request.card.title, status: .needsYou, since: request.askedAt) {
-            if let badge = BoardCopy.badge(for: .needsYou, checks: nil, now: .now) {
-                Text(badge.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.warning)
-            }
+        NeedsYouTaskHeader(title: request.card.title, symbol: "questionmark.bubble",
+                           kind: String(localized: "\(botName) asks"), since: request.askedAt) {
             NeedsYouFocusDetail(outside: true) { open in
                 Text(VisibleText.of(request.question))
                     .font(.footnote)
@@ -80,46 +75,36 @@ struct NeedsYouBoardCard: View {
         .accessibilityIdentifier("needsYou.boardCard")
     }
 
+    /// Prototype: the block's picks as rows, then Answer, which points the Composer at this card;
+    /// the typed answer goes from there (`NeedsYouAnswerButton`).
     private var reply: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(String(localized: "Your answer"), text: $answer, axis: .vertical)
-                .focused($focused)
-                .font(.body)
-                .lineLimit(1...6)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .textFieldStyle(.plain)
-                .accessibilityIdentifier("needsYou.boardAnswer")
-            Button {
-                send()
-            } label: {
-                Text(sending ? String(localized: "Sending…") : String(localized: "Reply and Continue"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.inkForeground)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Theme.ink, in: Capsule())
-                    .contentShape(Capsule())
-                    .opacity(canSend ? 1 : 0.35)
+            ForEach(request.options, id: \.self) { option in
+                ChoiceRow(label: option) {
+                    Task { await feed.answer(request, text: option, workspaces: Array(app.workspaces.values)) }
+                }
+                .disabled(sending)
+                .accessibilityIdentifier("needsYou.boardChoice")
             }
-            .buttonStyle(PressableStyle())
-            .disabled(!canSend)
-            .accessibilityIdentifier("needsYou.boardReply")
+            NeedsYouAnswerButton(ask: ask)
             Text("Your answer is added to the card as a comment, and the card goes back to Ready.")
                 .font(.caption)
                 .foregroundStyle(Theme.secondaryText)
         }
     }
 
-    private func send() {
-        let text = answer
-        Task {
-            if await feed.answer(request, text: text, workspaces: Array(app.workspaces.values)) {
-                answer = ""
-                focused = false
-            }
-        }
+    private var botName: String {
+        let workspace = app.workspaces[request.id.gateway]
+        return request.card.assignee.map { profile in workspace.map { LibraryLine.botName(profile, workspace: $0) } ?? profile } ?? "Hermes"
+    }
+
+    private var ask: NeoAsk {
+        let bot = botName
+        return NeoAsk(id: askID, title: String(localized: "Answering \(bot)"), subject: request.card.title,
+                      question: request.question, placeholder: String(localized: "Answer \(bot)"),
+                      answer: { [app, request] text in
+                          await app.needsYouBoard.answer(request, text: text, workspaces: Array(app.workspaces.values))
+                      }, compact: true)
     }
 }
 

@@ -17,13 +17,25 @@ struct NeoHome: View {
     @State private var collapsedWhileSearching: Set<String> = []
     @State private var recent: [String: [HermesSession]] = [:]
     @State private var failed: Set<String> = []
+    /// Prototype: how many of a Bot's chats its row lists; Show More adds to it.
+    @State private var shownChats: [String: Int] = [:]
+    @State private var openedRun: String?
+    /// Prototype: the waiting item docked above the Composer, answered by its Send.
+    @State private var docked: NeoAsk?
+    @State private var openedArtifact: LibraryEntry?
+    @State private var previewing: LibraryEntry?
+    @Environment(\.calendar) private var calendar
 
-    private var searching: Bool { NeoSearchOrAsk.message(query) != nil }
+    private var searching: Bool { docked?.acceptsText != true && NeoSearchOrAsk.message(query) != nil }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                NeedsYouHub(workspace: workspace, pendingQuery: query)
+                if !searching {
+                    NeoAttentionList(workspace: workspace, limit: 3, docked: $docked,
+                                     openArtifact: { openedArtifact = $0 }, openPreview: { previewing = $0 }) { openedRun = $0 }
+                }
+                runningNow
                 botsHeader
                 if !roster.hasLoaded {
                     if let problem = roster.state.problem {
@@ -65,6 +77,28 @@ struct NeoHome: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .neoComposer(workspace: workspace, place: .home, query: $query)
+        .environment(\.neoComposerAsk, docked.map { ask in
+            var ask = ask
+            ask.close = { docked = nil }
+            return ask
+        })
+        .navigationDestination(item: $openedRun) { id in
+            TaskFeedDetailView(model: app.taskFeed(for: workspace), workspace: workspace, entryID: id)
+        }
+        .navigationDestination(item: $openedArtifact) { item in
+            LibraryArtifactPage(workspace: workspace, library: app.library(for: workspace), item: item)
+        }
+        .sheet(item: $previewing) { item in
+            NeoMediaPreviewSheet(workspace: workspace, item: item, library: app.library(for: workspace))
+        }
+        .onAppear {
+            app.taskFeed(for: workspace).start()
+            app.library(for: workspace).start()
+        }
+        .onDisappear {
+            app.taskFeed(for: workspace).stop()
+            app.library(for: workspace).stop()
+        }
         .background(Theme.canvas)
         .navigationTitle("Home")
         .accessibilityIdentifier("neoHome")
@@ -110,19 +144,39 @@ struct NeoHome: View {
     private func botRow(_ bot: BotProfile) -> some View {
         let matchesBot = NeoSearchOrAsk.matches(query, in: bot.title, bot.name, bot.role)
         let matchingRows = matching(recent[bot.name] ?? [], all: matchesBot)
-        let sessions = Array(matchingRows.lazy.filter { TaskFeedSource(source: $0.source) != .helper }.prefix(8))
-        let subagents = Array(matchingRows.lazy.filter { TaskFeedSource(source: $0.source) == .helper }.prefix(6))
+        let allChats = matchingRows.filter { TaskFeedSource(source: $0.source) != .helper }
+        let sessions = Array(allChats.prefix(shownChats[bot.name] ?? 8))
+        // Prototype: subagents are work, so they show under Running now and in Tasks, not here.
+        let subagents: [HermesSession] = []
         let isOpen = searching ? !collapsedWhileSearching.contains(bot.name) : expanded.contains(bot.name)
         let shouldRead = (searching || isOpen) && roster.isConnected
-        let visible = matchesBot || !sessions.isEmpty || !subagents.isEmpty
+        // A Hermes that lists a Bot's chats (upstream's BotChats): the same chats as the Bots list.
+        let listsChats = roster.chatsSupport != .unsupported
+        let others = (roster.otherChats[bot.name] ?? [])
+            .filter { matchesBot || NeoSearchOrAsk.matches(query, in: $0.displayTitle, $0.preview ?? "") }
+        let shownOthers = Array(others.prefix(shownChats[bot.name] ?? 5))
+        let visible = matchesBot || (listsChats ? !others.isEmpty : (!sessions.isEmpty || !subagents.isEmpty))
         return VStack(alignment: .leading, spacing: 4) {
             if visible {
                 VStack(alignment: .leading, spacing: 4) {
                     botHeader(bot, isOpen: isOpen)
-                    if isOpen {
+                    if isOpen, listsChats {
+                        otherChatRows(shownOthers, total: others.count, bot: bot)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                    } else if isOpen {
                         VStack(alignment: .leading, spacing: 4) {
-                            if !sessions.isEmpty { sessionRows("Recent sessions", sessions, bot: bot, symbol: "clock") }
-                            if !subagents.isEmpty { sessionRows("Subagents", subagents, bot: bot, symbol: "person.2") }
+                            if !sessions.isEmpty { sessionRows("Chats", sessions, bot: bot, symbol: "bubble.left") }
+                            if allChats.count > sessions.count || (recent[bot.name]?.count ?? 0) >= loadLimit(bot.name) {
+                                Button("Show More") {
+                                    shownChats[bot.name] = (shownChats[bot.name] ?? 8) + 10
+                                    Task { await read(bot.name) }
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.secondaryText)
+                                .frame(minHeight: 44)
+                                .buttonStyle(.plain)
+                            }
                             if failed.contains(bot.name) {
                                 Button("Couldn’t load sessions. Try again") { Task { await read(bot.name) } }
                                     .font(.subheadline)
@@ -143,7 +197,8 @@ struct NeoHome: View {
         }
         .task(id: shouldRead) {
             guard shouldRead else { return }
-            await read(bot.name)
+            if roster.chatsSupport != .unsupported { roster.readOtherChats(of: bot.name) }
+            if roster.chatsSupport != .supported { await read(bot.name) }
         }
     }
 
@@ -185,7 +240,8 @@ struct NeoHome: View {
                     if isOpen { expanded.remove(bot.name) } else { expanded.insert(bot.name) }
                 }
             } label: {
-                Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                // An accordion opens in place: it points down to open and up to close.
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 44, height: 44)
@@ -196,6 +252,36 @@ struct NeoHome: View {
             .accessibilityIdentifier("neoHome.bot.sessions.\(bot.name)")
         }
         .padding(.vertical, 4)
+    }
+
+    private func loadLimit(_ name: String) -> Int { (shownChats[name] ?? 8) + 12 }
+
+    /// Prototype: every Bot's work running now (cards, routines, helpers), as Tasks lists it, so
+    /// one place shows all of it. History stays in Tasks.
+    @ViewBuilder
+    private var runningNow: some View {
+        let feed = app.taskFeed(for: workspace)
+        let now = Date.now
+        // What waits on the person is above, under Waiting on You.
+        let entries = (TaskFeedSections.sections(feed.entries(app: app, now: now, calendar: calendar), now: now, calendar: calendar)
+            .first { $0.0 == .now }?.1 ?? []).filter { !$0.waitsOnPerson }
+        if !entries.isEmpty, !searching {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Running Now")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(entries) { entry in
+                    TaskFeedRow(entry: entry, roster: workspace.roster, now: now) {
+                        openedRun = entry.id
+                    } openNeedsYou: {
+                        feed.openNeedsYou()
+                    } openChild: { _ in
+                        openedRun = entry.id
+                    }
+                }
+            }
+            .accessibilityIdentifier("neoHome.running")
+        }
     }
 
     private func matching(_ rows: [HermesSession], all: Bool) -> [HermesSession] {
@@ -214,10 +300,73 @@ struct NeoHome: View {
                         workspace.openLedgerChat(session, profile: bot.name)
                     }
                 } label: {
-                    Label(VisibleText.of(session.displayTitle), systemImage: symbol)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Label(VisibleText.of(session.displayTitle), systemImage: symbol)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        // When it was last active, as the desktop's agent list shows it.
+                        Text(BoardCopy.ago(session.activityDate, now: .now))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Theme.tertiaryText)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// A Bot's other chats, as the Bots list keeps them (`BotOtherChatRow`): newest first, then
+    /// Show More, and New Chat, which Hermes makes only on the first send.
+    private func otherChatRows(_ chats: [BotOtherChat], total: Int, bot: BotProfile) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(chats) { chat in
+                let state = roster.chatState(bot.name, chat)
+                Button { workspace.pick(.botChat(bot.name, chat.id)) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: state.needsYou ? "hand.raised.fill" : (state.running ? "circle.dotted" : "bubble.left"))
+                            .foregroundStyle(state.needsYou ? Theme.warning : Theme.secondaryText)
+                            .frame(width: 20)
+                            .accessibilityHidden(true)
+                        Text(VisibleText.of(chat.displayTitle))
+                            .font(state.unread.isUnread ? .body.weight(.semibold) : .body)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let time = chat.time {
+                            Text(BoardCopy.ago(time, now: .now))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(state.unread.isUnread ? Theme.primaryText : Theme.tertiaryText)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(VisibleText.of(chat.displayTitle)))
+                .accessibilityValue(chat.time.map { Text(BoardCopy.ago($0, now: .now)) } ?? Text(""))
+                .accessibilityIdentifier("neoHome.chat.\(chat.id)")
+            }
+            if total > chats.count {
+                Button("Show \(min(10, total - chats.count)) More") {
+                    shownChats[bot.name] = (shownChats[bot.name] ?? 5) + 10
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+            }
+            if roster.otherChats[bot.name] == nil {
+                SkeletonRows(count: 2)
+            }
+            if roster.chatsSupport == .supported {
+                Button { workspace.startChat(with: bot.name) } label: {
+                    Label("New Chat", systemImage: "square.and.pencil")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.link)
+                .accessibilityIdentifier("neoHome.newChat.\(bot.name)")
             }
         }
     }
@@ -226,7 +375,7 @@ struct NeoHome: View {
         let backend = roster.backendClient
         do {
             // Hermes drops the subagent exclusion for profiles whose session lists show helpers.
-            let rows = try await backend.recentSessions(limit: 20,
+            let rows = try await backend.recentSessions(limit: loadLimit(name),
                 excludingSources: HomeRecentSessions.excludedSources + ["subagent"], profile: name)
             guard !Task.isCancelled else { return }
             let canonical = roster.bot(named: name)?.canonicalSession
@@ -454,3 +603,455 @@ struct NeoHeaderListTapRow: View {
     }
 }
 #endif
+
+
+// MARK: - Prototype: what needs the person, the human side of Tasks
+
+/// Waiting on You and For Your Information, as Home and Needs You show them (prototype
+/// `neo-inbox-prototype`). Each waiting item is one compact row: what it is, who asks, how long
+/// it has waited and what it holds up. A tap docks it above the Composer (`NeoAsk`), where a pick
+/// or the typed words answer it, as in a chat.
+struct NeoAttentionList: View {
+    let workspace: BotWorkspace
+    /// Home shows the first few and a link to the rest; Needs You shows all.
+    var limit: Int?
+    /// Approvals and questions waiting in chats. Needs You keeps its own cards for them, with
+    /// their safety rules; Home lists them and opens their chat.
+    var includesChatRequests = true
+    @Binding var docked: NeoAsk?
+    var openArtifact: (LibraryEntry) -> Void = { _ in }
+    var openPreview: (LibraryEntry) -> Void = { _ in }
+    let openRun: (String) -> Void
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.calendar) private var calendar
+
+    enum Item: Identifiable {
+        case board(BoardRequest)
+        case widget(WidgetRequest)
+        case followUp(BoardFollowUp)
+        case chat(LedgerRow)
+
+        var id: String {
+            switch self {
+            case .chat(let row): "l\(row.requestID)"
+            case .board(let request): "b\(request.id.board)/\(request.id.card)"
+            case .widget(let request): "w\(request.id.widget)"
+            case .followUp(let followUp): "f\(followUp.id.board)/\(followUp.id.card)"
+            }
+        }
+
+        var isQuestion: Bool {
+            if case .followUp = self { return false }
+            return true
+        }
+
+        var date: Date? {
+            switch self {
+            case .chat(let row): Date(timeIntervalSince1970: row.createdAt)
+            case .board(let request): request.askedAt
+            case .widget(let request): request.createdAt
+            case .followUp(let followUp): followUp.card.completedAt ?? followUp.card.createdAt
+            }
+        }
+    }
+
+    private var items: [Item] {
+        let chats = includesChatRequests ? (app.needsYou.snapshot?.open ?? []).map(Item.chat) : []
+        let all = chats + app.needsYouBoard.requests.map(Item.board) + app.needsYouWidgets.requests.map(Item.widget)
+            + app.needsYouBoard.followUps.map(Item.followUp)
+        // Questions before stopped work, then longest waiting first: a Bot asking is blocked on the
+        // person; a stopped card waits on a decision that can come later.
+        return all.sorted { a, b in
+            if a.isQuestion != b.isQuestion { return a.isQuestion }
+            return (a.date ?? .distantFuture) < (b.date ?? .distantFuture)
+        }
+    }
+
+    /// What Bots sent the person today: results to read, nothing to answer.
+    private var forYourInformation: [TaskFeedEntry] {
+        let feed = app.taskFeed(for: workspace)
+        let now = Date.now
+        return feed.entries(app: app, now: now, calendar: calendar).filter { entry in
+            guard case .sent = entry.outcome, let ended = entry.endedAt ?? entry.startedAt else { return false }
+            return calendar.isDate(ended, inSameDayAs: now)
+        }
+    }
+
+    var body: some View {
+        let items = items
+        let shown = limit.map { Array(items.prefix($0)) } ?? items
+        let fyi = Array(forYourInformation.prefix(limit ?? 20))
+        VStack(alignment: .leading, spacing: 20) {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("Waiting on You", count: items.count)
+                    ForEach(shown) { item in
+                        row(item)
+                    }
+                    if items.count > shown.count {
+                        Button("All \(items.count) in Needs You") { app.taskFeed(for: workspace).openNeedsYou() }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                            .frame(minHeight: 44)
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            let made = madeToday
+            if !made.isEmpty || !fyi.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("For Your Information", count: nil)
+                    if !made.isEmpty { madeStrip(made) }
+                    ForEach(fyi) { entry in
+                        TaskFeedRow(entry: entry, roster: workspace.roster, now: .now) {
+                            openRun(entry.id)
+                        } openNeedsYou: {} openChild: { _ in openRun(entry.id) }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("attention")
+        // Answered elsewhere (its sheet, the Watch, another device): put the dock away.
+        .onChange(of: items.map(\.id)) { _, ids in
+            if let id = docked?.id, !ids.contains(id) { docked = nil }
+        }
+    }
+
+    private func sectionTitle(_ title: LocalizedStringKey, count: Int?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.title3.weight(.semibold))
+            if let count {
+                Text("\(count)")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.warning)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Row
+
+    private func row(_ item: Item) -> some View {
+        let parts = describe(item)
+        let isDocked = docked?.id == item.id
+        return Button {
+            withAnimation(Theme.snappy) { docked = isDocked ? nil : ask(for: item) }
+        } label: {
+            // The same header as the item's card in Needs You.
+            NeedsYouTaskHeader(title: parts.title, symbol: parts.symbol, tint: parts.tint, kind: parts.kind, since: item.date) {
+                    Text(parts.question)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(isDocked ? 1 : 2)
+                    let outputs = made(by: item)
+                    if !outputs.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(outputs.prefix(4)) { entry in
+                                LibraryRowThumbnail(item: entry, preview: library.previews.content(for: entry))
+                                    .modifier(LibraryPreviewLoading(workspace: workspace, library: library, item: entry))
+                            }
+                            Text(outputs.count == 1 ? String(localized: "1 file to look at") : String(localized: "\(outputs.count) files to look at"))
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondaryText)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    if let holds = parts.holds {
+                        Label(holds, systemImage: "arrow.turn.down.right")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    Text(parts.source)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.tertiaryText)
+                        .lineLimit(1)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(isDocked ? parts.tint : .clear, lineWidth: 1.5)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isDocked ? "Puts it away" : "Shows it above the Composer to answer")
+        .accessibilityIdentifier("attention.\(item.id)")
+    }
+
+    // MARK: What work made
+
+    private var library: LibraryModel { app.library(for: workspace) }
+
+    private func sessionID(of item: Item) -> String? {
+        switch item {
+        case .chat(let row): row.chatSessionID
+        case .board(let request): request.card.sessionID
+        case .widget(let request): request.sessionID
+        case .followUp(let followUp): followUp.card.sessionID
+        }
+    }
+
+    /// What the asking chat or card run made: the things the answer is about.
+    private func made(by item: Item) -> [LibraryEntry] {
+        guard let session = sessionID(of: item) else { return [] }
+        return library.index.items.filter { $0.sessionID == session && !$0.fromPerson && $0.kind != .link }
+    }
+
+    /// Files, artifacts and pictures Bots made in the last day, what waits on the person first.
+    private var madeToday: [LibraryEntry] {
+        let waiting = Set(items.compactMap(sessionID(of:)))
+        let since = Date.now.addingTimeInterval(-86_400)
+        let recent = library.index.items.filter { entry in
+            !entry.fromPerson && entry.kind != .link && (entry.at ?? .distantPast) > since
+        }
+        return Array(recent.sorted { a, b in
+            let aw = waiting.contains(a.sessionID), bw = waiting.contains(b.sessionID)
+            if aw != bw { return aw }
+            return (a.at ?? .distantPast) > (b.at ?? .distantPast)
+        }.prefix(10))
+    }
+
+    private func madeStrip(_ entries: [LibraryEntry]) -> some View {
+        let feed = app.taskFeed(for: workspace).entries(app: app, now: .now, calendar: calendar)
+        return ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(entries) { entry in
+                    VStack(alignment: .leading, spacing: 6) {
+                        LibraryGridCard(workspace: workspace, library: library, item: entry) { open(entry) }
+                        link(for: entry, feed: feed)
+                    }
+                    .frame(width: 172)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -20)
+        .accessibilityIdentifier("attention.made")
+    }
+
+    /// Where it came from: the question waiting on it, else the task that made it.
+    @ViewBuilder
+    private func link(for entry: LibraryEntry, feed: [TaskFeedEntry]) -> some View {
+        if let item = items.first(where: { sessionID(of: $0) == entry.sessionID }) {
+            Button {
+                withAnimation(Theme.snappy) { docked = ask(for: item) }
+            } label: {
+                Label(String(localized: "Needs you · \(describe(item).title)"), systemImage: "hand.raised.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.warning)
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the question above the Composer")
+        } else if let task = feed.first(where: { $0.sessionID == entry.sessionID }) {
+            Button { openRun(task.id) } label: {
+                Label(VisibleText.of(task.title), systemImage: "arrow.turn.down.right")
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the task that made it")
+        }
+    }
+
+    private func open(_ entry: LibraryEntry) {
+        switch entry.kind {
+        case .artifact: openArtifact(entry)
+        case .link: break
+        // Looked at in place, over Home: opening its chat would leave Home and the ask behind.
+        case .picture, .video, .file: openPreview(entry)
+        }
+    }
+
+    private struct Parts {
+        var symbol: String
+        var tint: Color
+        var title: String
+        var kind: String
+        var question: String
+        var holds: String?
+        var source: String
+    }
+
+    private func botName(_ profile: String?) -> String {
+        guard let profile else { return "Hermes" }
+        return workspace.roster?.visibleBots.first { $0.name == profile }.map { VisibleText.of($0.title) } ?? profile
+    }
+
+    private func describe(_ item: Item) -> Parts {
+        switch item {
+        case .chat(let row):
+            let bot = botName(row.profile)
+            let isApproval = row.kind == "approval"
+            let prompt = row.prompt.flatMap { $0.isEmpty ? nil : VisibleText.of($0) }
+            return Parts(symbol: isApproval ? "checkmark.shield" : "questionmark.bubble", tint: Theme.warning,
+                         title: isApproval ? String(localized: "Approve a command") : String(localized: "A question in chat"),
+                         kind: isApproval ? String(localized: "\(bot) needs your approval") : String(localized: "\(bot) asks"),
+                         question: prompt ?? String(localized: "Open the chat to see it."), source: bot)
+        case .board(let request):
+            let bot = botName(request.card.assignee)
+            let holds = request.blocks.isEmpty ? nil
+                : String(localized: "Holds up \(request.blocks.map(\.title).formatted(.list(type: .and)))")
+            return Parts(symbol: "questionmark.bubble", tint: Theme.warning, title: request.card.title,
+                         kind: String(localized: "\(bot) asks"), question: request.question, holds: holds,
+                         source: [bot, request.boardName ?? request.id.board].joined(separator: " · "))
+        case .widget(let request):
+            let bot = request.botName ?? botName(request.bot)
+            let isApproval = request.type == "approval"
+            return Parts(symbol: isApproval ? "checkmark.shield" : "list.bullet.circle", tint: Theme.warning,
+                         title: request.title ?? request.question ?? String(localized: "Question"),
+                         kind: isApproval ? String(localized: "\(bot) needs your approval") : String(localized: "\(bot) asks"),
+                         question: request.isPrivate ? String(localized: "Private request") : (request.question ?? ""),
+                         source: bot)
+        case .followUp(let followUp):
+            let bot = botName(followUp.card.assignee)
+            let kind: String = switch followUp.kind {
+            case .stopped(let tries?): String(localized: "Stopped after \(tries) tries")
+            case .stopped(nil): String(localized: "Stopped")
+            case .triage: String(localized: "Triage")
+            }
+            return Parts(symbol: "exclamationmark.circle", tint: Theme.danger, title: followUp.card.title, kind: kind,
+                         question: followUp.card.lastFailureError ?? followUp.card.latestSummary ?? "",
+                         source: [bot, followUp.boardName ?? followUp.id.board].joined(separator: " · "))
+        }
+    }
+
+    // MARK: The ask
+
+    private func ask(for item: Item) -> NeoAsk {
+        var ask = baseAsk(for: item)
+        ask.preview = mediaPreview(made(by: item))
+        return ask
+    }
+
+    /// The run's files and pictures, side by side in the dock, each opening where Library opens it.
+    private func mediaPreview(_ entries: [LibraryEntry]) -> AnyView? {
+        guard !entries.isEmpty else { return nil }
+        return AnyView(
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(entries) { entry in
+                        LibraryGridCard(workspace: workspace, library: library, item: entry) { open(entry) }
+                            .frame(width: 136)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("askDock.media")
+        )
+    }
+
+    private func baseAsk(for item: Item) -> NeoAsk {
+        let workspaces = Array(app.workspaces.values)
+        let parts = describe(item)
+        switch item {
+        case .chat(let row):
+            // Answered in its chat, where the whole command, its risk and Face ID are (neo-requests.md).
+            return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.source,
+                          question: parts.question, acceptsText: false, placeholder: "") { _ in false } open: {
+                if let conversation = app.needsYou.openLocalChat(row, app: app, window: nil), row.kind == "approval" {
+                    Task { await app.needsYou.openApproval(row, in: conversation) }
+                }
+            }
+        case .board(let request):
+            let bot = botName(request.card.assignee)
+            return NeoAsk(id: item.id, title: String(localized: "\(bot) is waiting for you"), subject: request.card.title,
+                          question: request.question, choices: request.options,
+                          placeholder: String(localized: "Answer \(bot)")) { answer in
+                let sent = await app.needsYouBoard.answer(request, text: answer, workspaces: workspaces)
+                if sent { docked = nil }
+                return sent
+            } open: {
+                app.taskFeed(for: workspace).openCard(.init(board: request.id.board, id: request.id.card, projectID: nil))
+            }
+        case .widget(let request):
+            // Only what the Needs You card answers inline gets picks; approvals, forms, private and
+            // signed widgets are answered in their chat (neo-requests.md, Widget questions).
+            let options: [String] = if case .inline = request.answering { request.options } else { [] }
+            return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.title,
+                          question: parts.question, choices: options, acceptsText: false,
+                          placeholder: "") { answer in
+                guard let index = request.options.firstIndex(of: answer) else { return false }
+                let sent = await app.needsYouWidgets.answer(request, option: index, app: app)
+                if sent { docked = nil }
+                return sent
+            } open: {
+                app.needsYouWidgets.openChat(request, app: app, window: nil)
+            }
+        case .followUp(let followUp):
+            var choices: [String] = []
+            if followUp.canRetry { choices.append(String(localized: "Retry")) }
+            if followUp.canMarkDone { choices.append(String(localized: "Mark Done")) }
+            return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.title,
+                          question: parts.question, choices: choices, acceptsText: false,
+                          placeholder: "") { answer in
+                guard choices.contains(answer) else { return false }
+                await app.needsYouBoard.move(followUp, to: answer == String(localized: "Retry") ? "ready" : "done", workspaces: workspaces)
+                docked = nil
+                return true
+            } open: {
+                app.taskFeed(for: workspace).openCard(.init(board: followUp.id.board, id: followUp.id.card, projectID: followUp.projectID))
+            }
+        }
+    }
+}
+
+
+/// A file or picture a run made, looked at over Home without leaving it (prototype).
+struct NeoMediaPreviewSheet: View {
+    let workspace: BotWorkspace
+    let item: LibraryEntry
+    let library: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let preview = library.previews.content(for: item)
+        NavigationStack {
+            Group {
+                switch preview {
+                case .image(let image, _)?:
+                    Image(platformImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(24)
+                case .text(let lines)?:
+                    ScrollView {
+                        Text(verbatim: lines.joined(separator: "\n"))
+                            .font(.callout.monospaced())
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(20)
+                    }
+                default:
+                    LibraryPreviewCanvas(item: item, preview: preview)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+                        .padding(24)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.canvas)
+            .navigationTitle(VisibleText.of(item.title))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .modifier(LibraryPreviewLoading(workspace: workspace, library: library, item: item))
+    }
+}

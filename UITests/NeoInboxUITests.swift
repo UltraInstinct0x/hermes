@@ -210,14 +210,15 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(bot.waitForExistence(timeout: 10))
 
         let disclosure = app.buttons["neoHome.bot.sessions.researcher"]
-        let recent = app.buttons["New preprint on speculative decoding"]
-        let helper = app.buttons["Compare the benchmarks"]
+        // The Bot's chats as Hermes lists them (webhook and subagent sessions are not chats), and New Chat.
+        let recent = app.buttons["Release notes from the merged PRs"]
+        let newChat = app.buttons["neoHome.newChat.researcher"]
         let chat = app.buttons["botChatTitle"]
         XCTAssertEqual(disclosure.label, "Show sessions for Research Buddy")
         XCTAssertFalse(recent.exists)
         disclosure.tap()
         XCTAssertTrue(recent.waitForExistence(timeout: 15))
-        XCTAssertTrue(helper.exists)
+        XCTAssertTrue(newChat.exists)
         XCTAssertEqual(disclosure.label, "Hide sessions for Research Buddy")
         XCTAssertFalse(chat.exists)
         disclosure.tap()
@@ -757,7 +758,6 @@ final class NeoInboxUITests: XCTestCase {
         add(attachment)
     }
 
-    @MainActor
     /// Opens the Bots title menu and picks one Only filter in it.
     @MainActor
     private func chooseBots(_ filter: String, in app: XCUIApplication) {

@@ -606,6 +606,23 @@ final class NeedsYouFeed {
         }
     }
 
+    /// Prototype: a typed answer to a waiting clarify, sent from the Needs You Composer as the
+    /// chat's Composer would send it (`acceptsTypedAnswer`). True once it went.
+    @discardableResult
+    func answerClarification(_ row: LedgerRow, text: String, workspaces: [BotWorkspace]) async -> Bool {
+        guard let card = nativeClarifications[row.id] else { return false }
+        let outcome = await answerNativeRequest(card.reference,
+                                               selection: .clarification(text, questionId: card.reference.isFrame ? card.question.id : nil),
+                                               shown: card.question.question, acceptsTypedAnswer: true)
+        if let outcome {
+            receipts[row.id] = RequestActivityPresentation.finalLine(outcome, answeredBy: nil)
+            await refresh(workspaces)
+            return true
+        }
+        answerErrors[row.id] = String(localized: "Couldn't answer. Try again.")
+        return false
+    }
+
     /// Bots keeps the selected gateway's visible profiles; Chats remains the federated view.
     func pendingRows(in workspace: BotWorkspace, app: AppModel, matching query: String) -> [LedgerRow] {
         let profiles = Set((workspace.roster?.visibleBots ?? []).filter { $0.matchesInboxQuery(query) }.map(\.name))

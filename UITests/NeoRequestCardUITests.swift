@@ -139,16 +139,20 @@ final class NeoRequestCardUITests: XCTestCase {
             XCTAssertTrue(expand.waitForExistence(timeout: 60))
             XCTAssertTrue(expand.label.contains("Which App Store category"), expand.label)
             XCTAssertFalse(app.descendants(matching: .any)["needsYou.caughtUp"].exists)
-            expand.tap()
-            let field = app.descendants(matching: .any)["needsYou.boardAnswer"].firstMatch
+            // Answer points the Composer at the card; the typed words are the answer.
+            let answerButton = app.buttons["needsYou.answer"].firstMatch
+            if !answerButton.waitForExistence(timeout: 5) { expand.tap() }
+            XCTAssertTrue(answerButton.waitForExistence(timeout: 10))
+            if !answerButton.isHittable { app.swipeUp() }
+            answerButton.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["askStrip"].firstMatch.waitForExistence(timeout: 5))
+            let field = app.textFields["neoNav.searchOrAsk"].firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10))
-            let reply = app.buttons["needsYou.boardReply"].firstMatch
-            XCTAssertFalse(reply.isEnabled, "Reply and Continue waits for an answer")
             field.tap()
             field.typeText(answer)
             attachScreenshot("needs-you-board-card-\(appearance)")
-            if !reply.isHittable { app.swipeUp() }
-            XCTAssertTrue(reply.isEnabled)
+            let reply = app.buttons["neoNav.searchOrAsk.submit"].firstMatch
+            XCTAssertTrue(reply.waitForExistence(timeout: 5))
             reply.tap()
             XCTAssertTrue(expand.waitForNonExistence(timeout: 30))
             let receipt = app.descendants(matching: .any)["needsYou.boardReceipt"].firstMatch
@@ -323,7 +327,7 @@ final class NeoRequestCardUITests: XCTestCase {
                 XCTAssertTrue(card.buttons["needsYou.source"].label.contains(bot))
             }
             let approvals = app.staticTexts.matching(identifier: "needsYou.request")
-                .matching(NSPredicate(format: "label == 'Approval'"))
+                .matching(NSPredicate(format: "label ENDSWITH 'needs your approval'"))
             XCTAssertEqual(approvals.count, 2, "The two open approvals should only appear under Needs You")
             XCTAssertFalse(app.staticTexts["Waiting for your approval"].exists)
             attachScreenshot("needs-you-before-answering-\(appearance)")
@@ -428,7 +432,7 @@ final class NeoRequestCardUITests: XCTestCase {
             expandRequest(selected)
             let pick = selected.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 with breakfast'")).firstMatch
             XCTAssertTrue(pick.waitForExistence(timeout: 25))
-            XCTAssertTrue(selected.buttons["needsYou.typeAnswer"].exists)
+            XCTAssertTrue(selected.buttons["needsYou.typeAnswer"].exists || selected.buttons["needsYou.answer"].exists)
             selected.buttons["needsYou.expand"].tap()
             XCTAssertFalse(pick.exists, "Tapping again must collapse without answering")
             let before = try await federatedLedger()

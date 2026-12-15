@@ -27,6 +27,10 @@ public struct BoardRequest: Identifiable, Hashable, Sendable {
     /// card's latest block, so an answer never lands on a newer question it wasn't written for.
     public let blockEventID: Int?
     public let askedAt: Date?
+    /// Prototype: the picks the block offers (proposed contract, `options(in:)`).
+    public var options: [String] = []
+    /// Prototype: the cards that wait for this one (its children), so Home can say what the answer unblocks.
+    public var blocks: [BoardLinkedCard] = []
 
     /// One question on one card: a card that blocks again asks a new question, with its own
     /// draft in the hub and its own receipt under Earlier.
@@ -62,6 +66,8 @@ public struct BoardRequest: Identifiable, Hashable, Sendable {
                   card: detail.card,
                   question: question.isEmpty ? String(localized: "This card needs an answer to go on.") : question,
                   blockEventID: block?.id, askedAt: block?.createdAt ?? detail.card.createdAt)
+        options = Self.options(in: detail)
+        blocks = detail.linkedCards.filter { detail.children.contains($0.id) }
     }
 
     /// Whether `detail` still asks this question: the card is still waiting, on the same block.
@@ -85,6 +91,13 @@ public struct BoardRequest: Identifiable, Hashable, Sendable {
     /// Blocked on the Board alike as `blocked` (`kanban_db.block_task`); a plain `status` event
     /// into Blocked counts too, so a card moved there by hand is never mistaken for one already
     /// answered.
+    /// Proposed contract (prototype): the picks a block offers, from its `options` list. The S35
+    /// card contract carries none yet, so only the mock sends them.
+    public static func options(in detail: BoardCardDetail) -> [String] {
+        guard case .array(let items)? = latestBlock(in: detail)?.payload?["options"] else { return [] }
+        return items.compactMap(\.stringValue)
+    }
+
     private static func latestBlock(in detail: BoardCardDetail) -> BoardEvent? {
         detail.events.last { event in
             switch event.kind {

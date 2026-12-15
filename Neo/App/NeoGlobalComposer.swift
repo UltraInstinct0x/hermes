@@ -33,6 +33,7 @@ private struct NeoComposerChrome: ViewModifier {
     #if os(iOS)
     @Environment(\.sidebarIsCompact) private var isCompact
     @Environment(\.neoNavChrome) private var chrome
+    @Environment(\.neoComposerAsk) private var ask
     @State private var keyboardIsUp = false
     #else
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -50,12 +51,23 @@ private struct NeoComposerChrome: ViewModifier {
             .simultaneousGesture(TapGesture().onEnded { focused = false }, isEnabled: focused)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let chrome {
-                    NeoCompactComposer(workspace: workspace, place: place, text: $query,
-                                       focused: $focused, chrome: chrome, projectID: projectID, create: create)
+                    VStack(spacing: 8) {
+                        // Prototype: what waits on the person rises out of the Composer, whose Send answers it.
+                        if let ask {
+                            NeoAskDock(ask: ask)
+                                .padding(.horizontal, NeoCompactComposer.horizontalPadding)
+                        }
+                        NeoCompactComposer(workspace: workspace, place: place, text: $query,
+                                           focused: $focused, chrome: chrome, projectID: projectID, create: create)
+                    }
+                    .animation(Theme.snappy, value: ask?.id)
                 }
             }
             .onDisappear {
                 chrome?.setCollapsed(false)
+            }
+            .onChange(of: ask?.id) { _, id in
+                if id != nil { chrome?.setCollapsed(false) }
             }
         } else if !place.onlyAsks {
             regularComposer(content: content)
@@ -233,6 +245,7 @@ struct NeoSearchOrAskPill: View {
     let projectID: String?
     var create: (() -> Void)? = nil
     @Environment(\.neoComposerContext) private var contextDetail
+    @Environment(\.neoComposerAsk) private var ask
     @State private var showsModelPicker = false
     #if os(iOS)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -289,6 +302,7 @@ struct NeoSearchOrAskPill: View {
         return !hasSendInput && (isCompact || !place.opensManagementChat)
     }
     private var prompt: LocalizedStringKey {
+        if let ask, ask.acceptsText { return "\(ask.placeholder)" }
         if case .projectChat = target { return "Start a chat in this project" }
         if let defaultBot { return "Search or ask \(defaultBot.title)" }
         return "Search or ask Hermes"
@@ -675,6 +689,17 @@ struct NeoSearchOrAskPill: View {
     }
 
     private func send() {
+        // Prototype: while something is docked, Send answers it, as a chat's Composer answers its card.
+        if let ask, ask.acceptsText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let answer = text
+            Task {
+                if await ask.answer(answer) {
+                    text = ""
+                    focused.wrappedValue = false
+                }
+            }
+            return
+        }
         guard canSend, hasSendInput else { return }
         #if os(iOS)
         guard !isFinishingDictation else { return }
