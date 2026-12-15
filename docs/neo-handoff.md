@@ -155,6 +155,7 @@ These are settled; build to them, don't reopen them.
 1. **Harness rules:** on hermesbot `clarify_unanswered` and `external_action` enforce since 2026-12-09; `completion_evidence` stays in shadow until a few real Kanban completions show its hits (`receipts.sqlite3`, `source='rule'`), then enforce it.
 2. **Drift down:** shared-file drift is over target; shrink it where a Neo seam can replace an edit.
 3. **Optional:** test the `hermes-live-voice` Codex OAuth GPT Live plugin; get Goku's approval before using credentials or paid resources.
+4. **Board decisions as choices (requested 2026-12-15).** A card blocked with `needs_input` carries only a free-text reason (`block_task` has no choices field), so Needs You asks Goku for typed answers. A running card should ask its decision with `clarify` and choices instead, and Needs You should show those choices as a choice widget. Fold into the Decision bridge (autonomy PR 3) unless it lands earlier; until then, whoever creates a card that needs Goku's input asks the questions with choices outside the card and records the answers on it.
 
 **Waiting on Goku**
 
