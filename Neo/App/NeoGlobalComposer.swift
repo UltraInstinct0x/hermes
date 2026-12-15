@@ -222,6 +222,7 @@ struct NeoSearchOrAskPill: View {
     @State private var selection: TextSelection?
     @State private var dictation = DictationController()
     @State private var dictationTask: Task<Void, Never>?
+    @State private var isFinishingDictation = false
     @State private var showsMicrophoneDenied = false
     private var metrics = NeoCompactComposerMetrics()
     private var showsDictate: Bool { focused.wrappedValue && keyboardIsUp }
@@ -247,7 +248,13 @@ struct NeoSearchOrAskPill: View {
     }
     private var hasText: Bool { NeoSearchOrAsk.message(text) != nil }
     private var showsNew: Bool { isCompact || place == .home || place == .chats }
-    private var showsTalk: Bool { !hasText && (isCompact || !place.opensManagementChat) }
+    private var hasSendInput: Bool {
+        #if os(iOS)
+        if dictation.isActive || isFinishingDictation { return true }
+        #endif
+        return hasText
+    }
+    private var showsTalk: Bool { !hasSendInput && (isCompact || !place.opensManagementChat) }
     private var prompt: LocalizedStringKey {
         if let defaultBot { return "Search or ask \(defaultBot.title)" }
         return "Search or ask Hermes"
@@ -329,7 +336,7 @@ struct NeoSearchOrAskPill: View {
             }
             #endif
             Button {
-                if hasText { send() } else { talk() }
+                if showsTalk { talk() } else { send() }
             } label: {
                 Image(systemName: showsTalk ? "waveform" : "arrow.up")
                     .composerGlyph(16, weight: .semibold)
@@ -341,8 +348,12 @@ struct NeoSearchOrAskPill: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend && !(isCompact && showsTalk && workspace.roster == nil)
-                      || (!showsTalk && !hasText))
+                      || (!showsTalk && !hasSendInput))
+            #if os(iOS)
+            .disabled(isFinishingDictation)
+            #endif
             .accessibilityLabel(showsTalk ? "Talk" : "Send")
+            .accessibilityIdentifier("neoNav.searchOrAsk.submit")
             .padding(.trailing, isCompact ? 0 : 4)
         }
         #if os(iOS)
@@ -362,7 +373,7 @@ struct NeoSearchOrAskPill: View {
 
     #if os(iOS)
     private func startDictation() {
-        guard !dictation.isActive else { return }
+        guard !dictation.isActive, !isFinishingDictation else { return }
         dictationTask?.cancel()
         dictation.contextualStrings = SpeechVocabulary.words(workspace: workspace, conversation: nil)
         dictation.locale = TalkPreferences.language
@@ -372,7 +383,9 @@ struct NeoSearchOrAskPill: View {
         }
     }
 
-    private func finishDictation(restart: Bool = false) {
+    private func finishDictation(restart: Bool = false, sendAfter: Bool = false) {
+        guard !isFinishingDictation else { return }
+        isFinishingDictation = true
         dictationTask?.cancel()
         dictationTask = Task {
             let words = await dictation.finish()
@@ -385,13 +398,16 @@ struct NeoSearchOrAskPill: View {
             }
             text = NeoSearchOrAsk.insertingDictation(words, in: text, replacing: range)
             selection = nil
+            isFinishingDictation = false
             if restart { startDictation() }
+            if sendAfter { send() }
         }
     }
 
     private func cancelDictation() {
         dictationTask?.cancel()
         dictationTask = nil
+        isFinishingDictation = false
         if dictation.state != .idle { dictation.cancel() }
     }
     #endif
@@ -544,7 +560,15 @@ struct NeoSearchOrAskPill: View {
     }
 
     private func send() {
-        guard canSend, let message = NeoSearchOrAsk.message(text) else { return }
+        guard canSend else { return }
+        #if os(iOS)
+        guard !isFinishingDictation else { return }
+        if dictation.isActive {
+            finishDictation(sendAfter: true)
+            return
+        }
+        #endif
+        guard let message = NeoSearchOrAsk.message(text) else { return }
         text = ""
         focused.wrappedValue = false
         if let roster = workspace.roster, let defaultBot {

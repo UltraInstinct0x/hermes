@@ -481,6 +481,28 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testGlobalComposerSendsTypedAndDictatedWordsTogether() async throws {
+        let clips = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "HermesVoiceClips") as? String)
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES",
+                          "-HERMES_VOICE_INPUT", "\(clips)/weekly.m4a@0.4"])
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("Dictation test:")
+        app.buttons["neoNav.searchOrAsk.dictate"].tap()
+        let done = app.buttons["Done"]
+        try await eventually(timeout: 10) { done.exists && done.isEnabled }
+        // The scripted clip takes less than three seconds, starting 0.4 s after listening.
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertTrue(done.exists)
+
+        app.buttons["neoNav.searchOrAsk.submit"].tap()
+        let sent = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Dictation test: Delete them, but keep the weekly ones.")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15))
+    }
+
+    @MainActor
     private func dismissComposerKeyboard(in app: XCUIApplication) {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))

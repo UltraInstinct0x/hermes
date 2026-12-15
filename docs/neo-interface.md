@@ -143,7 +143,8 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   expanded tabs in their own row below it. One seamless fade starts transparent at the top and
   reaches the canvas at the bottom, with a
   stronger fade under Increase Contrast. Bottom clearance lets the last row scroll above the
-  controls. Chat sessions share the same glass surface, control sizing and dictation controls,
+  controls. Sending while dictating finishes dictation and includes the recognized words.
+  Chat sessions share the same glass surface, control sizing and dictation controls,
   with their own message editor and send or queue actions. **+** uses the same attachment
   menu as the receiving chat: Photos, Camera, Files and Paste, plus gateway files and
   Skills/Commands when that chat supports them. Picking an option opens that chat to finish
