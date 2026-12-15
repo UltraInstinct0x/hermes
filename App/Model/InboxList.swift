@@ -75,6 +75,14 @@ extension BotWorkspace {
         inboxSessions(matching: inboxFilter)
     }
 
+    func effectiveChatFilter(compact: Bool) -> InboxFilter {
+        #if HERMES_NEO && os(iOS)
+        NeoListPills.effectiveChatFilter(inboxFilter, compact: compact)
+        #else
+        inboxFilter
+        #endif
+    }
+
     func inboxSessions(matching filter: InboxFilter) -> [HermesSession] {
         let projects = projects!
         let held = allSessions.filter(shows)
@@ -202,8 +210,8 @@ extension BotWorkspace {
     }
 
     /// ⌥⌘↓ / ⌥⌘↑: the next or previous unread chat (or Bot) along the list.
-    func selectAdjacentUnread(_ step: Int) {
-        let order = sidebarOrder
+    func selectAdjacentUnread(_ step: Int, compact: Bool) {
+        let order = sidebarOrder(compact: compact)
         let unreadItems = order.filter { item in
             switch item {
             case .session(let key): unread.badge(for: key).isUnread

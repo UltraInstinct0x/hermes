@@ -54,10 +54,7 @@ struct SidebarView: View {
     }
 
     private var chatFilter: InboxFilter {
-        #if HERMES_NEO && os(iOS)
-        if usesChatsTitleFilter { return NeoListPills.compactChatFilter(workspace.inboxFilter) }
-        #endif
-        return workspace.inboxFilter
+        workspace.effectiveChatFilter(compact: usesChatsTitleFilter)
     }
 
     private var chatSessions: [HermesSession] { workspace.inboxSessions(matching: chatFilter) }

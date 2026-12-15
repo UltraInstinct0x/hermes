@@ -310,8 +310,8 @@ public enum NeoListPills {
     public static let filters: [InboxFilter] = [.unread, .needsYou, .running]
     public static let chatFilters: [InboxFilter] = [.unread, .running]
 
-    public static func compactChatFilter(_ stored: InboxFilter) -> InboxFilter {
-        chatFilters.contains(stored) ? stored : .all
+    public static func effectiveChatFilter(_ stored: InboxFilter, compact: Bool) -> InboxFilter {
+        !compact || chatFilters.contains(stored) ? stored : .all
     }
 
     /// One filter at a time: a tap turns a pill on, or the one that's on off.
