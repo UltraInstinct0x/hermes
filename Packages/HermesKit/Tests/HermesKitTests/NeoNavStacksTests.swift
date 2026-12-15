@@ -495,6 +495,21 @@ struct NeoListTests {
         #expect(!NeoNavStacks.Page(selection: nil, parentProject: "neo").showsGlobalComposer)
     }
 
+    @Test func aMessageToTheDefaultBotSaysWhichScreenItCameFrom() {
+        typealias Place = NeoSearchOrAsk.Place
+        #expect(NeoSearchOrAsk.message(" add a card ", from: .board, detail: "Neo", to: .botChat) == "[Board · Neo] add a card")
+        #expect(NeoSearchOrAsk.message("why?", from: .needsYou, to: .managementChat) == "[Needs You] why?")
+        #expect(NeoSearchOrAsk.message("hi", from: .library, detail: "  ", to: .botChat) == "[Library] hi")
+        #expect(NeoSearchOrAsk.message("hi", from: .home, to: .botChat) == "hi")
+        #expect(NeoSearchOrAsk.message("hi", from: .chats, to: .newChat) == "hi")
+        #expect(NeoSearchOrAsk.message("hi", from: .projects, detail: "neo", to: .projectChat("neo")) == "hi")
+        #expect(NeoSearchOrAsk.message("hi", from: .board, to: .newChat) == "hi", "no default Bot: a new chat gets the words as typed")
+        #expect(NeoSearchOrAsk.message("   ", from: .board, to: .botChat) == nil)
+        for place in Place.allCases where place != .home && place != .chats {
+            #expect(place.contextLabel != nil)
+        }
+    }
+
     @Test func onlyNewSessionsOfferTheModelPicker() {
         #expect(NeoSearchOrAsk.ComposerTarget.newChat.supportsModelPicker)
         #expect(NeoSearchOrAsk.ComposerTarget.managementChat.supportsModelPicker)

@@ -6,10 +6,14 @@ import UIKit
 #endif
 
 extension View {
+    /// `context` names what is open on the screen (the Board's name), so a message to the default
+    /// Bot says where it came from (`NeoSearchOrAsk.message(_:from:detail:to:)`).
     func neoComposer(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, query: Binding<String>,
-                     projectID: String? = nil, observesScroll: Bool = true, create: (() -> Void)? = nil) -> some View {
+                     projectID: String? = nil, context: String? = nil, observesScroll: Bool = true,
+                     create: (() -> Void)? = nil) -> some View {
         modifier(NeoComposerChrome(workspace: workspace, place: place, query: query, observesScroll: observesScroll,
                                    projectID: projectID, create: create))
+            .environment(\.neoComposerContext, context)
     }
 }
 
@@ -138,6 +142,7 @@ struct NeoNavChrome {
 
 extension EnvironmentValues {
     @Entry var neoNavChrome: NeoNavChrome?
+    @Entry var neoComposerContext: String?
 }
 
 struct NeoBottomSurface: View {
@@ -223,6 +228,8 @@ struct NeoSearchOrAskPill: View {
     var keyboardIsUp = false
     let projectID: String?
     var create: (() -> Void)? = nil
+    @Environment(\.neoComposerContext) private var contextDetail
+    @State private var showsModelPicker = false
     #if os(iOS)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: TextSelection?
@@ -313,21 +320,65 @@ struct NeoSearchOrAskPill: View {
     }
 
     private var composerControls: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let conversation = modelConversation {
-                HStack {
-                    ModelPickerButton(conversation: conversation, workspace: workspace)
-                    if case .projectChat = target {
-                        EffortMenu(conversation: conversation, workspace: workspace)
-                    }
+        controls
+            .padding(isCompact ? ComposerSizing.compactControlInset : 0)
+            .composerSurface(sizing: sizing)
+            .sheet(isPresented: $showsModelPicker) {
+                if let conversation = modelConversation {
+                    ModelPickerView(conversation: conversation, workspace: workspace) { showsModelPicker = false }
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
             }
-            controls
+            .task(id: modelConversation != nil) {
+                if modelConversation != nil, workspace.modelOptions == nil {
+                    await workspace.loadModelOptions()
+                }
+            }
+    }
+
+    /// The model a new session starts on, named in **+** (the picker moved there from above the
+    /// field); an open project's reasoning effort sits next to it.
+    @ViewBuilder
+    private var modelItems: some View {
+        if let conversation = modelConversation {
+            Section {
+                Button {
+                    focused.wrappedValue = false
+                    showsModelPicker = true
+                } label: {
+                    Label(String(localized: "Model: \(modelTitle(conversation))"), systemImage: "cpu")
+                }
+                .accessibilityIdentifier("neoNav.composer.model")
+                if case .projectChat = target {
+                    Menu {
+                        Picker("Reasoning", selection: Binding(get: { conversation.effectiveEffort },
+                                                               set: { conversation.reasoningEffort = $0 })) {
+                            Text("Auto").tag(nil as ReasoningEffort?)
+                            ForEach(conversation.offeredEfforts) { level in
+                                Text(EffortMenu.title(for: level)).tag(Optional(level))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label(conversation.effectiveEffort.map { String(localized: "Think: \(EffortMenu.title(for: $0))") }
+                              ?? String(localized: "Think: Auto"), systemImage: "lightbulb")
+                    }
+                    .accessibilityIdentifier("neoNav.composer.effort")
+                }
+            }
         }
-        .padding(isCompact ? ComposerSizing.compactControlInset : 0)
-        .composerSurface(sizing: sizing)
+    }
+
+    private func modelTitle(_ conversation: ConversationModel) -> String {
+        if let model = conversation.model { return ModelNames.display(model.model) }
+        return workspace.defaultModelName.map(ModelNames.display) ?? String(localized: "Default")
+    }
+
+    /// **+** outside compact iOS: the model while a new session is the target, and chat creation
+    /// where the screen offers it.
+    private var showsRegularMenu: Bool {
+        modelConversation != nil || (showsNew && workspace.roster != nil)
     }
 
     private var controls: some View {
@@ -335,12 +386,12 @@ struct NeoSearchOrAskPill: View {
             #if os(iOS)
             if isCompact {
                 compactMenu
-            } else if showsNew, let roster = workspace.roster {
-                creationMenu(roster)
+            } else if showsRegularMenu {
+                creationMenu
             }
             #else
-            if showsNew, let roster = workspace.roster {
-                creationMenu(roster)
+            if showsRegularMenu {
+                creationMenu
             }
             #endif
             searchField
@@ -348,7 +399,7 @@ struct NeoSearchOrAskPill: View {
                 .focused(focused)
                 .submitLabel(.send)
                 .onSubmit(send)
-                .padding(.leading, isCompact || (showsNew && workspace.roster != nil) ? 0 : 16)
+                .padding(.leading, isCompact || showsRegularMenu ? 0 : 16)
                 .frame(minHeight: sizing.hitTarget)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
                 .accessibilityHint(sendHint)
@@ -468,9 +519,12 @@ struct NeoSearchOrAskPill: View {
         return String(localized: "Filters this screen as you type. Send asks the default Bot.")
     }
 
-    private func creationMenu(_ roster: BotRoster) -> some View {
+    private var creationMenu: some View {
         Menu {
-            creationItems(roster)
+            modelItems
+            if showsNew, let roster = workspace.roster {
+                Section { creationItems(roster) }
+            }
         } label: {
             newIcon
         }
@@ -507,6 +561,7 @@ struct NeoSearchOrAskPill: View {
             CatalogRequest(gateway: workspace.id, profile: attachmentProfile(for: $0))
         } : nil
         return Menu {
+            modelItems
             if let target {
                 let usesGateway = target == .botChat || workspace.roster?.isConnected == true
                 let profile = attachmentProfile(for: target)
@@ -597,7 +652,11 @@ struct NeoSearchOrAskPill: View {
             return roster.conversation(for: defaultBot.name)
         case .managementChat:
             guard let defaultBot else { return nil }
-            return workspace.startManagementChat(profile: defaultBot.name)
+            // A used draft is replaced by a fresh one; the model picked in + goes with the message.
+            let picked = workspace.draft.model
+            let chat = workspace.startManagementChat(profile: defaultBot.name)
+            if let picked, chat.model != picked { chat.pickModel(picked) }
+            return chat
         }
     }
 
@@ -620,7 +679,7 @@ struct NeoSearchOrAskPill: View {
             return
         }
         #endif
-        guard let target, let message = NeoSearchOrAsk.message(text) else { return }
+        guard let target, let message = NeoSearchOrAsk.message(text, from: place, detail: contextDetail, to: target) else { return }
         text = ""
         focused.wrappedValue = false
         guard let chat = openChat(for: target) else { return }
