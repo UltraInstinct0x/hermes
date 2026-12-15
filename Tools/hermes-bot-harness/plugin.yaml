@@ -1,5 +1,5 @@
 name: hermes-bot-harness
-version: "0.4.0"
+version: "0.5.0"
 description: >-
   Profile-scoped observations for admitted chat, tool outcomes and committed
   compaction, plus the S35 execution rules (unanswered clarify, completion
@@ -9,6 +9,9 @@ description: >-
   answers cron run outcomes read-only for Hermes Neo's Tasks feed. A short
   system prompt section tells the Bot to close Needs You items it raised
   (Board cards, phone changes, widget requests) once the chat settles them.
+  Work routing (work_routing.enabled) adds the work-routing skill, the
+  work_promote and work_continue tools, locked duplicate-safe promotion to a
+  Board card, and a completion outcome event on promoted cards.
 provides_hooks:
   - pre_llm_call
   - pre_api_request
@@ -18,3 +21,7 @@ provides_hooks:
   - transform_tool_result
   - post_compaction
   - post_gateway_admission
+  - kanban_task_completed
+provides_tools:
+  - work_promote
+  - work_continue

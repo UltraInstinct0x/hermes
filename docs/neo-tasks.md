@@ -51,7 +51,11 @@ run's detail):
   detail Output card.
 - **Spawned Board cards** whose `session_id` matches the run's session (or any part of its
   compression lineage), opening the card directly on its exact board. A card on the project's
-  primary board uses the same route as opening that board from the project home.
+  primary board uses the same route as opening that board from the project home. A card promoted
+  from a chat (`work_promote`, [board.md](board.md) §4.1) is a Board card like any other and
+  shows as its own row; it nests under the chat only when that chat exists in the profile's own
+  store, and its lineage (`work_promoted`, `work_promotion_outcome`) stays on the card's native
+  events, never in Tasks.
 - **Helper sessions** (`source == "subagent"`) folded under the run, opening the helper's chat.
 - **Created skills** (`skill_manage`), opening the run's detail Learned card.
 
