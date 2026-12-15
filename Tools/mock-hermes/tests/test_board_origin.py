@@ -43,6 +43,14 @@ class BoardOrigin(MockCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.call("GET", f"{KANBAN}/tasks/t_074be986?board=default")[1]["task"]["status"], "ready")
 
+    def test_mark_done_needs_a_summary_for_a_stopped_card_with_no_result(self):
+        status, body = self.call("PATCH", f"{KANBAN}/tasks/t_074be986?board=default", {"status": "done"})
+        self.assertEqual((status, body["detail"]), (400, "completion blocked: t_074be986 has no result or summary evidence"))
+        status, _ = self.call("PATCH", f"{KANBAN}/tasks/t_074be986?board=default",
+                              {"status": "done", "summary": "Marked done by hand."})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("GET", f"{KANBAN}/tasks/t_074be986?board=default")[1]["task"]["status"], "done")
+
 
 if __name__ == "__main__":
     unittest.main()

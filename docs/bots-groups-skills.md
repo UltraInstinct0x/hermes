@@ -253,7 +253,7 @@ line and cut the badge to "Sto…" (2026-12-09).
 | Inspect | No call (`GET /boards` when the card's board isn't known) | Opens the card on its Board (`openCard`): its project's, or in Neo a board no project owns by its slug (`BoardAddress`, Hermes's `default` board). A tap on the row on iOS; Return on the Mac |
 | Open Chat | `GET /api/sessions?source=kanban&cwd_prefix=…` for a card run in this gateway's profile, else the card's `session_id`; in Neo `GET /tasks/{id}` for whose chat that is | Only on a card with a chat, looked up when the list opens. Neo opens the `session_id` in the profile that made the card (`BoardCardChatOwner`, `docs/board.md` §1) |
 | Retry | `PATCH /tasks/{id}?board= {status: "ready"}` | Only on a stopped card whose workflow allows Blocked → Ready. "Ready · now" until Hermes answers; a refusal says "Couldn't retry it." |
-| Mark Done | `PATCH /tasks/{id}?board= {status: "done"}` | Only where the board's workflow allows a move to Done, never on a done card. The card reads "Done · now" at once and stays in place; a spinner takes the menu's place after 0.5 s. Then the board is read again |
+| Mark Done | `PATCH /tasks/{id}?board= {status: "done", summary: "Marked done by hand."}` | Hermes won't finish a card with no result or summary, so the summary goes with it (`docs/board.md` §1). Only where the board's workflow allows a move to Done, never on a done card. The card reads "Done · now" at once and stays in place; a spinner takes the menu's place after 0.5 s. Then the board is read again |
 
 On iOS a row's ellipsis or a long press offers Inspect, Open Chat, Retry and Mark Done; a row with only
 Inspect has no ellipsis. On the Mac the buttons show under the pointer or with focus, each with a

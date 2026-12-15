@@ -544,7 +544,9 @@ final class BoardModel {
         let previous = snapshot
         snapshot.upsert(moved)
         let ok = await perform(String(localized: "Couldn't move it to \(title).")) { client, slug in
-            try await client.updateBoardCard(card.id, board: slug, column: column)
+            // From Review, Done is an approval and Hermes's own note records it.
+            let summary = column == "done" && card.column != "review" ? BackendClient.markedDoneSummary : nil
+            try await client.updateBoardCard(card.id, board: slug, column: column, summary: summary)
         }
         if !ok { snapshot = previous }
         refreshCards([card.id])
