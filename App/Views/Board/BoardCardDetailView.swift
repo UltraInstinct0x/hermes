@@ -68,9 +68,8 @@ struct BoardCardDetailView: View {
                         section(String(localized: "Latest")) { textCard(summary) }
                     }
                 }
+                timeline(card)
                 details(card)
-                comments(card)
-                activity(card)
             }
             .padding(.horizontal, inInspector ? 18 : 16)
             .padding(.top, inInspector ? 18 : 8)
@@ -79,13 +78,27 @@ struct BoardCardDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
-        .bottomBarClearOfFold { bottomBar(card, state: state) }
+        .bottomBarClearOfFold {
+            // Prototype (`neo-inbox-prototype`): the state's actions, then the comment field,
+            // always at the bottom.
+            VStack(spacing: 0) {
+                bottomBar(card, state: state)
+                commentBar(card)
+            }
+            .background(Theme.groupedBackground.opacity(0.94))
+        }
         #if os(iOS)
         .navigationTitle(inInspector ? "" : card.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !inInspector {
                 ToolbarItem(placement: .principal) { Text("") }
+                // Prototype: Mark Done beside the More menu, which keeps Assign To… and Archive.
+                if card.column != "done" {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Mark Done", systemImage: "checkmark") { Task { await model.move(card, to: "done") } }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) { moreMenu(card) }
             }
         }
@@ -498,6 +511,116 @@ struct BoardCardDetailView: View {
             }
         }
     }
+
+    // MARK: Timeline (prototype)
+
+    private enum TimelineItem: Identifiable {
+        case event(BoardActivityLine, Date?, Int)
+        case comment(BoardComment)
+
+        var id: String {
+            switch self {
+            case .event(_, _, let id): "e\(id)"
+            case .comment(let comment): "c\(comment.id)"
+            }
+        }
+
+        var date: Date? {
+            switch self {
+            case .event(_, let date, _): date
+            case .comment(let comment): comment.createdAt
+            }
+        }
+    }
+
+    /// Comments and activity in one thread, oldest first, as a chat reads.
+    private func timelineItems(_ card: BoardCard) -> [TimelineItem] {
+        let events: [TimelineItem] = (detail?.events ?? []).compactMap { event in
+            let who = model.name(of: event.payload?["profile"]?.stringValue ?? card.assignee)
+            return BoardActivityLine.line(for: event, who: who, columnTitle: model.columnTitle).map { .event($0, event.createdAt, event.id) }
+        }
+        var comments = detail?.comments ?? []
+        if case .review = model.state(of: card), let note = detail?.reviewerComment { comments.removeAll { $0.id == note.id } }
+        return (events + comments.map { .comment($0) }).enumerated().sorted { a, b in
+            switch (a.element.date, b.element.date) {
+            case let (x?, y?) where x != y: x < y
+            default: a.offset < b.offset
+            }
+        }.map(\.element)
+    }
+
+    @ViewBuilder
+    private func timeline(_ card: BoardCard) -> some View {
+        let items = timelineItems(card)
+        let shown = showsAllActivity ? items : Array(items.suffix(12))
+        if !items.isEmpty {
+            section(String(localized: "Timeline")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if items.count > shown.count {
+                        Button(String(localized: "Show \(items.count - shown.count) Earlier")) {
+                            withAnimation(Theme.snappy) { showsAllActivity = true }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryText)
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(shown) { item in
+                        switch item {
+                        case .event(let line, let date, _):
+                            BoardEventRow(line: line, date: date)
+                        case .comment(let comment):
+                            commentBubble(comment)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func commentBubble(_ comment: BoardComment) -> some View {
+        let mine = comment.isFromPerson
+        return VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+            Text("\(mine ? String(localized: "You") : model.name(of: comment.author)) · \(BoardCopy.ago(comment.createdAt, now: model.now))")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondaryText)
+            Text(comment.body)
+                .font(.body)
+                .foregroundStyle(mine ? Theme.inkForeground : Theme.primaryText)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(mine ? Theme.ink : cellFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .padding(mine ? .leading : .trailing, 40)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func commentBar(_ card: BoardCard) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                TextField(String(localized: "Comment"), text: $commentText, axis: .vertical)
+                    .focused($commentFocused)
+                    .lineLimit(1...5)
+                    .textFieldStyle(.plain)
+                    .onSubmit(addComment)
+                if !commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("Add Comment", systemImage: "arrow.up.circle.fill", action: addComment)
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                        .foregroundStyle(Theme.ink)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(cellFill, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.primaryText)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
 
     private func addComment() {
         guard let card else { return }

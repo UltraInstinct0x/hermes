@@ -17,6 +17,10 @@ struct NeoHome: View {
     @State private var collapsedWhileSearching: Set<String> = []
     @State private var recent: [String: [HermesSession]] = [:]
     @State private var failed: Set<String> = []
+    /// Prototype: how many of a Bot's chats its row lists; Show More adds to it.
+    @State private var shownChats: [String: Int] = [:]
+    @State private var openedRun: String?
+    @Environment(\.calendar) private var calendar
 
     private var searching: Bool { NeoSearchOrAsk.message(query) != nil }
 
@@ -24,6 +28,7 @@ struct NeoHome: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 NeedsYouHub(workspace: workspace, pendingQuery: query)
+                runningNow
                 botsHeader
                 if !roster.hasLoaded {
                     if let problem = roster.state.problem {
@@ -59,12 +64,17 @@ struct NeoHome: View {
             #endif
         }
         #if os(iOS)
-        .neoScreenHeader("Home", id: "neoHome.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
+        .neoScreenHeader("Inbox", id: "neoHome.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
             NeoInlineGatewayActions(workspace: workspace, identifier: "neoHome")
         }
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .neoComposer(workspace: workspace, place: .home, query: $query)
+        .navigationDestination(item: $openedRun) { id in
+            TaskFeedDetailView(model: app.taskFeed(for: workspace), workspace: workspace, entryID: id)
+        }
+        .onAppear { app.taskFeed(for: workspace).start() }
+        .onDisappear { app.taskFeed(for: workspace).stop() }
         .background(Theme.canvas)
         .navigationTitle("Home")
         .accessibilityIdentifier("neoHome")
@@ -110,8 +120,10 @@ struct NeoHome: View {
     private func botRow(_ bot: BotProfile) -> some View {
         let matchesBot = NeoSearchOrAsk.matches(query, in: bot.title, bot.name, bot.role)
         let matchingRows = matching(recent[bot.name] ?? [], all: matchesBot)
-        let sessions = Array(matchingRows.lazy.filter { TaskFeedSource(source: $0.source) != .helper }.prefix(8))
-        let subagents = Array(matchingRows.lazy.filter { TaskFeedSource(source: $0.source) == .helper }.prefix(6))
+        let allChats = matchingRows.filter { TaskFeedSource(source: $0.source) != .helper }
+        let sessions = Array(allChats.prefix(shownChats[bot.name] ?? 8))
+        // Prototype: subagents are work, so they show under Running now and in Tasks, not here.
+        let subagents: [HermesSession] = []
         let isOpen = searching ? !collapsedWhileSearching.contains(bot.name) : expanded.contains(bot.name)
         let shouldRead = (searching || isOpen) && roster.isConnected
         let visible = matchesBot || !sessions.isEmpty || !subagents.isEmpty
@@ -121,8 +133,17 @@ struct NeoHome: View {
                     botHeader(bot, isOpen: isOpen)
                     if isOpen {
                         VStack(alignment: .leading, spacing: 4) {
-                            if !sessions.isEmpty { sessionRows("Recent sessions", sessions, bot: bot, symbol: "clock") }
-                            if !subagents.isEmpty { sessionRows("Subagents", subagents, bot: bot, symbol: "person.2") }
+                            if !sessions.isEmpty { sessionRows("Chats", sessions, bot: bot, symbol: "bubble.left") }
+                            if allChats.count > sessions.count || (recent[bot.name]?.count ?? 0) >= loadLimit(bot.name) {
+                                Button("Show More") {
+                                    shownChats[bot.name] = (shownChats[bot.name] ?? 8) + 10
+                                    Task { await read(bot.name) }
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.secondaryText)
+                                .frame(minHeight: 44)
+                                .buttonStyle(.plain)
+                            }
                             if failed.contains(bot.name) {
                                 Button("Couldn’t load sessions. Try again") { Task { await read(bot.name) } }
                                     .font(.subheadline)
@@ -198,6 +219,35 @@ struct NeoHome: View {
         .padding(.vertical, 4)
     }
 
+    private func loadLimit(_ name: String) -> Int { (shownChats[name] ?? 8) + 12 }
+
+    /// Prototype: every Bot's work running now (cards, routines, helpers), as Tasks lists it, so
+    /// one place shows all of it. History stays in Tasks.
+    @ViewBuilder
+    private var runningNow: some View {
+        let feed = app.taskFeed(for: workspace)
+        let now = Date.now
+        let entries = TaskFeedSections.sections(feed.entries(app: app, now: now, calendar: calendar), now: now, calendar: calendar)
+            .first { $0.0 == .now }?.1 ?? []
+        if !entries.isEmpty, !searching {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Running Now")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(entries) { entry in
+                    TaskFeedRow(entry: entry, roster: workspace.roster, now: now) {
+                        openedRun = entry.id
+                    } openNeedsYou: {
+                        feed.openNeedsYou()
+                    } openChild: { _ in
+                        openedRun = entry.id
+                    }
+                }
+            }
+            .accessibilityIdentifier("neoHome.running")
+        }
+    }
+
     private func matching(_ rows: [HermesSession], all: Bool) -> [HermesSession] {
         rows.filter { !$0.archived && (all || NeoSearchOrAsk.matches(query, in: $0.displayTitle, $0.preview)) }
     }
@@ -226,7 +276,7 @@ struct NeoHome: View {
         let backend = roster.backendClient
         do {
             // Hermes drops the subagent exclusion for profiles whose session lists show helpers.
-            let rows = try await backend.recentSessions(limit: 20,
+            let rows = try await backend.recentSessions(limit: loadLimit(name),
                 excludingSources: HomeRecentSessions.excludedSources + ["subagent"], profile: name)
             guard !Task.isCancelled else { return }
             let canonical = roster.bot(named: name)?.canonicalSession

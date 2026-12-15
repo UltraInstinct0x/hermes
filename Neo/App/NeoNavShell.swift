@@ -9,7 +9,7 @@ extension NeoNavDestination {
     var title: String {
         switch self {
         case .chats: String(localized: "Chats")
-        case .bots: String(localized: "Home")
+        case .bots: String(localized: "Inbox")
         case .tasks: String(localized: "Tasks")
         case .routines: String(localized: "Routines")
         case .library: String(localized: "Library")
@@ -23,7 +23,7 @@ extension NeoNavDestination {
     var symbol: String {
         switch self {
         case .chats: "bubble.left.and.bubble.right"
-        case .bots: "house"
+        case .bots: "tray"
         case .tasks: "checklist"
         case .routines: "calendar.badge.clock"
         case .library: "books.vertical"
