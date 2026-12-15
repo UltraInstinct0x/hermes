@@ -17,8 +17,9 @@ in the list. The chat filter pills stay with the list.
 
 Home, Chats, Library, Board, Projects, Skills, Tasks, Needs You and Routines use the same
 compact header, with the screen's own actions. Scroll down to hide it and up to reveal it, or
-tap empty content to toggle it without opening a row. There is no system navigation bar or
-empty inset behind it. With Reduce Motion the header fades instead of sliding. Home's gateway
+tap empty content to toggle it without opening a row. Its room stays when it hides, so the
+content never jumps by its height and scrolls on under where it was. There is no system
+navigation bar behind it. With Reduce Motion the header fades instead of sliding. Home's gateway
 picker and Settings are beside **Home**; regular iPad keeps them beside **Your Bots** and
 keeps its system sidebar control. Mac keeps its sidebar gateway menu and app Settings.
 
