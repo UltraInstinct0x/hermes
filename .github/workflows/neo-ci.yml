@@ -1,0 +1,121 @@
+# The required check for the `neo` branch (docs/neo-autonomy.md §6.5).
+#
+# Kanban implementation cards are created with completion_contract="UltraInstinct0x/hermes", which
+# only accepts a pull request whose repository-required checks passed. `Neo CI` at the end is that
+# check: it fails when any suite failed. The upstream CI (ci.yml) runs only for `main` and needs the
+# maintainers' Xcode runners, so this workflow covers what runs on standard runners: our plugins'
+# tests against the Hermes Agent revision the Box runs, the mock gateway tests and the BFF tests.
+# Swift and the app builds are still checked locally before a pull request.
+#
+# Read-only, no secrets, never `pull_request_target`.
+name: Neo CI
+
+on:
+  pull_request:
+    branches: [neo]
+  push:
+    branches: [neo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neo-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The Hermes Agent revision the Box gateway runs; bump it with the Box.
+  HERMES_AGENT_SHA: eb729a56998617a26d9ca2c885f48a36719924dd
+
+jobs:
+  python-suites:
+    name: Plugin and mock tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out Hermes Agent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ env.HERMES_AGENT_SHA }}
+          path: build/hermes-agent
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: build/hermes-agent/uv.lock
+      - name: Cache the Hermes Agent environment
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/hermes-agent/.venv
+          key: hermes-agent-venv-${{ runner.os }}-${{ env.HERMES_AGENT_SHA }}-${{ hashFiles('build/hermes-agent/uv.lock') }}
+      - name: Install Hermes Agent
+        working-directory: build/hermes-agent
+        run: uv sync --locked --python 3.14 --extra all --group dev
+      # Every suite runs, then the step fails if any of them failed. HOME and HERMES_HOME are
+      # throwaways, so nothing can reach a real ~/.hermes even by mistake.
+      - name: Run the suites
+        run: |
+          home="$RUNNER_TEMP/home"
+          mkdir -p "$home"
+          export HOME="$home" HERMES_HOME="$home/.hermes" HERMES_SOURCE="$GITHUB_WORKSPACE/build/hermes-agent"
+          export PYTHONPATH="$HERMES_SOURCE" PYTHONDONTWRITEBYTECODE=1
+          python="$HERMES_SOURCE/.venv/bin/python"
+          failed=()
+          echo "| Suite | Result |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          run() {
+            local name="$1"; shift
+            echo "::group::$name"
+            if "$@"; then result=passed; else result=FAILED; failed+=("$name"); fi
+            echo "::endgroup::"
+            echo "$name: $result"
+            echo "| $name | $result |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          for dir in Tools/*/; do
+            name="${dir%/}"
+            [ "$name" = Tools/mock-hermes ] && continue
+            if [ -d "$name/tests" ]; then target="$name/tests"
+            elif compgen -G "$name/test_*.py" > /dev/null; then target="$name"
+            else continue; fi
+            run "$name" "$python" -m pytest "$target" --import-mode=importlib -p no:cacheprovider -q -rs
+          done
+          run Tools/mock-hermes python3 -I -m unittest discover -s Tools/mock-hermes/tests
+          run Box/mem0-server "$python" -m pytest Box/mem0-server/tests --import-mode=importlib -p no:cacheprovider -q -rs
+          run Box/scripts "$python" -m pytest Box/scripts/tests --import-mode=importlib -p no:cacheprovider -q -rs
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "Failed: ${failed[*]}"
+            exit 1
+          fi
+
+  bff:
+    name: BFF tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Run the BFF tests
+        working-directory: Box/bff
+        run: node --test tests/*.test.mjs
+
+  neo-ci:
+    name: Neo CI
+    needs: [python-suites, bff]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
