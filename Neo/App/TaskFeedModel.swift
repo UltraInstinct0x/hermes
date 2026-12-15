@@ -399,6 +399,8 @@ final class TaskFeedModel {
     /// Opens a file, picture or video produced by a run in that run's chat Inspector.
     func openFile(path: String, sessionID: String, profile: String, title: String?) {
         openChat(sessionID, profile: profile, title: title)
+        // A web picture or video isn't a gateway file; its chat shows it.
+        guard !path.contains("://") else { return }
         let file = ReplyFile(path: path)
         // A relative path is in the chat's working folder, as Hermes resolves it.
         guard let conversation = selectedConversation, conversation.inspector.gatewayPath(of: file) != nil else { return }
