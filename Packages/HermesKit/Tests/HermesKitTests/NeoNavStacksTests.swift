@@ -375,6 +375,12 @@ struct NeoListTests {
         #expect(!NeoSearchOrAsk.matches("cafe", in: "Fix backups", nil))
     }
 
+    @Test func emptyComposerWaitsForDictationToListenBeforeSending() {
+        #expect(!NeoSearchOrAsk.hasSendInput("  \n", dictationIsListening: false))
+        #expect(NeoSearchOrAsk.hasSendInput("", dictationIsListening: true))
+        #expect(NeoSearchOrAsk.hasSendInput("Check backups", dictationIsListening: false))
+    }
+
     @Test func dictationKeepsTypedSearchTextAroundTheInsertion() {
         let text = "find 👋, please"
         let selected = text.range(of: "👋")!

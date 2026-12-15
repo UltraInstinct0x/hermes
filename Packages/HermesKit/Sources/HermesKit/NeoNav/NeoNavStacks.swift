@@ -255,6 +255,10 @@ public enum NeoSearchOrAsk {
         return message.isEmpty ? nil : message
     }
 
+    public static func hasSendInput(_ text: String, dictationIsListening: Bool) -> Bool {
+        dictationIsListening || message(text) != nil
+    }
+
     public static func insertingDictation(_ words: String, in text: String, replacing selection: Range<String.Index>) -> String {
         guard let words = message(words) else { return text }
         let leading = text[..<selection.lowerBound]

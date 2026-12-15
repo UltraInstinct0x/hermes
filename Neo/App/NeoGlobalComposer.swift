@@ -246,15 +246,20 @@ struct NeoSearchOrAskPill: View {
     private var defaultBot: BotProfile? {
         place == .chats ? nil : workspace.roster?.defaultBot
     }
-    private var hasText: Bool { NeoSearchOrAsk.message(text) != nil }
     private var showsNew: Bool { isCompact || place == .home || place == .chats }
     private var hasSendInput: Bool {
         #if os(iOS)
-        if dictation.isActive || isFinishingDictation { return true }
+        NeoSearchOrAsk.hasSendInput(text, dictationIsListening: dictation.state == .listening)
+        #else
+        NeoSearchOrAsk.hasSendInput(text, dictationIsListening: false)
         #endif
-        return hasText
     }
-    private var showsTalk: Bool { !hasSendInput && (isCompact || !place.opensManagementChat) }
+    private var showsTalk: Bool {
+        #if os(iOS)
+        if dictation.isActive || isFinishingDictation { return false }
+        #endif
+        return !hasSendInput && (isCompact || !place.opensManagementChat)
+    }
     private var prompt: LocalizedStringKey {
         if let defaultBot { return "Search or ask \(defaultBot.title)" }
         return "Search or ask Hermes"
@@ -560,7 +565,7 @@ struct NeoSearchOrAskPill: View {
     }
 
     private func send() {
-        guard canSend else { return }
+        guard canSend, hasSendInput else { return }
         #if os(iOS)
         guard !isFinishingDictation else { return }
         if dictation.isActive {
