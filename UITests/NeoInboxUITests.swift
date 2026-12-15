@@ -475,6 +475,36 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testNamedNewChatStaysUnderTheOpenProject() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let projects = app.buttons["neoNav.slot3"]
+        XCTAssertTrue(projects.waitForExistence(timeout: 30))
+        projects.tap()
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("/new Project notes")
+        app.buttons["neoNav.searchOrAsk.submit"].tap()
+
+        let message = app.textViews["Message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        let back = app.navigationBars.buttons["Hermes App"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        message.tap()
+        message.typeText("Draft the project notes")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["You: Draft the project notes"].firstMatch.waitForExistence(timeout: 10))
+        back.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(row("Board", in: app).exists)
+    }
+
+    @MainActor
     func testGlobalComposerStartsAChatInsideTheOpenProject() {
         let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
