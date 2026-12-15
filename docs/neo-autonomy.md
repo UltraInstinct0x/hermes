@@ -224,7 +224,7 @@ Farkta sürüm ilerlemesini durdur; eski metne sessizce güvenme.
 
 ### PR 1b · Deneyim kaydı (paralel, zinciri beklemez)
 
-**Belge:** [neo-experience-capture.md](neo-experience-capture.md). Gelecekte kişisel ve yetenek damıtmasını inceleyebilmek için, sonradan yeniden kurulamayan yürütme izini pasif olarak kaydeder: yalnız kimlik, hash, sayı ve sınıf; içerik kopyalanmaz. Bayrak arkasında, varsayılan kapalı; core patch yok, yürütme yolunda yeni LLM çağrısı yok. Mevcut receipt deposunun 7 günlük TTL'i ve 10k tavanı değişmez. Başka profilin oturum içeriği kaydedilmez (t_036165e0 kapsamları 2–5 karar bekliyor). **Bağımlılık:** PR 1 kabulü. PR 2a ve sonrası bunu beklemez; PR 2a–5 kartlarına yalnız iz (lineage) maddeleri eklendi. **Geri alma:** bayrak kapanır, profilin deposu ve anahtarı silinir; PR 1 ve Board durumu etkilenmez.
+**Belge:** [neo-experience-capture.md](neo-experience-capture.md). Gelecekte kişisel ve yetenek damıtmasını inceleyebilmek için, sonradan yeniden kurulamayan yürütme izini pasif olarak kaydeder: yalnız kimlik, hash, sayı ve sınıf; içerik kopyalanmaz. Bayrak arkasında, varsayılan kapalı; core patch yok, yürütme yolunda yeni LLM çağrısı yok. Mevcut receipt deposunun 7 günlük TTL'i ve 10k tavanı değişmez. v1 yalnız yetkili Board task'larını ve çalışma kayıtlarını kapsar; kişisel chat içeriği şimdilik kaydedilmez ama mimari olarak dışlanmaz. İzinler (kayıt, değerlendirme, yetenek eğitimi, kişisel eğitim, dışa aktarma) birbirinden bağımsızdır; başka profil kaynağı kullanılınca içerik değil kaynak sınıfı ve köken tutulur, türetilmiş kayıtlar bu sınıfı taşır (Goku, 2026-12-16). **Bağımlılık:** PR 1 kabulü. PR 2a ve sonrası bunu beklemez; PR 2a–5 kartlarına yalnız iz (lineage) maddeleri eklendi. **Geri alma:** bayrak kapanır, profilin deposu ve anahtarı silinir; PR 1 ve Board durumu etkilenmez.
 
 ### PR 2a · Kalıcı işi karta yükselt; goal_mode mutlu yol
 
@@ -309,7 +309,8 @@ Bu kurallar v5.2'de tanımsızdı; Board kurulurken ölçüldü. Plan bunlarsız
 - [ ] PR 1'i incele ve birleştir; sonra PR 1 kabul kartını ata.
 - [ ] Sonraki her kartı tek tek ata; toplu atama yok.
 - [x] PR 1b kartları açıldı, PR 2a–5 ve Goal kartlarına iz maddeleri eklendi (2026-12-16); PR 1b atanmadı.
-- [ ] Deneyim kaydı: t_036165e0 kapsam 2–5, bayrağı açma, saklama süresi (öneri 180 gün / 200 MB).
+- [x] Deneyim kaydı kapsamı: t_036165e0 kapsam 2–5 kararlaştırıldı (Goku, 2026-12-16).
+- [ ] Deneyim kaydı: bayrağı açma, saklama süresi (öneri 180 gün / 200 MB).
 - [ ] Bütçe kararları: toplam deneme tavanı N (öneri 6); duruş penceresi (öneri 20 kart / 7 gün).
 - [ ] Kabul başarısızsa ona bağlı kartları durdur. Kanıtı ve geri alma seçeneğini sun.
 - [ ] Merge, Box değişikliği, servis restartı ve Vault yazımı kendi onay kapsamını bekler. Bu belge yalnız öneridir.

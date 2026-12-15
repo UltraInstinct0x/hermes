@@ -1,4 +1,4 @@
-# Neo experience capture · v1 (2026-12-16)
+# Neo experience capture · v1.1 (2026-12-16)
 
 An extension of [neo-autonomy.md](neo-autonomy.md) v5.3. It keeps that plan's architecture, rollout order and gates, and
 adds one thing: today's runs leave enough evidence to study tomorrow what the bots and Goku did and why. Cards: PR 1b
@@ -31,16 +31,17 @@ The Box showed that an unattended `hermesbot` Kanban worker can read `default` p
 The first record of that decision on the card was broader than what he said; a correction comment (2026-12-16) keeps
 the scopes apart:
 
-| Scope | Status |
+| Scope | Status (Goku, 2026-12-16) |
 |---|---|
-| 1. Reading visible tasks on an authorized Board | Allowed (Goku, 2026-12-16) |
-| 2. Reading execution sessions of authorized tasks | Not decided |
-| 3. Reading unrelated personal sessions of another profile | Not decided (runtime can do it today) |
-| 4. Copying such content into persistent learning storage | Not authorized |
-| 5. Making it eligible for training or evaluation | Not authorized |
+| 1. Reading visible tasks on an authorized Board | Allowed |
+| 2. Reading execution sessions of authorized tasks | Allowed |
+| 3. Reading personal sessions of another profile at runtime | Allowed, knowingly: workers may search Goku's personal chats; access stays as is |
+| 4. Copying personal chat content into the learning store | Not now. Deferred, not excluded by design (§6) |
+| 5. Training or evaluation on personal chats | Not now. Personal distillation is planned; a later, separate decision opens it |
 
 PR 1 acceptance stays as recorded: no Agent patch, no harness confinement, no upstream PR. Runtime readability is not
-learning authorization. Until scopes 2–5 are decided, capture stores nothing from another profile's sessions.
+learning authorization: capture v1 covers authorized Board tasks and their execution records only, and when a worker
+does use a cross-profile source, capture keeps its source class and provenance, never its content (§6).
 
 ## 4 · What exists and what is lost (summary)
 
@@ -65,6 +66,14 @@ receipt.
 7. The run → session pair after `kanban gc` (manual today) deletes the events.
 8. Harness receipts after 7 days, and receipts dropped when the write queue is full (not counted).
 9. Any later invalidation of a result (no native relation).
+
+**Native tool-result persistence (decision item 7; pre-check 2026-12-16, metadata only).** `messages.content` keeps
+each tool result as the model saw it: after the tool's own cap, and over the size threshold (100 000 characters,
+50 000 for MCP tools) a 1 500-character preview plus a path, with the full text in `cache/spillover/` for the session
+retention window. `hermesbot`, last 7 days: 1712 tool rows, none empty, mean about 3 000 and max about 76 000
+characters; 8 spillover files. So personal content a worker retrieved already sits natively in that worker's session
+for 90 days. Capture must not copy it, and anything that later reads native rows applies the taint rule (§6.3).
+PR 1b confirms this with counts in its audit.
 
 **Found on the way:**
 
@@ -150,16 +159,52 @@ learning_eligibility: excluded   # default; see §6
 
 ## 6 · Privacy and learning eligibility
 
-Runtime access, persistent capture, offline evaluation, personal model training, general capability training and
-external export are separate permissions; one never implies another.
+### 6.1 Independent permissions
 
-- Storage is per profile; nothing from another profile's sessions is ingested (§3).
-- No credentials, tokens, secrets, prompt bodies, message content, hidden reasoning or third-party communications.
-- Corporate data is never eligible for personal training.
-- Every event carries provenance and `learning_eligibility`; unknown means excluded.
-- Fingerprints and metadata are treated as sensitive.
+Runtime access, capture, evaluation, capability training, personal training and export are separate permissions;
+granting one never grants another. Runtime access is the native runtime's and is not changed here. Every captured
+record carries the other five as its own fields, and unknown means denied:
+
+```yaml
+source_class:        # board_task | task_execution | cross_profile_session | personal_chat | third_party | corporate
+derived_from_classes: []   # taint, §6.3
+permissions:
+  capture: allowed
+  evaluation: unknown
+  training_capability: unknown
+  training_personal: unknown
+  export: denied
+```
+
+Capability distillation and personal distillation are judged separately: a run can be a fine capability example and
+still be closed to personal training, and the reverse.
+
+### 6.2 What v1 captures
+
+- Authorized Board tasks and their execution records (runs, worker sessions, tool calls, interventions, verification,
+  decisions) as ids, hashes, counts and classes.
+- Personal chat content: **not captured now**. It is deferred, not excluded by design: the source class exists in the
+  schema, so a later decision can open personal distillation, selectively and in a controlled way, without a migration.
+- Cross-profile use: when a worker uses another profile's session (for example a `session_search` hit), capture
+  records a source-used event with the source class, keyed provenance refs (profile, session, tool call) and sizes,
+  never content. Later this answers which context a decision was exposed to.
+
+### 6.3 Indirect entry (taint)
+
+Personal content can reach a dataset without anyone copying a chat: through a tool result, a task summary, an
+artifact, a card comment or another derived record. Every record derived from a turn or run that touched a personal or
+cross-profile source carries that source class in `derived_from_classes`. Attribution finer than the run is used only
+when it is proven; otherwise the whole run is tainted. A taint is never dropped without an explicit review, and the
+dataset builder filters on the permission of every class a record carries.
+
+### 6.4 Always
+
+- Storage is per profile. No credentials, tokens, secrets, prompt bodies, hidden reasoning or third-party
+  communications. Corporate data is never eligible for personal training.
+- Every event carries provenance; fingerprints and metadata are treated as sensitive.
 - Deletion and revocation: delete events by profile, task or time range; rotate or delete the key.
-- No training and no export is authorized by this document.
+- No training, no personal chat ingestion and no export is authorized now. The option to do them later, controlled and
+  selective, is what this schema keeps open.
 
 ## 7 · Retention
 
@@ -189,12 +234,16 @@ generalize; which failures stay invisible without Goku. "Would it have succeeded
 controlled replays, never a single trajectory. Chronological holdouts must stay possible (no future information in
 past examples). No evaluation platform is built here.
 
-## 10 · Open decisions (Goku)
+## 10 · Decisions
 
-1. Cross-profile scopes 2–5 (§3).
-2. Turning the capture flag on, and for which profiles and Boards (`neo` and `neo-pilot`).
-3. Retention: 180 days / 200 MB per profile, or another number.
-4. Assigning the PR 1b implementation card.
+Decided (Goku, 2026-12-16): the scopes in §3, the v1 capture scope, independent permissions, separate capability and
+personal eligibility, provenance without content for cross-profile sources, taint for derived records, and the
+tool-result persistence audit.
+
+Open:
+1. Turning the capture flag on, and for which profiles and Boards (`neo` and `neo-pilot`).
+2. Retention: 180 days / 200 MB per profile, or another number.
+3. Assigning the PR 1b implementation card.
 
 ## Appendix · Native inventory (2026-12-16)
 
