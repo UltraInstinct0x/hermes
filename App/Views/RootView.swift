@@ -20,6 +20,7 @@ struct RootView: View {
     #endif
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     #endif
     @AppStorage(PreferenceKey.appearance) private var appearance = AppearancePreference.system
     /// This window's sheets.
@@ -80,6 +81,21 @@ struct RootView: View {
                         case let page? where page.hasPrefix("bot:"):
                             workspace.sidebarMode = .bots
                             workspace.openAtLaunch(.bot(String(page.dropFirst(4))))
+                        case let page? where page.hasPrefix("botchat:"):
+                            // `-HERMES_OPEN botchat:<bot>:<chat id>` opens one of a Bot's other
+                            // chats; `botchat:<bot>:new` opens New Chat (docs/bots-groups-skills.md §1.2b).
+                            workspace.sidebarMode = .bots
+                            let parts = page.dropFirst(8).split(separator: ":", maxSplits: 1).map(String.init)
+                            if parts.count == 2 {
+                                for _ in 0..<40 where workspace.roster?.isConnected != true {
+                                    try? await Task.sleep(for: .milliseconds(250))
+                                }
+                                if parts[1] == "new" {
+                                    workspace.startChat(with: parts[0])
+                                } else {
+                                    workspace.pick(.botChat(parts[0], parts[1]))
+                                }
+                            }
                         case let page? where page.hasPrefix("group:"):
                             workspace.sidebarMode = .bots
                             let id = String(page.dropFirst(6))
@@ -129,6 +145,10 @@ struct RootView: View {
                             }
                             workspace.startNewChat(inProject: String(page.dropFirst(13)))
                         default: break
+                        }
+                        // `-HERMES_BOT_CHATS_OPEN <bot>` shows that Bot's other chats open in the Bots list.
+                        if let bot = UserDefaults.standard.string(forKey: "HERMES_BOT_CHATS_OPEN") {
+                            workspace.roster?.chatFolds.setOpen(bot, true)
                         }
                         // What the flags opened settles like a restored selection.
                         workspace.settleLaunchSelection()
@@ -244,10 +264,25 @@ struct RootView: View {
             #if os(iOS)
             if NeoRequestLinks.open(url, router: router) { return }
             #endif
-            if !openChatLink(url), !openBoardLink(url) { router.open(url) }
+            #if os(iOS) && HERMES_PUSH
+            if let target = BotWidget.Target(chatURL: url, acceptedSchemes: PairingLink.acceptedSchemes) {
+                quickActionScene.request = BotShortcutRequest(
+                    target: .init(gatewayID: target.gatewayID, profile: target.profile), fromWidget: true)
+                return
+            }
+            #endif
+            if !openShareLink(url), !openChatLink(url), !openBoardLink(url) { router.open(url) }
         }
         #if os(iOS) && HERMES_PUSH
         .task(id: quickActionScene.request) { await openBotShortcut(quickActionScene.request) }
+        .task(id: TalkCenter.shared.widgetRequest) {
+            guard let target = TalkCenter.shared.widgetRequest else { return }
+            TalkCenter.shared.widgetRequest = nil
+            guard app.workspaces[target.gatewayID] != nil else { return }
+            app.select(target.gatewayID, in: router.windowID)
+            guard app.currentWorkspace?.id == target.gatewayID else { return }
+            TalkCenter.shared.requestWidget(target)
+        }
         #endif
         #if os(iOS)
         .modifier(WindowNoticeOverlay(notice: $router.windowNotice))
@@ -288,6 +323,17 @@ struct RootView: View {
             guard DebugFlags.appsAndTools != nil || DebugFlags.memory != nil || DebugFlags.setup != nil || DebugFlags.passwords != nil || DebugFlags.browser != nil else { return }
             try? await Task.sleep(for: .seconds(2))
             openSettings()
+        }
+        // `-HERMES_CHANGELOG YES|private|settings`: the Version History window, on this build or
+        // the private beta, or Settings → General with its Version History row (screenshots).
+        .task {
+            guard let page = DebugFlags.versionHistory else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if page == "settings" {
+                openSettings()
+            } else {
+                openWindow(id: VersionHistoryWindow.id)
+            }
         }
         // `-HERMES_MAC_DRIVE "…"`: presses and keys from inside, for checks off-Space. Once per
         // launch (`LaunchFlags`): a new window doesn't run the steps again.
@@ -365,13 +411,35 @@ struct RootView: View {
         }
     }
 
+    /// `hermesapp://share?id=<uuid>` (the Share Extension, `docs/composer.md` §8.4): stages a share
+    /// the person opened in Hermes from the share sheet in the chosen chat's composer, unsent.
+    /// Carries only the staged share's UUID; an unknown id does nothing. `hermesapp://setup` is the
+    /// sheet's Open Hermes when nothing is connected (§8.1): Settings, or the app's own pairing
+    /// when it has no gateway yet.
+    private func openShareLink(_ url: URL) -> Bool {
+        if ShareSetupLink.matches(url, acceptedSchemes: PairingLink.acceptedSchemes) {
+            #if os(iOS)
+            if !app.workspaces.isEmpty { router.sheet = .settings }
+            #endif
+            return true
+        }
+        guard let link = ShareLink(url: url, acceptedSchemes: PairingLink.acceptedSchemes) else { return false }
+        ShareInbox.shared.deliver(id: link.id, in: app, window: router.windowID)
+        return true
+    }
+
     /// `hermesapp://chat?gateway=<id>&session=<id>` (a Live Activity's tap, `docs/notifications.md`
-    /// §4): opens that chat on that gateway, a Bot's own chat as its Bot Chat. Any app can send it,
-    /// so it only shows a chat the app knows; an unknown gateway or chat lands on the chat list.
+    /// §4): opens that chat on that gateway, a Bot's own chat as its Bot Chat and its other chats in
+    /// the Bot. Any app can send it, so it only shows a chat the app knows; an unknown gateway or
+    /// chat lands on the chat list, or leaves a window on Bots where it is.
     private func openChatLink(_ url: URL) -> Bool {
         guard let link = ChatLink(url: url, acceptedSchemes: PairingLink.acceptedSchemes) else { return false }
         guard app.workspaces[link.gateway] != nil else {
+            #if HERMES_PUSH
+            if let windowWorkspace { PushCenter.shared.showUnknownLink(in: windowWorkspace) }
+            #else
             windowWorkspace?.showChatList()
+            #endif
             return true
         }
         app.select(link.gateway, in: router.windowID)
@@ -415,10 +483,21 @@ struct RootView: View {
             case .wait:
                 break
             case .open(let profile):
-                windowWorkspace?.messageBot(profile)
+                if request?.fromWidget == true, let workspace = windowWorkspace {
+                    // The widget's Chat: the Bot Chat, which makes no session until a message
+                    // is sent, and never one of the Bot's other chats (§1.1a).
+                    workspace.sidebarMode = .bots
+                    workspace.pick(.bot(profile))
+                } else {
+                    windowWorkspace?.messageBot(profile)
+                }
                 quickActionScene.request = nil
                 return
             case .unavailable:
+                if request?.fromWidget == true {
+                    windowWorkspace?.sidebarMode = .bots
+                    windowWorkspace?.selection = nil
+                }
                 quickActionScene.request = nil
                 return
             }
@@ -952,8 +1031,14 @@ struct MainView: View {
     }
 
     private func reopen(_ stored: String) {
-        guard let item = SidebarItem(storedValue: stored) else { return }
-        if case .project = item { workspace.sidebarMode = .chats }
+        // A notice or link tapped while the app started wins over where the window was.
+        guard !workspace.keepsOutsideChoice, let item = SidebarItem(storedValue: stored) else { return }
+        // The list the item lives in, since the window may have been on the other one.
+        switch item {
+        case .project: workspace.sidebarMode = .chats
+        case .bot, .botChat, .group: if workspace.roster != nil { workspace.sidebarMode = .bots }
+        default: break
+        }
         workspace.openAtLaunch(item, pushed: !(horizontalSizeClass == .compact && storedOnList))
     }
 
@@ -1207,6 +1292,7 @@ private struct BotSheets: ViewModifier {
                     .frame(width: 480).frame(minHeight: 420, idealHeight: 600)
                     #endif
                 }
+                .modifier(BotChatPrompts(roster: roster))
                 .sheet(item: Binding(get: { roster.routinesBot.map(BotSheetTarget.init) }, set: { roster.routinesBot = $0?.name }),
                        onDismiss: openPendingRun) { target in
                     RoutinesView(roster: roster, botName: target.name, focus: roster.routinesFocus,

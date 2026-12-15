@@ -1,5 +1,18 @@
 # Neo drift (S36 §6.1)
 
+## Upstream sync to `256227a89d5d`
+
+| Snapshot | Modified upstream files | High-churn files | Changed lines |
+| --- | ---: | ---: | ---: |
+| Before merge, Neo `f9f6cc21593a` | 127 | 38 | 4,102 |
+| After merge | 125 | 38 | 4,152 |
+
+Both rows use the command below against `upstream/main` at `256227a89d5d` on 2026-12-15 UTC.
+The before comparison uses the old merge base, `555a389cf263`; the after comparison uses the
+new upstream parent. `TranscriptTests` and `VoiceMediaTests` left the list, as upstream now
+draws `MEDIA:` files itself; the lines grew because the sidebar's Neo changes now pass through
+upstream's new row views (`SidebarRows`, `ChatSessionRows`, `SidebarStateOverlay`).
+
 ## Upstream sync to `555a389cf263`
 
 | Snapshot | Modified upstream files | High-churn files | Changed lines |

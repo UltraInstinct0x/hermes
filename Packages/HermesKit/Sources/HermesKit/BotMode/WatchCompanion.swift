@@ -266,7 +266,7 @@ public enum WatchCompanion {
             switch segment {
             case .markdown(let markdown): markdown
             case .widget(let directive): directive.alt ?? fallback
-            case .inline, .typed, .unreadable: fallback
+            case .inline, .typed, .unreadable, .blocks, .preview: fallback
             }
         }.joined(separator: "\n\n")
     }

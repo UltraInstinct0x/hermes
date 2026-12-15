@@ -108,9 +108,14 @@ struct TranscriptView: View {
     @State private var below = NewMessagesBelow()
     /// Taps on the pill (a light tap of haptics each).
     @State private var jumps = 0
-    @AppStorage(PreferenceKey.openChatsAt) private var openChatsAt = OpenChatsAt.firstUnread
-    @AppStorage(PreferenceKey.keepChatAtBottom) private var keepsAtBottom = SendScroll.keepsAtBottomByDefault
-    @AppStorage(TalkPreferences.Key.replies) private var voiceReplies = VoiceReplies.Setting.whenISpeak.rawValue
+    // Settings are read when they're used, not through `@AppStorage`: that redrew the whole
+    // transcript on every write to the app's settings, a saved draft among them.
+    private var openChatsAt: OpenChatsAt {
+        OpenChatsAt(rawValue: UserDefaults.standard.string(forKey: PreferenceKey.openChatsAt) ?? "") ?? .firstUnread
+    }
+    private var keepsAtBottom: Bool {
+        UserDefaults.standard.object(forKey: PreferenceKey.keepChatAtBottom) as? Bool ?? SendScroll.keepsAtBottomByDefault
+    }
     @Environment(\.scenePhase) private var scenePhase
     /// With VoiceOver on, nearing the top may be VoiceOver's own scroll to the loading row
     /// (`showEarlierAfterVoiceOver`).
@@ -171,7 +176,7 @@ struct TranscriptView: View {
         let folds = CallFolding.folds(Array(all[first..<end]), spans: calls.map { .init(id: $0.id, start: $0.startedAt, end: $0.endedAt) })
         let unclaimed = Self.unclaimedTeams(in: all, store: conversation.helpers)
         // Replies to a voice message open with the Bot's voice (`docs/voice.md` §2).
-        let spokenReplies = VoiceReplies.turns(in: all, setting: VoiceReplies.Setting(rawValue: voiceReplies) ?? .whenISpeak)
+        let spokenReplies = VoiceReplies.turns(in: all, setting: VoiceRepliesSetting.shared.setting)
         let latestReply = all.last { if case .assistant = $0 { true } else { false } }?.id
         // A reply to a routine's or a script's delivery, or to another Bot, says so (`docs/chat.md` §2a).
         let deliveryReplies = Delivery.answering(in: all)
@@ -185,6 +190,10 @@ struct TranscriptView: View {
                         // VoiceOver reading back reached it: the earlier page comes in, as for
                         // a reader scrolling up to it (`docs/chat.md` §1).
                         .accessibilityFocused($voiceOverOn, equals: .loading)
+                } else if let date = conversation.startedFreshAt {
+                    // The chat before this one was archived from here (`startFreshDivider`,
+                    // `docs/bots-groups-skills.md` §1.5).
+                    StartedFreshDivider(date: date)
                 }
                 ForEach(rows, id: \.key) { shown in
                     RowEdges(spacing: Self.rowSpacing) {
@@ -1892,6 +1901,7 @@ extension TranscriptView {
             }
             // Read on the gateway once the newest message has been on screen for a second.
             .task(id: ReadTrigger(atEnd: isFollowing && settled, rows: rowCount, active: scenePhase == .active && isReadingWindow && isOpen,
+                                  front: workspace.unread.frontMoves,
                                   lastActive: conversation.stableKey.flatMap { workspace.session(forKey: $0)?.lastActive }
                                     ?? conversation.botName.flatMap { workspace.roster?.bot(named: $0)?.lastActive })) {
                 guard isFollowing, settled, scenePhase == .active, isReadingWindow, isOpen else { return }
@@ -1956,6 +1966,8 @@ extension TranscriptView {
         let atEnd: Bool
         let rows: Int
         let active: Bool
+        /// A Mac unlocked or woken changes nothing else here.
+        let front: Int
         let lastActive: Date?
     }
 

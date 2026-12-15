@@ -21,7 +21,7 @@ tab for to it, and `PreviewController` adds `NeoPreviewTheme`'s script.
 | `![alt](https://…)` remote images | Inline | Upstream, unchanged | The same |
 | A local Markdown image | Blocked; the hint says use `MEDIA:` | Upstream draws a gateway path's image (`GatewayFileLink`), unchanged | The same |
 | `MEDIA:` audio | `<audio>` inline | A listen strip before the words (upstream, `docs/voice.md` §2) | The same |
-| `MEDIA:` picture, video, PDF, any file | Picture and video inline; anything else a card with Download and Open preview (`preview-attachment.tsx`) | A file card where the line was: Open, and Quick Look and Share in its … menu (§2) | The same; Open raises the Inspector's sheet |
+| `MEDIA:` picture, video, PDF, any file | Picture and video inline; anything else a card with Download and Open preview (`preview-attachment.tsx`) | Upstream since the 2026-12-15 sync: a picture in the reply, any other file a card with Open in Inspector, Save and Share ([chat.md](chat.md) §2). Neo's own card for these lines was dropped | The same |
 | `::preview{file="page.html"}` | The page inline in a sandboxed frame with the theme prelude, its height following the content (`inline-preview-directive.tsx`) | A preview card where the line was; Open shows the page in a Preview tab beside the chat, themed as Desktop's frame (§2.1) | The same card; Open shows the page in the Inspector's sheet |
 | A widget's talk-back (`data-hermes-send`, `window.hermes.send`) | A hidden user turn (`prompt.submit`, `display_kind: hidden`) | Not wired: `send` answers `{ok: false, error: "undelivered"}` as Desktop's frame does when it can't deliver | The same |
 | Other `::name{…}` plugin directives | A registry of renderers | Plain text, as before | The same |
@@ -35,6 +35,12 @@ tab for to it, and `PreviewController` adds `NeoPreviewTheme`'s script.
 | `desktop_project` | — | Gateway-side only: the move lands at the turn's end and the chat follows `session.info` | The same |
 
 ## 2. Files and previews in a reply
+
+Since the 2026-12-15 upstream sync, upstream's `TranscriptBuilder.cleanAssistantText` turns every
+`MEDIA:` file line into a link before a reply is drawn, and upstream draws it ([chat.md](chat.md)
+§2), so Neo's `MEDIA:` card no longer shows; `ReplyMarkers` still reads `MEDIA:` lines in text
+that wasn't cleaned. What follows holds for `::preview` lines, which Neo's card still draws ahead
+of upstream's page card ([chat.md](chat.md) §3b).
 
 `ReplyMarkers` finds the lines: `MEDIA:<path>` (quotes and backticks around the tag or the path
 removed, a full stop after a bare path dropped) and `::preview{file="…"}` (`key="v"` or `key='v'`),

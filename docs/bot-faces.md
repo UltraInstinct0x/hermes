@@ -245,6 +245,9 @@ These live in `BotFace` and `FaceFrame`:
   morph or a colour blend).
 - A paused face shows the pose it is heading for with its eyes open, never a frame caught
   mid-blink or mid-change.
+- A face redraws only when what it is given changes (its look, size, mood, gaze, voice level,
+  blink or boop count, dots, needs-you). A row or tile that redraws for its own words leaves its
+  face alone, so a new last line or another Bot's photo arriving redraws no faces.
 - **Reduce Motion:** no lean, breath, glances, looks, hop, squash, sparkles or morph (a new shape
   or colour shows at once). The blink and the dots stay. A boop gives happy eyes and the haptic
   only. Mood changes still blend over 0.4 s, which with Reduce Motion only moves the eyelids and
@@ -262,6 +265,7 @@ These live in `BotFace` and `FaceFrame`:
 | Routines | 40 |
 | Roster rows | 36 on iPhone and iPad, 28 on the Mac (`SidebarMetrics.faceSize`) |
 | Notification avatar | 36, rendered still (§5.6) |
+| Bot widget | 48 on the Home Screen, 42 on the Lock Screen |
 | Lock Screen Live Activity | 36 |
 | Shape picker in New Bot / Edit Bot | 36, 26 on the Mac |
 | Bot Chat toolbar | 32 |
@@ -329,6 +333,9 @@ Each moment is small and never blocks anything.
      extension finds it (`PushCenter.renderFaces`), re-renders a face older than a day, and
      re-renders all of them once when the drawing style changes. See
      [notifications.md](notifications.md).
+   - The Bot widget ([bots-groups-skills.md](bots-groups-skills.md) §1.1a) shows the Bot's face
+     still, in the last mood the app saw: idle, working or sleeping, idle again after 5 minutes
+     of working. A photo Bot shows the picture the notifications use.
 7. **Mentions come alive.** A Bot's mention pill (`Slash.mentionInline`, `mentionChip`) in a
    message just sent blinks once, 0.35 s after it appears (`mentionsBlinkOnAppear`).
    - Not built yet: the face in the reply starting to think when the mentioned Bot picks the
@@ -377,6 +384,8 @@ Each moment is small and never blocks anything.
   it. `-HERMES_FACE_CANVAS YES` (Debug) draws every face instead, to compare. A face handing over
   between drawn and layers doesn't jump.
 - Each moment in §5 triggers on the event listed and never delays the UI.
+- The Bot widget, small and rectangular: a shaped face and a photo face, idle, working and
+  sleeping, light, dark and tinted. A removed Bot keeps its last face and name.
 
 ## 7. Setup
 

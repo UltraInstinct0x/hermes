@@ -36,10 +36,12 @@ import HermesPush
 /// one. `stopnotifications gateway <name>` does what Stop Notifications on that gateway's
 /// notification page does once confirmed, `setup gateway <name>` what Set Up… on its row does, and
 /// `checkagain gateway <name>` what Check Again on its row does, for a gateway on this Mac only;
-/// `push` logs each gateway's notification state, the badge's count and the Dock's label. `look
+/// `push` logs each gateway's notification state, the badge's count and the Dock's label;
+/// `shares` publishes the Share menu's destinations and stages the shares waiting for Hermes. `look
 /// light|dark|system` sets the app's appearance for the run, without touching the Appearance
-/// setting. Each step logs `HERMES_MAC_DRIVE` with its result and the Settings window's title,
-/// which is the page it shows, to `-HERMES_MAC_DRIVE_LOG <file>` too when it's given.
+/// setting; `light+contrast` and `dark+contrast` add Increase Contrast. Each step logs
+/// `HERMES_MAC_DRIVE` with its result and the Settings window's title, which is the page it shows,
+/// to `-HERMES_MAC_DRIVE_LOG <file>` too when it's given.
 ///
 /// The freeze scenarios (docs/development.md, Hangs) mark each step in the hang log
 /// (`-HERMES_HANG_LOG`): `mark <text>`; `mode chats|bots` (the sidebar's list); `scroll sidebar
@@ -125,6 +127,8 @@ enum MacDebugDriver {
                     let shown = window.occlusionState.contains(.visible) ? "visible" : "covered"
                     return "\(shown), \(window.isOnActiveSpace ? "this Space" : "another Space"), \(NSApp.isActive ? "app active" : "app behind")"
                 } ?? "no chats window"
+            case "selection":
+                result = selectionState(in: workspace())
             case "mode":
                 result = mode(argument, in: workspace())
             case "scroll":
@@ -163,6 +167,11 @@ enum MacDebugDriver {
                 result = checkAgain(argument, in: app)
             case "push":
                 result = pushState(in: app)
+            case "shares":
+                // What Hermes does with the Share menu's folder as it resigns and becomes active:
+                // publishes the destinations, then stages any share waiting there (composer.md §8.6).
+                ShareInbox.shared.syncCatalog(from: app)
+                ShareInbox.shared.drainPending(in: app)
             case "look":
                 result = look(argument)
             default:
@@ -173,14 +182,17 @@ enum MacDebugDriver {
         log("done")
     }
 
-    /// `look light|dark|system`: the app's appearance for this run only, as the system's would set
-    /// it, so one run can show a page both ways. It writes nothing to the Appearance setting.
+    /// `look light|dark|light+contrast|dark+contrast|system`: the app's appearance for this run
+    /// only, as the system's would set it (`+contrast` as Increase Contrast does), so one run can
+    /// show a page every way. It writes nothing to the Appearance setting.
     private static func look(_ name: String) -> String {
         switch name {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light+contrast": NSApp.appearance = NSAppearance(named: .accessibilityHighContrastAqua)
+        case "dark+contrast": NSApp.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
         case "system": NSApp.appearance = nil
-        default: return "look needs light, dark or system"
+        default: return "look needs light, dark, light+contrast, dark+contrast or system"
         }
         return "now \(name)"
     }
@@ -335,6 +347,15 @@ enum MacDebugDriver {
         }
         workspace.sidebarMode = .bots
         return "selected"
+    }
+
+    /// `selection`: the selected row, its place in the sidebar's order and whether its row reads
+    /// as lit, so a run can tell a selection that moved from a row that didn't redraw.
+    private static func selectionState(in workspace: BotWorkspace?) -> String {
+        guard let workspace else { return "no workspace" }
+        let item = workspace.selection
+        let index = item.flatMap { workspace.sidebarOrder.firstIndex(of: $0) }
+        return "\(item.map { "\($0)" } ?? "none") · row \(index.map(String.init) ?? "not listed") of \(workspace.sidebarOrder.count) · lit \(workspace.selected.isSelected(item))"
     }
 
     private static func mode(_ name: String, in workspace: BotWorkspace?) -> String {

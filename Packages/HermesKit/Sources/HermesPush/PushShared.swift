@@ -343,11 +343,17 @@ public final class PushShared: @unchecked Sendable {
     }
 
     /// The app counted a gateway's unread chats (`UnreadStore`); returns whether the badge changed.
+    /// `awaiting` are chats unread whose count isn't in yet: what the extension already noted for
+    /// them stays, so a reply that arrived in the background doesn't leave the badge until its
+    /// count lands (which, with the app suspended again, may be never). Nothing is added for them.
     @discardableResult
-    public func recordUnread(_ counted: [UnreadChat], gateway appID: UUID) -> Bool {
+    public func recordUnread(_ counted: [UnreadChat], awaiting: [UnreadChat] = [], gateway appID: UUID) -> Bool {
         guard !wasRemoved(appID) else { return false }
         let read = reads(gateway: appID)
-        let chats = counted.filter { !$0.isRead(by: read) }
+        let noted = (unreadLists[appID.uuidString] ?? []).filter { entry in
+            awaiting.contains { $0.isSameChat(as: entry) } && !counted.contains { $0.isSameChat(as: entry) }
+        }
+        let chats = (counted + noted).filter { !$0.isRead(by: read) }
         var lists = unreadLists
         guard lists[appID.uuidString] ?? [] != chats else { return false }
         lists[appID.uuidString] = chats
@@ -581,6 +587,17 @@ public final class PushShared: @unchecked Sendable {
         encode(chats, "push.botChats.\(appID.uuidString)")
     }
 
+    /// Each Bot's other chats (scheduled runs, helpers, chats started in the Bot) by session id,
+    /// to the Bot's profile, so a notice or a Live Activity from one opens it on Bots, even before
+    /// Bot Mode has connected (`docs/notifications.md` §3).
+    public func botOtherChats(gateway appID: UUID) -> [String: String] {
+        decode([String: String].self, "push.botOtherChats.\(appID.uuidString)") ?? [:]
+    }
+
+    public func setBotOtherChats(_ chats: [String: String], gateway appID: UUID) {
+        encode(chats, "push.botOtherChats.\(appID.uuidString)")
+    }
+
     // MARK: Device keys
 
     // Each gateway's push plugin (one relay installation, shared by the profiles of one Hermes)
@@ -654,8 +671,13 @@ public final class PushShared: @unchecked Sendable {
     static func open(_ envelope: PushEnvelope, gateways: [String: Gateway], keys: [String: PushDeviceKey],
                      legacy: PushDeviceKey?) -> (notice: PushNotice, gateway: Gateway)? {
         for (installation, key) in keys {
-            guard let gateway = gateways[installation], let notice = try? key.open(PushNotice.self, from: envelope) else { continue }
+            guard let gateway = gateways[installation], var notice = try? key.open(PushNotice.self, from: envelope) else { continue }
             if let claimed = notice.gateway?.id, !claimed.isEmpty, claimed != installation { return nil }
+            // The key that opened it says which gateway it's from, so a notice that names none
+            // still opens there when tapped, never on the gateway that happens to be on screen.
+            if notice.gateway?.id.isEmpty ?? true {
+                notice.gateway = PushNotice.Gateway(id: installation, name: notice.gateway?.name ?? gateway.name)
+            }
             return (notice, gateway)
         }
         guard let legacy, let notice = try? legacy.open(PushNotice.self, from: envelope),

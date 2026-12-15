@@ -63,12 +63,14 @@ struct InspectorCard: View {
 /// Hermes opened during the turn (`desktop_preview`).
 struct TurnInspectorCards: View {
     let turn: AssistantTurn
-    let inspector: InspectorModel
+    let inspector: ChatInspector
 
     var body: some View {
         let artifacts = turnArtifacts
         let pages = openedPages
         if !artifacts.isEmpty || !pages.isEmpty {
+            // Asked only for a reply with cards: what the Inspector shows, if the chat has one.
+            let shown = inspector.shown
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(pages, id: \.url) { page in
                     let target = PreviewTarget(page.url)
@@ -76,9 +78,9 @@ struct TurnInspectorCards: View {
                         symbol: "globe",
                         title: page.label ?? target.displayURL,
                         detail: String(localized: "\(target.displayURL) · opened by Hermes"),
-                        isShowing: inspector.isPresented && inspector.selected.map { $0.kind == .preview && target.matches($0.key) } == true
+                        isShowing: shown.map { $0.isPresented && $0.selected.map { $0.kind == .preview && target.matches($0.key) } == true } == true
                     ) {
-                        inspector.openPage(url: page.url, label: page.label)
+                        inspector.model.openPage(url: page.url, label: page.label)
                     }
                 }
                 ForEach(artifacts, id: \.artifact.slug) { item in
@@ -86,10 +88,10 @@ struct TurnInspectorCards: View {
                         symbol: item.artifact.detection.kind == .code ? "chevron.left.forwardslash.chevron.right" : "sparkles",
                         title: item.artifact.detection.title,
                         detail: detail(item.artifact, version: item.version),
-                        isShowing: inspector.isPresented && inspector.selected?.id == "artifact:\(item.artifact.slug)"
-                            && (inspector.artifactVersions["artifact:\(item.artifact.slug)"] ?? item.artifact.versions.count) == item.version
+                        isShowing: shown.map { $0.isPresented && $0.selected?.id == "artifact:\(item.artifact.slug)"
+                            && ($0.artifactVersions["artifact:\(item.artifact.slug)"] ?? item.artifact.versions.count) == item.version } == true
                     ) {
-                        inspector.openArtifact(item.artifact, version: item.version == item.artifact.versions.count ? nil : item.version)
+                        inspector.model.openArtifact(item.artifact, version: item.version == item.artifact.versions.count ? nil : item.version)
                     }
                 }
             }
@@ -98,7 +100,7 @@ struct TurnInspectorCards: View {
 
     /// This reply's artifacts, each with the version number it made.
     private var turnArtifacts: [(artifact: Artifact, version: Int)] {
-        inspector.artifacts.compactMap { artifact in
+        inspector.conversation.artifacts.compactMap { artifact in
             guard let index = artifact.versions.firstIndex(where: { $0.turnID == turn.id }) else { return nil }
             return (artifact, index + 1)
         }
@@ -212,9 +214,12 @@ struct ArtifactTabView: View {
                     }
                     copyButton(content)
                     saveButton(artifact)
+                    FileSaveShare(file: Self.shared(artifact, content: content))
                 }
                 Menu {
                     Button(copied ? "Copied" : "Copy", systemImage: "doc.on.doc") { copy(content) }
+                    let file = Self.shared(artifact, content: content)
+                    ShareLink("Share", item: file, preview: SharePreview(file.name))
                     Button("Save to the Project…", systemImage: "square.and.arrow.down") { askToSave(artifact) }
                         .disabled(inspector.backend == nil)
                     if !showsCode, artifact.detection.kind == .html {
@@ -334,6 +339,11 @@ struct ArtifactTabView: View {
                 saveNote = [problem.message, problem.cause].compactMap { $0 }.joined(separator: " ")
             }
         }
+    }
+
+    /// This version as a file of its own, to share or save on this device.
+    static func shared(_ artifact: Artifact, content: String) -> SharedFile {
+        SharedFile(name: ArtifactDetector.fileName(for: artifact.detection), data: Data(content.utf8))
     }
 
     /// The page an artifact renders as: HTML as written, SVG centred on a page.

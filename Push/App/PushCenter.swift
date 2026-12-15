@@ -6,6 +6,7 @@ import SwiftUI
 import UserNotifications
 #if os(iOS)
 import UIKit
+import WidgetKit
 #else
 import AppKit
 #endif
@@ -89,6 +90,14 @@ final class PushCenter {
             shared.preferences = preferences
             schedulePreferenceSync()
             #if os(iOS)
+            if preferences.showDetails != oldValue.showDetails {
+                // Each widget entry carries whether its reply hides while locked, so every change
+                // redraws them; Never also deletes the stored lines (docs/bots-groups-skills.md §1.1a).
+                if preferences.showDetails == .never {
+                    BotWidgetReplyStore(defaults: shared.defaults).clearAll(at: .now)
+                }
+                WidgetCenter.shared.reloadTimelines(ofKind: "BotHomeWidget")
+            }
             if preferences.liveActivity != oldValue.liveActivity || preferences.boardWork != oldValue.boardWork {
                 (activities as? TurnActivityController)?.syncStartTokens()
             }
@@ -166,6 +175,7 @@ final class PushCenter {
     @ObservationIgnored private var facesRenderedAt: [UUID: Date] = [:]
     /// What `shareBotChats` last wrote, per gateway.
     @ObservationIgnored private var sharedBotChats: [UUID: [String: String]] = [:]
+    @ObservationIgnored private var sharedBotOtherChats: [UUID: [String: String]] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var preferenceSync: Task<Void, Never>?
     /// Per gateway, the chat its last `presence foreground` named and when.
@@ -174,6 +184,10 @@ final class PushCenter {
     @ObservationIgnored private var openAskedAt = Date.distantPast
     #endif
     @ObservationIgnored private var pendingResponses: [PushResponder.Response] = []
+    /// The tap or link still waiting for its gateway's lists, and its generation: a newer one
+    /// replaces it (`show(_:in:)`).
+    @ObservationIgnored private var pendingRoute: Task<Void, Never>?
+    @ObservationIgnored private var routeGeneration = 0
     @ObservationIgnored private(set) var activities: AnyObject?
     /// Per gateway: the pending sweep of read chats' notifications, and reads on their way to the
     /// plugin with the flush that sends them (`PushCenter+Reading`).
@@ -291,8 +305,8 @@ final class PushCenter {
                 #endif
             }
             wasOnline[workspace.id] = online
-            if online, gatewayStates[workspace.id]?.isOn == true,
-               facesRenderedAt[workspace.id].map({ Date.now.timeIntervalSince($0) > 600 }) ?? true {
+            // Every online gateway, push on or off: the share sheet shows the same faces (docs/composer.md §8.2).
+            if online, facesRenderedAt[workspace.id].map({ Date.now.timeIntervalSince($0) > 600 }) ?? true {
                 renderFaces(for: workspace)
             }
             if online { shareBotChats(of: workspace) }
@@ -301,7 +315,9 @@ final class PushCenter {
                 await check(workspace)
             }
         }
+        ShareInbox.shared.syncCatalog(from: model)
         #if os(iOS)
+        syncWidgetDirectory(from: model)
         // Each gateway hears the chat open on it in a visible scene, or none: two scenes on two
         // gateways each have theirs on screen.
         let visible = visibleChats
@@ -875,6 +891,18 @@ final class PushCenter {
             }
         }
         if removed {
+            #if os(iOS)
+            BotWidgetReplyStore(defaults: shared.defaults).forget(gateway: workspace.id)
+            let store = BotWidgetDirectoryStore(defaults: shared.defaults)
+            var directory = store.read()
+            let removed = Set((directory.bots.map(\.target) + (directory.retiredBots ?? []).map(\.target))
+                .filter { $0.gatewayID == workspace.id })
+            let oldDefault = directory.defaultBot(lastGateway: directory.lastGateway)?.target
+            directory.forget(gateway: workspace.id)
+            store.write(directory)
+            reloadBotWidgets(changed: removed, oldDefault: oldDefault,
+                             newDefault: directory.defaultBot(lastGateway: directory.lastGateway)?.target)
+            #endif
             shared.forget(appID: workspace.id)
         } else {
             // The stop holds on every device until Set Up (`docs/notifications.md` §1.2).
@@ -942,10 +970,12 @@ final class PushCenter {
     // MARK: - Where the person is
 
     /// The chats on screen: the one open on each gateway a visible window or scene shows, not only
-    /// the last-used gateway's (`VisibleChats`).
+    /// the last-used gateway's (`VisibleChats`). Only while someone can be reading them
+    /// (`BotRoster.isInFront`): a Mac behind other apps or locked keeps its scene active, and the
+    /// chat it shows then gets its notification, as it counts on the Dock badge.
     var visibleChats: VisibleChats {
         guard let model else { return .none }
-        return VisibleChats(isActive: isActive, gateways: model.windows.visibleGateways) { id in
+        return VisibleChats(isActive: isActive && BotRoster.isInFront, gateways: model.windows.visibleGateways) { id in
             guard let workspace = model.workspaces[id] else { return [] }
             if case .group(let room)? = workspace.selection { return [room] }
             let conversation = workspace.currentConversation
@@ -1009,7 +1039,7 @@ final class PushCenter {
             // What the badge counts, so the plugin keeps it right while the app is away.
             var badge: AwayBadge?
             if countsUnread, !pinned.contains(installationID(for: workspace.id) ?? "") {
-                let lists = workspace.unread.badgeLists()
+                let lists = workspace.unread.badgeLists(onBadge: shared.unread(gateway: workspace.id))
                 badge = (lists.unread, lists.muted, workspace.unread.listedChats(), workspace.unread.unmarkedChats())
             }
             return (workspace.id, roster, workspace.chatsToKeepCurrent(showing: workspace.id == model.currentWorkspace?.id), badge,
@@ -1132,18 +1162,18 @@ final class PushCenter {
         #endif
         var waiting = Set(workspace.activity.lines.filter { $0.value.needsYou }.keys)
         if let rooms = workspace.roster?.groupRooms {
-            for room in rooms.rooms where rooms.summary(for: room.id).needsYou { waiting.insert("room:" + room.id) }
+            for room in rooms.rooms where rooms.needsYou(room.id) { waiting.insert("room:" + room.id) }
         }
         return ShownRequests.count(cards: cards, waiting: waiting)
     }
 
     /// A gateway's unread, unmuted chats changed (`UnreadStore`): the badge follows when it
     /// counts them.
-    func unreadChanged(_ chats: [UnreadChat], countable: CountableChats?, gateway: UUID) {
+    func unreadChanged(_ chats: [UnreadChat], awaiting: [UnreadChat], countable: CountableChats?, gateway: UUID) {
         // Before its list has loaded, a gateway keeps what the badge knew.
         guard let countable else { return }
         let listed = shared.recordCountable(countable, gateway: gateway)
-        guard shared.recordUnread(chats, gateway: gateway) || listed else { return }
+        guard shared.recordUnread(chats, awaiting: awaiting, gateway: gateway) || listed else { return }
         Task { await applyBadge() }
     }
 
@@ -1213,32 +1243,63 @@ final class PushCenter {
 
     // MARK: - Opening
 
-    /// Shows the chat (or room, or Tasks) a notice is about.
+    /// Shows the chat (or room, or Tasks) a notice is about, on the gateway it's from. A notice
+    /// from a gateway the app can't tell opens nothing, rather than a chat on another gateway.
     func open(_ notice: PushNotice) {
         guard let model else { return }
-        let appID = shared.gateway(notice.gateway?.id)?.appID ?? model.selectedBotID
-        guard let appID, let workspace = model.workspaces[appID] else { return }
+        guard let appID = openingGateway(of: notice), let workspace = model.workspaces[appID] else {
+            // A newer tap still wins over an older one waiting for its lists.
+            cancelRoute()
+            return
+        }
         model.select(appID)
         show(notice, in: workspace)
     }
 
-    /// Opens what a notice names in its gateway (`NoticeRouting`), for a push here and for the
-    /// Mac's own notifications.
+    /// The gateway a tap opens a notice in (`NoticeGateway`): the relay's installation id, or the
+    /// app's own id on the Mac's notifications.
+    func openingGateway(of notice: PushNotice) -> UUID? {
+        guard let model else { return nil }
+        return NoticeGateway.resolve(
+            notice.gateway?.id,
+            installations: shared.gateways.mapValues(\.appID),
+            workspaces: Set(model.workspaces.keys),
+            selected: model.selectedBotID
+        )
+    }
+
+    /// Opens what a notice names in its gateway (`NoticeRouting.step`), for a push here and for
+    /// the Mac's own notifications. A chat the app knows opens at once. A tap that comes before
+    /// the gateway's lists (the app launching, or reconnecting as it comes back) waits for them,
+    /// longer while the gateway is still connecting, so it opens the right Bot or room late
+    /// rather than the chat list with an error. The device's copies can miss a Bot or a chat made
+    /// since, so it's the gateway's lists that are waited for. Only the newest tap or link opens.
     func show(_ notice: PushNotice, in workspace: BotWorkspace) {
-        let loading = { workspace.roster.map { !$0.hasLiveList } == true || !workspace.hasFetchedSessions }
-        guard NoticeRouting.chat(of: notice) != nil, loading() else {
-            return go(to: routing(in: workspace).destination(for: notice), notice, in: workspace)
+        let generation = beginRoute(in: workspace)
+        if case .go(let destination) = nextStep(for: notice, in: workspace, waited: false) {
+            return go(to: destination, notice, in: workspace)
         }
-        // A tap that launched the app can come before the Bots and the chats have loaded: a
-        // moment for them, since a Bot's own chat opens the Bot and a listed chat opens itself.
-        // The device's copies can miss a Bot or a chat made since, so it's the gateway's lists
-        // that are waited for.
-        Task { [weak self] in
-            for _ in 0..<20 where loading() {
-                try? await Task.sleep(for: .milliseconds(250))
+        let started = ContinuousClock.now
+        pendingRoute = Task { [weak self] in
+            while let self, self.isCurrentRoute(generation) {
+                let waited = !self.readiness(in: workspace).keepsWaiting(after: .now - started)
+                switch self.nextStep(for: notice, in: workspace, waited: waited) {
+                case .go(let destination):
+                    return self.go(to: destination, notice, in: workspace)
+                case .wait:
+                    try? await Task.sleep(for: .milliseconds(250))
+                case .lookUp(let chat, let bot):
+                    let found = await Self.holds(chat, client: workspace.client)
+                    guard self.isCurrentRoute(generation) else { return }
+                    if found == nil, NoticeReadiness.asksAgain(after: .now - started) {
+                        // Not reachable yet (a reconnect, or a dead socket that still reads
+                        // online after a wake): asked again for as long as a reconnect is waited for.
+                        try? await Task.sleep(for: .seconds(1))
+                        continue
+                    }
+                    return self.go(to: NoticeRouting.lookedUp(chat, bot: bot, found: found), notice, in: workspace)
+                }
             }
-            guard let self else { return }
-            self.go(to: self.routing(in: workspace).destination(for: notice), notice, in: workspace)
         }
     }
 
@@ -1247,13 +1308,84 @@ final class PushCenter {
     /// other lands on the chat list. It only shows the chat: nothing is sent, answered or fetched
     /// for it, and no draft changes.
     func show(_ link: ChatLink, in workspace: BotWorkspace) {
-        let loading = { workspace.roster.map { !$0.hasLiveList } == true || !workspace.hasFetchedSessions }
-        guard loading() else { return open(link, in: workspace) }
-        Task { [weak self] in
-            for _ in 0..<20 where loading() {
+        let generation = beginRoute(in: workspace)
+        guard !routing(in: workspace).decidesNow(link.session, readiness: readiness(in: workspace)) else {
+            return open(link, in: workspace)
+        }
+        let started = ContinuousClock.now
+        pendingRoute = Task { [weak self] in
+            while let self, self.isCurrentRoute(generation) {
+                let readiness = self.readiness(in: workspace)
+                if self.routing(in: workspace).decidesNow(link.session, readiness: readiness)
+                    || !readiness.keepsWaiting(after: .now - started) {
+                    return self.open(link, in: workspace)
+                }
                 try? await Task.sleep(for: .milliseconds(250))
             }
-            self?.open(link, in: workspace)
+        }
+    }
+
+    /// A newer tap or link replaces the one still waiting (`docs/notifications.md` §3): its
+    /// generation is the one a waiting route checks before it opens anything.
+    private func beginRoute(in workspace: BotWorkspace) -> Int {
+        cancelRoute()
+        workspace.openedFromOutside()
+        return routeGeneration
+    }
+
+    private func cancelRoute() {
+        pendingRoute?.cancel()
+        pendingRoute = nil
+        routeGeneration += 1
+    }
+
+    private func isCurrentRoute(_ generation: Int) -> Bool {
+        generation == routeGeneration && !Task.isCancelled
+    }
+
+    private func nextStep(for notice: PushNotice, in workspace: BotWorkspace, waited: Bool) -> NoticeStep {
+        let bots = Set(shared.botNames(gateway: workspace.id).keys).union(workspace.roster?.profiles.map(\.name) ?? [])
+        return routing(in: workspace).step(for: notice, readiness: readiness(in: workspace), bots: bots, waited: waited)
+    }
+
+    /// How far this gateway's lists are in, for a tap that came before them.
+    func readiness(in workspace: BotWorkspace) -> NoticeReadiness {
+        let roster = workspace.roster
+        let gateway: NoticeConnection = switch workspace.connection {
+        case .idle: .idle
+        case .connecting: .connecting
+        case .online: .online(listed: true)
+        case .failed(let error): .failed(retrying: error.keepsChecking && workspace.keepsConnected)
+        }
+        let botMode: NoticeConnection? = switch roster?.state {
+        case nil: nil
+        case .idle?: .idle
+        case .connecting?: .connecting
+        case .online?: .online(listed: roster?.hasLiveList == true)
+        case .signInRequired?, .failed?: .failed(retrying: false)
+        }
+        let failure: HermesError? = if case .failed(let error) = workspace.connection { error } else { nil }
+        let unavailable = NoticeReadiness.isUnavailable(failure: failure, hasClient: workspace.client != nil)
+        return NoticeReadiness(
+            chatsListed: workspace.hasFetchedSessions,
+            botsListed: roster?.hasLiveList ?? true,
+            roomsListed: roster.map { $0.groupRooms.hasListed } ?? true,
+            connecting: NoticeReadiness.isConnecting(gateway: gateway, botMode: botMode, gatewayUnavailable: unavailable),
+            gatewayUnavailable: unavailable,
+            botChatsRead: roster.map { !$0.isReadingOtherChats } ?? true
+        )
+    }
+
+    /// Whether the gateway holds a chat (`GET /api/sessions/{id}`): nil when it couldn't say.
+    private static func holds(_ chat: String, client: HermesClient?) async -> Bool? {
+        guard let client else { return nil }
+        do {
+            _ = try await client.session(id: chat)
+            return true
+        } catch HermesError.notFound {
+            return false
+        } catch {
+            return nil
         }
     }
 
@@ -1262,12 +1394,27 @@ final class PushCenter {
         case .bot(let profile)?:
             workspace.sidebarMode = .bots
             workspace.selection = .bot(profile)
+        case .botChat(let profile, let chat)?:
+            workspace.sidebarMode = .bots
+            workspace.selection = .botChat(profile, chat)
         case .chat(let key)?:
             workspace.sidebarMode = .chats
             workspace.selection = .session(key)
         default:
-            workspace.showChatList()
+            showUnknownLink(in: workspace)
         }
+    }
+
+    /// A link to a chat the app doesn't know (`NoticeRouting.unknownLink`): the chat list on a
+    /// gateway that lists chats; where the person is when Bot Mode is what works, or they're on Bots.
+    func showUnknownLink(in workspace: BotWorkspace) {
+        let onBots = switch workspace.selection {
+        case .bot?, .botChat?, .group?: true
+        default: workspace.sidebarMode == .bots
+        }
+        let decision = NoticeRouting.unknownLink(
+            botMode: workspace.roster != nil, gatewayUnavailable: readiness(in: workspace).gatewayUnavailable, onBots: onBots)
+        if decision == .chatList { workspace.showChatList() }
     }
 
     private func go(to destination: NoticeDestination?, _ notice: PushNotice, in workspace: BotWorkspace) {
@@ -1284,6 +1431,10 @@ final class PushCenter {
         case .bot(let profile)?:
             workspace.sidebarMode = .bots
             workspace.selection = .bot(profile)
+            catchUp(notice, in: workspace)
+        case .botChat(let profile, let chat)?:
+            workspace.sidebarMode = .bots
+            workspace.selection = .botChat(profile, chat)
             catchUp(notice, in: workspace)
         case .chat(let key)?:
             workspace.sidebarMode = .chats
@@ -1304,7 +1455,8 @@ final class PushCenter {
         }
         return NoticeRouting(
             botChats: shared.botChats(gateway: workspace.id).merging(workspace.roster?.botChats ?? [:]) { $1 },
-            chatKeys: chatKeys
+            chatKeys: chatKeys,
+            botOtherChats: shared.botOtherChats(gateway: workspace.id).merging(workspace.roster?.botOtherChats ?? [:]) { $1 }
         )
     }
 
@@ -1314,19 +1466,26 @@ final class PushCenter {
     func catchUp(_ notice: PushNotice, in workspace: BotWorkspace) {
         guard [.reply, .message, .background].contains(notice.kind) else { return }
         switch workspace.selection {
-        case .bot?, .session?: workspace.currentConversation.notificationOpened(sentAt: notice.sentAt)
+        case .bot?, .botChat?, .session?: workspace.currentConversation.notificationOpened(sentAt: notice.sentAt)
         default: break
         }
     }
 
-    /// Shares each Bot's own chats with the service extension when they change, so their notices
-    /// say who they're from and open the Bot (`PushNotice.nameBot`).
+    /// Shares each Bot's own chats and other chats with the service extension when they change,
+    /// so their notices say who they're from and open the Bot (`PushNotice.nameBot`), and a tap
+    /// before Bot Mode connects opens them on Bots.
     private func shareBotChats(of workspace: BotWorkspace) {
         guard let roster = workspace.roster, !roster.profiles.isEmpty else { return }
         let chats = roster.botChats
-        guard chats != sharedBotChats[workspace.id] else { return }
-        sharedBotChats[workspace.id] = chats
-        shared.setBotChats(chats, gateway: workspace.id)
+        if chats != sharedBotChats[workspace.id] {
+            sharedBotChats[workspace.id] = chats
+            shared.setBotChats(chats, gateway: workspace.id)
+        }
+        let others = roster.botOtherChats
+        if others != sharedBotOtherChats[workspace.id] {
+            sharedBotOtherChats[workspace.id] = others
+            shared.setBotOtherChats(others, gateway: workspace.id)
+        }
     }
 
     // MARK: - Chats
@@ -1347,7 +1506,65 @@ final class PushCenter {
 
     // MARK: - Faces
 
-    /// Saves each Bot's face where the service extension finds it (communication notifications).
+    #if os(iOS)
+    private func syncWidgetDirectory(from model: AppModel) {
+        let store = BotWidgetDirectoryStore(defaults: shared.defaults)
+        let old = store.read()
+        var directory = old
+        directory.lastGateway = model.selectedBotID
+        let sources = model.botShortcutSources
+        let loaded = Set(sources.map(\.gatewayID))
+        let oldByTarget = Dictionary(old.bots.map { ($0.target, $0) }, uniquingKeysWith: { first, _ in first })
+        var bots: [BotWidget] = []
+        for source in sources {
+            directory.gatewayNames[source.gatewayID] = source.gatewayName
+            guard let roster = model.workspaces[source.gatewayID]?.roster else { continue }
+            for item in source.bots {
+                guard let target = BotWidget.Target(gatewayID: source.gatewayID, profile: item.profile),
+                      let profile = roster.visibleBots.first(where: { $0.name == item.profile }) else { continue }
+                let oldBot = oldByTarget[target]
+                let faceMood = roster.faceMood(for: item.profile)
+                let mood: BotWidget.Mood = faceMood == .sleeping ? .sleeping : faceMood == .idle ? .idle : .working
+                let appearance = roster.appearance(for: profile)
+                var bot = BotWidget(target: target, name: item.title, look: appearance.look,
+                                    mood: mood, moodAt: oldBot?.mood == mood ? oldBot!.moodAt : .now)
+                bot.isPhoto = appearance.imageURL != nil
+                bots.append(bot)
+            }
+        }
+        bots += old.bots.filter { !loaded.contains($0.target.gatewayID) && model.workspaces[$0.target.gatewayID] != nil }
+        let order = model.bots.filter { $0.id == model.selectedBotID } + model.bots.filter { $0.id != model.selectedBotID }
+        let ranks = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element.id, $0.offset) })
+        bots = bots.enumerated().sorted {
+            let a = ranks[$0.element.target.gatewayID] ?? .max
+            let b = ranks[$1.element.target.gatewayID] ?? .max
+            return a == b ? $0.offset < $1.offset : a < b
+        }.map(\.element)
+        directory.bots = bots
+        let newByTarget = Dictionary(bots.map { ($0.target, $0) }, uniquingKeysWith: { first, _ in first })
+        var retired = (old.retiredBots ?? []).filter { newByTarget[$0.target] == nil }
+        for bot in old.bots where loaded.contains(bot.target.gatewayID) && newByTarget[bot.target] == nil {
+            BotWidgetReplyStore(defaults: shared.defaults).clear(target: bot.target, at: .now)
+            retired.removeAll { $0.target == bot.target }
+            retired.append(.init(target: bot.target, name: bot.name, look: bot.look, isPhoto: bot.isPhoto))
+        }
+        directory.retiredBots = retired
+        let changed = Set(oldByTarget.keys).union(newByTarget.keys).filter { oldByTarget[$0] != newByTarget[$0] }
+        let oldDefault = old.defaultBot(lastGateway: old.lastGateway)?.target
+        let newDefault = directory.defaultBot(lastGateway: directory.lastGateway)?.target
+        guard old.bots != directory.bots || old.gatewayNames != directory.gatewayNames || old.lastGateway != directory.lastGateway else { return }
+        store.write(directory)
+        reloadBotWidgets(changed: Set(changed), oldDefault: oldDefault, newDefault: newDefault)
+    }
+
+    private func reloadBotWidgets(changed: Set<BotWidget.Target>, oldDefault: BotWidget.Target?, newDefault: BotWidget.Target?) {
+        Task {
+            await BotWidgetReload.matching(changed, oldDefault: oldDefault, newDefault: newDefault)
+        }
+    }
+    #endif
+
+    /// Saves each Bot's face where the extensions find it: communication notifications and the share sheet.
     func renderFaces(for workspace: BotWorkspace) {
         #if os(iOS)
         guard let roster = workspace.roster, !roster.profiles.isEmpty else { return }

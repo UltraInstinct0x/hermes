@@ -252,3 +252,114 @@ its states, audio and system integration, is in [voice.md](voice.md) §4.
 
 Dictation and voice messages need the microphone ([setup.md](setup.md) §4.15); the camera button
 needs the camera. Talk's setup is [voice.md](voice.md) §6.1.
+
+## 8. Sharing into Hermes
+
+On iPhone and iPad, the `HermesShare` Share Extension puts Hermes in the system share sheet for
+links, text, photos, PDFs and other files; on the Mac, `HermesMacShare` puts it in the Share menu
+(§8.6). Code: `Share/` (the sheet, shared by both), `HermesPush`'s `ShareCatalog`, `ShareStore`,
+`ShareLink` and `ShareMessageComposer` (shared with the extensions), and
+`App/Model/ShareInbox.swift` (the app's side). The design is the Share Sheet board.
+
+### 8.1 What the sheet shows
+
+- **Send to Hermes.** A sheet titled "Send to Hermes", ✕ at the leading edge. Sharing shows what
+  came in: a link card (the globe, the page's title and host; nothing loads from the page), a text
+  card (four lines of plain text and "Text · N words"), a photo strip (up to four thumbnails and
+  "+N") or file cards (glyph, name, kind and size, "Too large" on one over the limit). To is the
+  destination strip (§8.2); Note is an optional note, "Add a note".
+- **Open in Hermes, never send.** The bottom bar's line says "Nothing is sent yet. You check it in
+  Hermes, then tap Send." and the button is Open in Hermes. While items load the line waits
+  ("Waiting for the photos to be ready.") and the cards show still skeleton tiles; after 0.5 s a
+  "Preparing N photos" line with a spinner appears. Open in Hermes is off until something can go
+  and a destination is picked, and the line says why.
+- **Notices.** Something left out says so in a notice on the page: photos over the limit, files
+  too large, contact cards, an item the other app didn't hand over.
+- **Set Up.** With no gateway connected the sheet shows only "Connect Hermes first" and Open Hermes,
+  which opens `<scheme>://setup` (`ShareSetupLink`): Settings when Hermes has a gateway, otherwise
+  its own pairing. Nothing is staged.
+- **Closing.** ✕ or a swipe down closes the sheet; nothing shared is kept.
+- On iPad the sheet is a 600 × 720 pt form sheet. It follows light and dark, Increase Contrast and
+  Dynamic Type; at accessibility sizes the strip becomes rows and the bar's line moves to the end of
+  the page. Every card, face and row has a VoiceOver label.
+
+### 8.2 Where it goes
+
+- The app writes its Bots and recent chats to the App Group (`ShareInbox.syncCatalog`, saved as a
+  `ShareCatalog`), so the sheet never connects to a gateway. Faces come from the App Group too:
+  `PushCenter.renderFaces` draws them for every online gateway, push on or off.
+- **The strip** (`ShareCatalog.strip`): the chat the person tapped in the share sheet's
+  suggestions (an `INSendMessageIntent`, matched by `<installation>/<handle>`, handle or session),
+  then every Bot that can take what is shared, newest chat first, then the last chat picked here.
+  More opens the picker.
+- **The default** (`defaultDestination`): the suggestion, then the last Bot or chat picked here
+  (`ShareStore.lastPickedDestinationID`), then the Bot with the newest chat, then the newest chat.
+- **The picker** ("Send to"): Bots, then recent chats, searchable (case and accent insensitive).
+  One that can't take what is shared stays in the list, dimmed, and says why ("Can’t read photos",
+  "Can’t take files"). A line under the strip says where it goes: "Goes to Ada’s Bot chat on
+  Home.", "Starts a new chat with Ada on Home." or "Goes to Notes on Home.".
+- When nothing can take what is shared, the To section says so ("No Bot or chat here can read
+  photos", or files) and Open in Hermes stays off.
+
+### 8.3 Limits and staging
+
+- Photos are downscaled with `ImageIO` to 1600 px JPEG; one message takes at most 10 photos (the
+  first 10 go). Each file is capped at 20 MB (`FileUpload.appLimit`); a larger one is refused on its
+  card and never read into the extension's memory. Contact cards aren't taken.
+- On Open in Hermes the extension writes the attachments and a manifest (`StagedShare`) into the App
+  Group (`ShareStore`). The manifest is written last and atomically, so Hermes never reads a half
+  written share. Attachment paths are resolved inside their own share's folder only.
+- Staged shares older than 7 days are pruned, and so are folders a closed sheet left without a
+  manifest once they are as old.
+
+### 8.4 Hand-off
+
+- The extension opens Hermes with `<scheme>://share?id=<uuid>` (`ShareLink`). The link carries only
+  the id; other query items are ignored, and an unknown id does nothing.
+- Hermes (`ShareInbox.deliver`, and `drainPending` at launch for shares iOS didn't hand over) opens
+  the chosen Bot's chat or the chat, reads the attachments into memory, removes the staged share and
+  puts the note, text, links, photos and files in the composer. It never sends: shared content is
+  untrusted, so the person reads it and taps Send. Deliveries run one at a time, so two links never
+  stage one share twice.
+
+### 8.5 Keyboard and Shortcuts
+
+- With a hardware keyboard, ⌘Return opens in Hermes; Return in the note makes a new line, and in
+  the picker's search it picks the first match. Escape closes.
+- The Shortcuts action Send to Bot (`SendToBotIntent`) opens the chosen Bot's chat, or the primary
+  Bot's, with the message waiting in the composer. It never sends either.
+
+### 8.6 The Mac Share menu
+
+- **Same sheet.** The Mac Share extension (`Share/Mac/MacShareViewController.swift`) hosts the same
+  `ShareSheetView`, `ShareSheetModel` and `ShareItemLoader` as iPhone and iPad, at 480 × 600 pt: what
+  came in, To, Note, the bottom bar's line and Open in Hermes, Set Up and the notices, with the same
+  words. `ShareSession` (`Share/ShareSession.swift`) runs a share on both platforms: loading,
+  staging, the hand-off and discarding what a closed sheet leaves; the controllers only host it.
+  A Mac share sheet has no navigation bar, so the title and ✕ are drawn at the top of the sheet.
+  ✕ and Escape cancel; ⌘Return opens in Hermes.
+- **What it takes.** Files from Finder (up to 10), images (up to 50 offered, 10 go), text, and a web
+  page or link from Safari and other apps, as on iOS. Files are read through the security scope the
+  Share menu grants; the extension is sandboxed with read-only access to what the person shared.
+- **The App Group.** The Mac app isn't sandboxed and has no `HERMES_APP_GROUP`, so the extension and
+  the app share the team-prefixed group `<team>.<app bundle id>` (`HERMES_SHARE_APP_GROUP`, named to
+  both through the `HermesShareAppGroup` Info key). A non-sandboxed app's suite defaults aren't the
+  extension's, so on the Mac `ShareStore` keeps the catalog (`catalog.json`) and the last pick
+  (`last-picked.txt`) as files in the group's `Shares` folder, next to the staged shares.
+- **Keeping it current.** The app writes the catalog each time it goes behind another app (resign
+  active), which is when the person reaches for the Share menu in Finder or another app.
+- **Hand-off.** On Open in Hermes the extension stages the share, then opens `<scheme>://share?id=`
+  with `NSWorkspace`, which brings Hermes to the front. Hermes delivers it through
+  `ShareInbox.deliver`, and drains anything left (`drainPending`) each time it becomes active.
+- **Release builds.** Release Mac builds embed the extension and name the group too. Each bundle
+  embeds its own Developer ID profile, "Hermes Developer ID" for the app and "Hermes Share
+  Developer ID" for the extension; both allow the team's `<team>.*` App Groups.
+  `Scripts/release.sh` re-signs the extension before the app that seals it, keeping its
+  entitlements, and refuses a build whose extension, profiles or group are missing
+  ([releasing.md](releasing.md)).
+- **Team-signed builds only.** macOS shields a group container from a build signed without the
+  group's team, so the app and the extension use the group only when their own signature carries
+  that team (`ShareStore.canUseAppGroup`). An ad-hoc Debug build keeps no catalog and its sheet
+  shows Set Up; `-HERMES_SHARE_DIRECTORY` covers the app side ([development.md](development.md)).
+- **Faces.** The push layer has no App Group on the Mac, so a Bot shows the Hermes mark on its circle
+  instead of its face.

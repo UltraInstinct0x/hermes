@@ -41,6 +41,9 @@ targets:
       - path: Push/Shared
       - path: Neo/Shared
       - path: Neo/App
+      # Upstream's What's New and Version History read the bundled changelog (project.yml).
+      - path: CHANGELOG.md
+        buildPhase: resources
     dependencies:
       - package: HermesBox
         product: HermesBox
@@ -157,6 +160,22 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) HERMES_WIDGET HERMES_NEO"
         INFOPLIST_KEY_CFBundleDisplayName: Neo
       configs:REPLACE: {}
+
+  HermesShare:
+    settings:
+      base:
+        INFOPLIST_KEY_CFBundleDisplayName: Neo
+      configs:
+        # Upstream signs its Release build with its own App Store profile; Neo signs automatically.
+        Release:
+          "CODE_SIGN_STYLE[sdk=iphoneos*]": Automatic
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": ""
+          "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": ""
+
+  HermesMacShare:
+    settings:
+      base:
+        INFOPLIST_KEY_CFBundleDisplayName: Neo
 
   HermesUITests:
     settings:

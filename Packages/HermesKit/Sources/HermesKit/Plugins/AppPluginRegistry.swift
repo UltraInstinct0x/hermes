@@ -74,7 +74,7 @@ extension AppPlugin {
     /// Settings → Setup → Priority); 1.2.1 sent no notice for a turn that ends in "[SILENT]".
     public static let push = AppPlugin(
         name: "hermes-app-push", repo: "vburojevic/hermes-app-push",
-        ref: "b53aacf061b8bdfbf51fc0954b0f45b324a01564", version: "1.4.11", minimumVersion: "1.4.11",
+        ref: "2e11deceab2a5679810fbf5fc17b2bfa44e397aa", version: "1.5.0", minimumVersion: "1.5.0",
         capabilities: ["1.0.0": pushAccess, "1.1.0": pushAccess, "1.2.0": pushAccess, "1.2.1": pushAccess, "1.3.0": pushAccess,
                        "1.3.1": pushAccess, "1.3.2": pushAccess, "1.4.0": pushAccess, "1.4.1": pushAccess, "1.4.2": pushAccess,
                        "1.4.3": pushAccess, "1.4.4": pushAccess, "1.4.5": pushAccess, "1.4.6": pushAccess,
@@ -85,7 +85,11 @@ extension AppPlugin {
         words: pushWords
     )
 
-    /// Widgets agents send to the app (`Tools/hermes-app-widgets`, `docs/widgets.md`). 1.6.1 reads a
+    /// Widgets agents send to the app (`Tools/hermes-app-widgets`, `docs/widgets.md`). 1.7.0 takes
+    /// the rich-media render names in `client` (formulas, diagrams, SVGs, pages, link cards, videos,
+    /// documents, files), names them to the model and drops names it doesn't know, with the same
+    /// access, so the app moves every profile to it quietly; a profile still on 1.6.x is told only
+    /// the five names it knows (`ClientAnnouncements`, `docs/widgets.md` §11). 1.6.1 reads a
     /// compacted chat's sessions through Hermes's storage interface on Hermes 0.23.4 and newer, which
     /// warns about the old session store, with the same access. 1.6.0 adds the
     /// `client` command, so a chat's model learns which app and device sent each turn and what it can
@@ -105,13 +109,13 @@ extension AppPlugin {
     /// brought marking many chats in one `session` call and unprompted widgets.
     public static let widgets = AppPlugin(
         name: "hermes-app-widgets", repo: "vburojevic/hermes-app-widgets",
-        ref: "79a6f96acc473680f83605b473cb2291535d05b3", version: "1.6.1", minimumVersion: "1.6.1",
+        ref: "69fa1c3a3fc3b1eb5ec41d3b42790413aa69566f", version: "1.7.0", minimumVersion: "1.7.0",
         capabilities: ["1.0.0": widgetsAccess(since111: false), "1.1.0": widgetsAccess(since111: false),
                        "1.1.1": widgetsAccess(since111: true), "1.2.0": widgetsAccess(since111: true),
                        "1.2.1": widgetsAccess(since111: true), "1.2.2": widgetsAccess(since111: true),
                        "1.3.0": widgetsAccess(since111: true), "1.4.0": widgetsAccess(since111: true),
                        "1.5.0": widgetsAccess(since111: true), "1.6.0": widgetsAccess(since111: true),
-                       "1.6.1": widgetsAccess(since111: true)],
+                       "1.6.1": widgetsAccess(since111: true), "1.7.0": widgetsAccess(since111: true)],
         moments: [.ask, .whatsNew, .checklist],
         words: widgetsWords
     )
@@ -173,8 +177,10 @@ extension AppPlugin {
                                names: ["pre_llm_call", "post_llm_call", "on_session_end", "pre_tool_call"]),
                 CapabilityLine(.sees, String(localized: "Knows when chats are deleted or archived"),
                                names: ["on_session_delete"]),
-                CapabilityLine(.sees, String(localized: "Sees Bot messages in group chats and Board cards that need you"),
-                               names: ["on_room_member_activity", "kanban_task_completed", "kanban_task_blocked"]),
+                CapabilityLine(.sees, String(localized: "Sees Bot messages in group chats, and Board cards a Bot picks up or that need you"),
+                               names: ["on_room_member_activity", "kanban_task_claimed", "kanban_task_completed", "kanban_task_blocked"]),
+                CapabilityLine(.sees, String(localized: "Knows when helpers start and stop"),
+                               names: ["subagent_start", "subagent_stop"]),
                 CapabilityLine(.tools, String(localized: "Adds /app-push for this app, and a delivery for scheduled tasks"),
                                names: ["command app-push", "platform apppush"]),
                 CapabilityLine(.network, String(localized: "Sends encrypted notices to push.hermesapp.dev, which hands them to Apple"),

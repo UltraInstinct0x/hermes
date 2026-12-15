@@ -12,13 +12,25 @@ import os
 /// then read state doesn't sync. Counts are the app's own, cached so the list draws at once.
 @Observable
 final class UnreadStore {
-    /// What each row shows. Only rows with something to show have an entry.
-    private(set) var badges: [String: UnreadBadge] = [:]
+    /// What each row shows. Only rows with something to show have an entry. The totals and the
+    /// filters follow it; a row follows only its own `RowSlot`.
+    private(set) var badges: [String: UnreadBadge] = [:] {
+        didSet { shownBadges = badges }
+    }
     private(set) var mutes: MuteList
-    /// Each row's last message, as the rows read it: only a line that changed redraws them.
-    /// Hermes' list rows carry the first message, never the last, so the app reads it itself
-    /// (`book`).
-    private(set) var lastLines: [String: LastLine] = [:]
+    /// Each row's last message. Hermes' list rows carry the first message, never the last, so the
+    /// app reads it itself (`book`). Rows and the order read it through their `RowSlot`, so a line
+    /// that lands redraws its own row and the order, never every row.
+    @ObservationIgnored private var lastLines: [String: LastLine] = [:]
+    /// `badges` as last set, read without following it (a slot made in a row's body seeds from it).
+    @ObservationIgnored private var shownBadges: [String: UnreadBadge] = [:]
+    /// Each row's own share of the store (`RowSlot`), made when a row first asks for it.
+    @ObservationIgnored private var slots = RowSlots<String, RowSlot>()
+    /// The chats the slots were last told are open and being read.
+    @ObservationIgnored private var slotFocus: (open: String?, reading: String?)
+    /// Last lines that landed but aren't on their rows yet: they go together (`flushLines`).
+    @ObservationIgnored private var landedLines: Set<String> = []
+    @ObservationIgnored private var linesFlush: Task<Void, Never>?
     /// The lines with the chat activity each was read at, kept on the device (`docs/inbox.md` §2).
     @ObservationIgnored private var book = LastLineBook()
     @ObservationIgnored private var bookSave: Task<Void, Never>?
@@ -46,6 +58,9 @@ final class UnreadStore {
     /// Chats whose last line was asked for, at the activity it was asked at.
     @ObservationIgnored private var lineAsked: [String: Date] = [:]
     @ObservationIgnored private var lineFetches = 0
+    /// Chats unread by their mark whose count since that mark isn't in yet: the badge keeps what
+    /// the extension noted for them until it is (`docs/notifications.md` §2 Badge).
+    @ObservationIgnored private var awaiting: Set<String> = []
     /// How far each chat being opened was read, taken just before opening marks anything read.
     @ObservationIgnored private var openings: [String: Opening] = [:]
 
@@ -125,10 +140,48 @@ final class UnreadStore {
         }
     }
 
+    /// The chat being read (`BadgeScope.reading`): the open one while the app is in front. Left
+    /// open in the background, behind other apps or a locked screen, its news counts like any
+    /// other chat's.
+    var readingKey: String? {
+        // Front moves aren't observable on their own; reading the counter lets a view that asks
+        // for the chat being read redraw when Hermes comes to the front or leaves it.
+        _ = frontMoves
+        return BadgeScope.reading(open: openKey, inFront: BotRoster.isInFront)
+    }
+
+    /// Moves each time the app comes to the front or leaves it, so the open chat reads what came
+    /// in meanwhile (`TranscriptView`'s read trigger).
+    private(set) var frontMoves = 0
+
+    /// The app came to the front or left it: every badge again, with the open chat read or not.
+    func frontMoved() {
+        frontMoves &+= 1
+        update()
+    }
+
     // MARK: Reading
 
     func badge(for key: String) -> UnreadBadge {
         badges[key] ?? .none
+    }
+
+    /// One row's badge, last line and focus, which only that row follows (`RowSlot`). The list's
+    /// order follows every row's last line through it as well.
+    func slot(for key: String) -> RowSlot {
+        slots.slot(for: key) {
+            let slot = RowSlot()
+            slot.badge = shownBadges[key] ?? .none
+            slot.lastLine = lastLines[key]
+            slot.isOpen = key == slotFocus.open
+            slot.isReading = key == slotFocus.reading
+            return slot
+        }
+    }
+
+    /// A row's last message, followed for that row alone.
+    func lastLine(for key: String) -> LastLine? {
+        slot(for: key).lastLine
     }
 
     func isMuted(_ key: String) -> Bool {
@@ -143,9 +196,9 @@ final class UnreadStore {
         return cache.watermarks[key].map { $0 == 0 ? .markedUnread : .readUntil(Date(timeIntervalSince1970: $0)) }
     }
 
-    /// Unread chats (not messages) that aren't muted or hidden Bots, leaving out the open one.
+    /// Unread chats (not messages) that aren't muted or hidden Bots, leaving out the one being read.
     func unreadChats(in keys: some Sequence<String>) -> Int {
-        let open = openKey
+        let open = readingKey
         let hidden = hiddenBots
         return keys.reduce(0) { total, key in
             counts(key, open: open, hidden: hidden) ? total + 1 : total
@@ -176,8 +229,9 @@ final class UnreadStore {
     /// The chat list, Hermes' marks, the open chat or a count moved: every badge again.
     func update() {
         guard let workspace else { return }
-        let open = openKey
+        let open = readingKey
         var next: [String: UnreadBadge] = [:]
+        awaiting = []
         var marksSeeded = false
         for session in workspace.sessions {
             let key = session.stableID
@@ -202,17 +256,59 @@ final class UnreadStore {
                 next[Self.groupKey(id)] = .count(count)
             }
         }
-        if next != badges { badges = next }
+        if next != badges {
+            slots.update(\.badge, for: Set(badges.keys).union(next.keys)) { next[$0] ?? .none }
+            badges = next
+        }
+        focusSlots(open: openKey, reading: open)
+        pruneSlots(in: workspace)
         if marksSeeded { scheduleSave() }
         readStaleLines()
         #if HERMES_PUSH
         // The app icon (or Dock) badge counts them when the person chose Unread Chats; a mute moves
         // it without moving a row, so it's recorded every time (unchanged costs nothing).
-        PushCenter.shared.unreadChanged(badgeChats(), countable: countableChats(), gateway: gatewayID)
+        PushCenter.shared.unreadChanged(badgeChats(), awaiting: awaitingChats(), countable: countableChats(), gateway: gatewayID)
         // Whatever moved may have read a chat with notifications still on the Lock Screen.
         PushCenter.shared.readMayHaveMoved(in: workspace)
         #endif
     }
+
+    /// Only the rows that open or close, or start or stop being read, hear about it: picking a
+    /// chat redraws two rows, not the list.
+    private func focusSlots(open: String?, reading: String?) {
+        let before = slotFocus
+        slotFocus = (open, reading)
+        slots.move(\.isOpen, from: before.open, to: open)
+        slots.move(\.isReading, from: before.reading, to: reading)
+    }
+
+    /// Slots for chats, Bots and group chats the gateway no longer lists go, with their activity
+    /// slots (`LiveActivity.prune`) and selection boxes (`SelectionTracker.prune`). A row that comes back makes a new one from what's kept.
+    private func pruneSlots(in workspace: BotWorkspace) {
+        guard RowSlots<String, RowSlot>.needsPruning(counts: [slots.count, workspace.activity.slotCount], loose: Self.slotsKeptLoose) else { return }
+        var keys = Set(workspace.allSessions.map(\.stableID))
+        keys.formUnion(workspace.sessions.map(\.stableID))
+        keys.formUnion(workspace.waitingChats.map(\.rowKey))
+        if let projects = workspace.projects {
+            for project in projects.tree.explicitProjects {
+                keys.formUnion(projects.chats(in: project.id).map(\.stableID))
+            }
+        }
+        if let roster = workspace.roster {
+            for bot in roster.profiles {
+                keys.insert(Self.botKey(bot.name))
+                for chat in roster.otherChats[bot.name] ?? [] { keys.insert(BotChats.key(bot.name, chatID: chat.id)) }
+            }
+            keys.formUnion(roster.groupRooms.rooms.map { Self.groupKey($0.id) })
+        }
+        if let open = slotFocus.open { keys.insert(open) }
+        slots.prune(keeping: keys)
+        workspace.activity.prune(keeping: keys)
+        workspace.selected.prune(keeping: keys)
+    }
+
+    /// Slots kept before any are pruned: a short list never pays for working out which go.
+    private static let slotsKeptLoose = 64
 
     private func badge(for key: String, mark: ReadMark, lastActive: Date, session: HermesSession) -> UnreadBadge? {
         switch mark {
@@ -225,9 +321,7 @@ final class UnreadStore {
             let cached = cache.counts[key]
             let fresh = cached.map { $0.since == read.timeIntervalSince1970 && $0.lastActive >= lastActive.timeIntervalSince1970 } ?? false
             if !fresh, !isRunning(key) { scheduleCount(key) { [weak self] in try await self?.countChat(session, since: read) } }
-            // Until it's counted again, the last count stands (no flicker as replies land).
-            guard let value = cached?.value, value > 0 else { return nil }
-            return .count(value)
+            return shown(key, cached, since: read)
         }
     }
 
@@ -246,8 +340,18 @@ final class UnreadStore {
                 return Cache.Count(value: tally.count, lastActive: active.timeIntervalSince1970, since: since.timeIntervalSince1970)
             }
         }
-        guard let value = cached?.value, value > 0 else { return nil }
-        return .count(value)
+        return shown(key, cached, since: since)
+    }
+
+    /// Until a chat is counted again, its last count stands (`BadgeScope.lastCount`). A chat still
+    /// waiting for its count shows nothing yet, and the badge keeps what the extension noted for it
+    /// meanwhile (`awaiting`).
+    private func shown(_ key: String, _ cached: Cache.Count?, since: Date) -> UnreadBadge? {
+        guard let cached, let value = BadgeScope.lastCount(cached.value, countedSince: cached.since, readSince: since) else {
+            awaiting.insert(key)
+            return nil
+        }
+        return value > 0 ? .count(value) : nil
     }
 
     private func countChat(_ session: HermesSession, since: Date) async throws -> Cache.Count? {
@@ -262,7 +366,7 @@ final class UnreadStore {
     /// A chat whose turn is still running: only replies that end a turn count, so it's counted
     /// once it stops, not with every heartbeat that moves its row while it streams.
     private func isRunning(_ key: String) -> Bool {
-        workspace?.activity.line(for: key)?.isLive == true
+        workspace?.activity.current(key)?.isLive == true
     }
 
     /// What a count needs from a chat's newest rows. Built off the main actor: 100 rows of
@@ -325,6 +429,7 @@ final class UnreadStore {
             let lines = self.book.entries.mapValues(\.line)
             if lines != self.lastLines {
                 self.lastLines = lines
+                self.slots.update(\.lastLine, for: self.slots.keys) { lines[$0] }
                 self.workspace?.roster?.reorder()
             }
             LaunchTrace.mark("kept last lines shown (\(lines.count))", id: "kept last lines")
@@ -340,8 +445,8 @@ final class UnreadStore {
         guard book.entries[key] != before else { return }
         if changed, let line {
             lastLines[key] = line
-            // A Bot's row sorts by its line's time (`RowTime`); the chats sort as they're drawn.
-            if key.hasPrefix("bot:") { workspace?.roster?.reorder() }
+            landedLines.insert(key)
+            scheduleLinesFlush()
             LaunchTrace.mark("last line \(key) (\(lastLines.count) rows have one)", id: "line \(key)")
             LoadTrace.mark(key, "row's last line now \(line.speaker), \(line.text.count) characters")
         }
@@ -353,6 +458,30 @@ final class UnreadStore {
             LastLinesCache.save(self.gatewayID, book: self.book)
         }
     }
+
+    /// Lines land a few at a time as the rows are read, most of them at launch: they go onto their
+    /// rows together, a moment later, so the list sorts once for the lot rather than once a line
+    /// (`docs/inbox.md` §2).
+    private func scheduleLinesFlush() {
+        guard linesFlush == nil else { return }
+        linesFlush = Task { [weak self] in
+            try? await Task.sleep(for: Self.linesGathered)
+            guard let self, !Task.isCancelled else { return }
+            self.linesFlush = nil
+            self.flushLines()
+        }
+    }
+
+    private func flushLines() {
+        let landed = landedLines
+        landedLines = []
+        slots.update(\.lastLine, for: landed) { lastLines[$0] }
+        // A Bot's row sorts by its line's time (`RowTime`); the chats sort as they're drawn.
+        if landed.contains(where: { $0.hasPrefix("bot:") }) { workspace?.roster?.reorder() }
+    }
+
+    /// How long lines that land together wait to go onto their rows.
+    private static let linesGathered = Duration.milliseconds(150)
 
     /// Rows whose chat moved on since their last line was read, or that have none: their newest
     /// few rows, the Bots, the most recent chats and each project's newest few first (the rest as
@@ -433,7 +562,7 @@ final class UnreadStore {
     func readThrough(_ chat: ReadNotices.Chat) -> Date? {
         guard let workspace else { return nil }
         let slack: TimeInterval = 10
-        let open = BotRoster.isInFront ? openKey : nil
+        let open = readingKey
         if let room = chat.room {
             if Self.groupKey(room) == open { return .now }
             guard let rooms = workspace.roster?.groupRooms, let read = rooms.readAt(room) else { return nil }
@@ -458,24 +587,41 @@ final class UnreadStore {
     /// The chats the app icon badge counts (`PushShared.recordUnread`): unread, unmuted, not on
     /// screen, not a hidden Bot, named every way a notice may name them.
     func badgeChats() -> [UnreadChat] {
-        guard let workspace else { return [] }
-        let open = openKey
+        let open = readingKey
         let hidden = hiddenBots
-        let botChats = workspace.roster?.botChats ?? [:]
-        return badges.keys.sorted().compactMap { key -> UnreadChat? in
-            guard counts(key, open: open, hidden: hidden) else { return nil }
-            if key.hasPrefix("bot:") {
-                let name = String(key.dropFirst(4))
-                return UnreadChat(key: key, ids: botChats.filter { $0.value == name }.keys.sorted(),
-                                  since: workspace.roster?.bot(named: name)?.chatActivity ?? .now)
-            }
-            if key.hasPrefix("group:") {
-                let id = String(key.dropFirst(6))
-                return UnreadChat(key: key, room: id, since: workspace.roster?.groupRooms.room(id)?.updatedAt ?? .now)
-            }
-            guard let session = workspace.session(forKey: key) else { return nil }
-            return UnreadChat(key: key, ids: Array(Set([session.id, key])).sorted(), since: session.lastActive ?? .now)
+        return badges.keys.sorted().compactMap { key in
+            counts(key, open: open, hidden: hidden) ? unreadChat(key) : nil
         }
+    }
+
+    /// The chats unread by their mark whose count isn't in yet, which the badge would count once
+    /// it is: what the extension already noted for them stays on the badge meanwhile
+    /// (`PushShared.recordUnread`).
+    func awaitingChats() -> [UnreadChat] {
+        let open = readingKey
+        let hidden = hiddenBots
+        return awaiting.sorted().compactMap { key in
+            BadgeScope.counts(key, isUnread: true, open: open, isMuted: mutes.isMuted(key), hiddenBots: hidden)
+                ? unreadChat(key) : nil
+        }
+    }
+
+    /// A chat as notices may name it: a Bot by its chats' ids, a group chat by its room, a chat by
+    /// its session's id and stable key.
+    private func unreadChat(_ key: String) -> UnreadChat? {
+        guard let workspace else { return nil }
+        let botChats = workspace.roster?.botChats ?? [:]
+        if key.hasPrefix("bot:") {
+            let name = String(key.dropFirst(4))
+            return UnreadChat(key: key, ids: botChats.filter { $0.value == name }.keys.sorted(),
+                              since: workspace.roster?.bot(named: name)?.chatActivity ?? .now)
+        }
+        if key.hasPrefix("group:") {
+            let id = String(key.dropFirst(6))
+            return UnreadChat(key: key, room: id, since: workspace.roster?.groupRooms.room(id)?.updatedAt ?? .now)
+        }
+        guard let session = workspace.session(forKey: key) else { return nil }
+        return UnreadChat(key: key, ids: Array(Set([session.id, key])).sorted(), since: session.lastActive ?? .now)
     }
 
     /// Every chat, Bot and group chat the app lists for this gateway: the badge never counts
@@ -539,10 +685,11 @@ final class UnreadStore {
     }
 
     /// What the badge counts and what's muted, as the plugin names them (`presence away`), so it
-    /// keeps the badge right while the app is away.
-    func badgeLists() -> (unread: AppPushClient.ChatLists, muted: AppPushClient.ChatLists) {
+    /// keeps the badge right while the app is away. `onBadge` is what the badge holds now: a chat
+    /// still being counted stays on the plugin's list when the extension noted it there.
+    func badgeLists(onBadge: [UnreadChat] = []) -> (unread: AppPushClient.ChatLists, muted: AppPushClient.ChatLists) {
         // The plugin counts ids: one per chat, the one its notices carry (the newest session).
-        let counted = badgeChats()
+        let counted = badgeChats() + awaitingChats().filter { chat in onBadge.contains { chat.isSameChat(as: $0) } }
         let unread = AppPushClient.ChatLists(
             chats: counted.compactMap { chat -> String? in
                 guard chat.room == nil else { return nil }
@@ -815,6 +962,7 @@ final class UnreadStore {
         countRetry?.cancel()
         muteTimer?.cancel()
         listRefresh?.cancel()
+        linesFlush?.cancel()
         saveTask?.cancel()
         save()
     }
@@ -939,7 +1087,7 @@ final class UnreadStore {
         PushShared.current.setMutes(ends, gateway: gatewayID)
         #if HERMES_PUSH
         // A muted chat leaves the app icon badge, an unmuted unread one comes back.
-        PushCenter.shared.unreadChanged(badgeChats(), countable: countableChats(), gateway: gatewayID)
+        PushCenter.shared.unreadChanged(badgeChats(), awaiting: awaitingChats(), countable: countableChats(), gateway: gatewayID)
         #endif
     }
 
@@ -1057,4 +1205,17 @@ final class UnreadStore {
             UserDefaults.standard.set(data, forKey: Self.cacheKey(gatewayID))
         }
     }
+}
+
+/// One row's share of `UnreadStore` (`docs/inbox.md` §1): its badge, its last line and whether
+/// its chat is open or being read. A row reads its own slot, so another row's news, or picking
+/// another chat, doesn't redraw it. Each value is set only when it changes.
+@Observable
+final class RowSlot {
+    fileprivate(set) var badge: UnreadBadge = .none
+    fileprivate(set) var lastLine: LastLine?
+    /// The chat is on screen (`UnreadStore.openKey`): its draft is in the composer, not the row.
+    fileprivate(set) var isOpen = false
+    /// The chat is being read (`UnreadStore.readingKey`): its row shows no badge.
+    fileprivate(set) var isReading = false
 }

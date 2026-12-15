@@ -100,6 +100,23 @@ final class BotRoster {
         // Hidden or shown again: a hidden Bot's news leaves the badge, a shown one's comes back.
         didSet { if hiddenBots.map(\.name) != oldValue.map(\.name) { workspace?.unread.update() } }
     }
+    /// The sections Desktop put the shown Bots in, in `profiles.list` order
+    /// (`docs/bots-groups-skills.md` §1.2a). Hidden Bots stay under "Hidden · N".
+    var sections: RosterSections {
+        RosterSections(listing: profiles.filter { !$0.meta.isHidden }.map(\.meta))
+    }
+    /// The sections folded on this device, remembered per gateway.
+    private(set) var folds = RosterFolds() {
+        didSet { UserDefaults.standard.set(Array(folds.folded).sorted(), forKey: Self.foldsKey(botID)) }
+    }
+
+    func toggleFold(_ section: RosterSection) {
+        folds.toggle(section)
+    }
+
+    func setFolded(_ section: RosterSection, _ fold: Bool) {
+        folds.setFolded(section, fold)
+    }
     /// Where the list came from (`RosterLoad`): the device's copy at a launch, then the gateway's.
     private(set) var load = RosterLoad()
     /// There are Bots to show, from the gateway or, while it loads, from the device's copy.
@@ -142,15 +159,46 @@ final class BotRoster {
     /// not at the next 30 s re-read.
     @ObservationIgnored private var ownTurns: Set<String> = []
     /// Photo avatars, as `FaceImageCache` keys, by profile name.
-    private(set) var photos: [String: String] = [:]
+    private(set) var photos: [String: String] = [:] {
+        didSet {
+            guard photos != oldValue else { return }
+            shownPhotos = photos
+            refreshMemberFaces()
+        }
+    }
     /// The Bot Chat on screen, which never counts as unread.
     /// The Bot Chat on screen. Opening it isn't reading it: the chat marks it read once its newest
     /// message has been on screen (`TranscriptView`, `docs/inbox.md` §4).
     var openBot: String?
+    /// Another chat of a Bot's on screen (its key, `BotChats.key`): read as it's shown.
+    var openChatKey: String? {
+        didSet { if let openChatKey { markChatRead(openChatKey) } }
+    }
+
+    /// Each Bot's other chats, newest first (`docs/bots-groups-skills.md` §1.2b).
+    private(set) var otherChats: [String: [BotOtherChat]] = [:]
+    /// Whether this Hermes lists a Bot's chats: an older one has no `/api/profiles/sessions`.
+    private(set) var chatsSupport: BotChatsSupport = .unknown
+    /// The other chats opened this launch, by key; a new chat is under its `new` key until Hermes
+    /// makes it.
+    @ObservationIgnored private var chatConversations: [String: ConversationModel] = [:]
+    /// What each Bot's sessions looked like when its chats were last read, so only a Bot whose
+    /// sessions moved is read again.
+    @ObservationIgnored private var chatTips: [String: String] = [:]
+    @ObservationIgnored private var chatReads: [String: Task<Void, Never>] = [:]
+    /// When each other chat was last read on this device: a chat that moved since is unread.
+    private var chatReadMarks: [String: Date] = [:]
+    /// Which Bots show their chats in the Bots list on this device.
+    var chatFolds = BotChatFolds() {
+        didSet { UserDefaults.standard.set(Array(chatFolds.open).sorted(), forKey: "botChats.open.\(botID.uuidString)") }
+    }
 
     /// Sheets, shared by the sidebar and the chat toolbar.
     var editingBot: String?
     var routinesBot: String?
+    /// Another chat being renamed or asked about before it's deleted (`BotChatPrompts`).
+    var renamingChat: BotChatRef?
+    var deletingChat: BotChatRef?
     /// The routine Routines opens on (a delivery's name tapped in a chat), by its title.
     var routinesFocus: String?
     var isCreatingBot = false
@@ -188,13 +236,21 @@ final class BotRoster {
 
     /// Every chat this socket serves: the Bot Chats and the attached normal chats.
     private var allConversations: [ConversationModel] {
-        Array(conversations.values) + gatewayChats.values.compactMap(\.value)
+        Array(conversations.values) + Array(chatConversations.values) + gatewayChats.values.compactMap(\.value)
     }
     /// When each Bot's photo is fetched (`FacePhotoBook`).
     @ObservationIgnored private var photoBook = FacePhotoBook()
     /// Photo fetches, by their `photoBook` ticket.
     @ObservationIgnored private var photoTasks: [Int: Task<Void, Never>] = [:]
-    @ObservationIgnored private var index: [String: BotProfile] = [:]
+    @ObservationIgnored private var index: [String: BotProfile] = [:] {
+        didSet { refreshMemberFaces() }
+    }
+    /// Each Bot's face and name as a group chat's row shows them, a box per Bot written only when
+    /// they change: a roster read that moves something else (a chat's time) redraws no group row
+    /// (`docs/inbox.md` §1). A box is made when a row first asks; a gateway has few Bots, so they stay.
+    @ObservationIgnored private var memberFaces = RowSlots<String, MemberFace>()
+    /// `photos` as of its last write, read where reading `photos` would make a row follow all of them.
+    @ObservationIgnored private var shownPhotos: [String: String] = [:]
     @ObservationIgnored private var watermarks: [String: Double]
     /// The Bot Chat's read mark on the server (`last_read_at`, shared by every device), by profile
     /// name: as last fetched, or as far as this device's own mark is known to reach.
@@ -322,6 +378,9 @@ final class BotRoster {
         self.store = store
         self.client = Self.makeClient(botID: botID, link: link, credential: credential, store: store)
         watermarks = UserDefaults.standard.dictionary(forKey: Self.watermarkKey(botID)) as? [String: Double] ?? [:]
+        folds = RosterFolds(folded: Set(UserDefaults.standard.stringArray(forKey: Self.foldsKey(botID)) ?? []))
+        freshStarts = (UserDefaults.standard.dictionary(forKey: Self.freshStartsKey(botID)) as? [String: Double] ?? [:])
+            .mapValues { Date(timeIntervalSince1970: $0) }
         #if HERMES_NEO
         defaultBotOverride = NeoDefaultBot.load(for: botID, from: .standard)
         #endif
@@ -340,6 +399,7 @@ final class BotRoster {
         #endif
         // A photo memory pressure dropped is fetched again when a face next asks for it.
         FaceImageCache.refetch(scope: botID.uuidString) { [weak self] key in self?.photoMissed(key) }
+        restoreChatState()
         restoreCachedRoster()
     }
 
@@ -384,6 +444,7 @@ final class BotRoster {
     }
 
     private static func watermarkKey(_ id: UUID) -> String { "botWatermarks.\(id.uuidString)" }
+    private static func foldsKey(_ id: UUID) -> String { "rosterFolds.\(id.uuidString)" }
 
     // MARK: - Roster
 
@@ -398,7 +459,7 @@ final class BotRoster {
     /// session of its own, or opening the chat, moves nothing.
     func rowTime(for bot: BotProfile) -> Date? {
         let key = UnreadStore.botKey(bot.name)
-        return bot.rowTime(line: workspace?.unread.lastLines[key], live: workspace?.activity.line(for: key)?.isLive == true)
+        return bot.rowTime(line: workspace?.unread.lastLine(for: key), live: workspace?.activity.state(for: key)?.isLive == true)
     }
 
     /// Rows' times moved (a last line was read, a turn started or ended): the roster in order again.
@@ -431,6 +492,22 @@ final class BotRoster {
         return chats
     }
 
+    /// Each Bot's other chats by session id (the listed ones, and those opened here this launch)
+    /// to the Bot: a notification or Live Activity about one opens it on Bots
+    /// (`PushShared.botOtherChats`). A Bot's own chat isn't here; `botChats` has it.
+    var botOtherChats: [String: String] {
+        var chats: [String: String] = [:]
+        for (name, list) in otherChats {
+            for chat in list { chats[chat.id] = name }
+        }
+        for (key, conversation) in chatConversations {
+            guard let name = BotChats.parse(key: key)?.bot, let id = conversation.sessionID else { continue }
+            chats[id] = name
+        }
+        let own = botChats
+        return chats.filter { own[$0.key] == nil }
+    }
+
     /// The Bot behind a handle (`hermes` is the primary profile).
     func bot(handle: String) -> BotProfile? {
         index[handle] ?? profiles.first { $0.handle == handle }
@@ -441,6 +518,10 @@ final class BotRoster {
     }
 
     func appearance(for bot: BotProfile) -> BotAppearance {
+        Self.appearance(for: bot, photos: photos)
+    }
+
+    private static func appearance(for bot: BotProfile, photos: [String: String]) -> BotAppearance {
         BotAppearance(
             profile: bot.name,
             shape: bot.meta.shape,
@@ -448,6 +529,23 @@ final class BotRoster {
             image: photos[bot.name],
             customized: bot.meta.isCustom
         )
+    }
+
+    /// The face and name a group chat's row shows for one of its members: the row follows that
+    /// Bot's box alone, not the whole roster.
+    func memberFace(named name: String) -> MemberFace {
+        memberFaces.slot(for: name) {
+            let bot = index[name]
+            return MemberFace(appearance: bot.map { Self.appearance(for: $0, photos: shownPhotos) }, title: bot?.title)
+        }
+    }
+
+    private func refreshMemberFaces() {
+        let keys = Array(memberFaces.keys)
+        memberFaces.update(\.appearance, for: keys) { name in
+            index[name].map { Self.appearance(for: $0, photos: shownPhotos) }
+        }
+        memberFaces.update(\.title, for: keys) { index[$0]?.title }
     }
 
     /// A turn is streaming in this Bot's chat here.
@@ -481,6 +579,8 @@ final class BotRoster {
         guard isConnected else { return .sleeping }
         if let mood = conversations[name]?.turnMood, mood != .idle { return mood }
         if runningElsewhere[name] != nil || workingNames.contains(name) { return .working }
+        // Another of its chats running works the face too (`docs/bots-groups-skills.md` §1.2b).
+        if anyChatRunning(name) { return .working }
         if bot(named: name)?.meta.isHidden == true { return .sleeping }
         return .idle
     }
@@ -1134,13 +1234,16 @@ final class BotRoster {
         disconnect()
         resumeConnectedWaiters()
         conversations.values.forEach { $0.cancelAll() }
+        chatConversations.values.forEach { $0.cancelAll() }
+        chatReads.values.forEach { $0.cancel() }
+        chatReads = [:]
         for chat in gatewayChats.values.compactMap(\.value) { chat.botChatConnectionLost() }
         gatewayChats = [:]
     }
 
     /// The gateway is being removed: its Bot Chats' pages close (`AppModel.removeBot`).
     func closeWebViews() {
-        for chat in Array(conversations.values) + gatewayChats.values.compactMap(\.value) {
+        for chat in allConversations {
             chat.inspectorIfLoaded?.closeWebViews()
         }
     }
@@ -1518,7 +1621,7 @@ final class BotRoster {
         // A Bot Screen started or stopped outside this app (`display.status`, to every client).
         if event.type == "display.status" {
             for conversation in allConversations {
-                conversation.inspectorIfLoaded?.screenStatusChanged()
+                conversation.screenStatusChanged()
             }
             return
         }
@@ -1563,8 +1666,9 @@ final class BotRoster {
             target.receive(card)
         } else if PreviewBridge.requestMethods.contains(request.method) {
             // Hermes reading and using the Inspector (`docs/inspector.md` §2). A chat whose
-            // Inspector isn't on screen declines, so the gateway stops waiting at once.
-            if let answer = await target.inspector.answer(request) {
+            // Inspector isn't on screen (or was never made) declines, so the gateway stops
+            // waiting at once.
+            if let answer = await target.inspectorIfLoaded?.answer(request) {
                 await socket.respond(to: request.id, result: answer)
             } else {
                 await socket.decline(request.id, code: PreviewBridge.notShownCode, message: "This chat's Inspector isn't on screen in the Hermes app.")
@@ -2210,6 +2314,7 @@ final class BotRoster {
         if active != activeNames { activeNames = active }
         if working != workingNames { workingNames = working }
         readElsewhere(fresh, now: now)
+        readOtherChats(fresh)
         updateUnread()
         // A Bot whose chat moved on has its row's last line read again (`LastLineBook`).
         workspace?.unread.readStaleLines()
@@ -2221,6 +2326,201 @@ final class BotRoster {
     }
 
     // MARK: - Unread
+
+    // MARK: - A Bot's other chats
+
+    /// Reads the chats of each Bot whose sessions moved since they were last read
+    /// (`docs/bots-groups-skills.md` §1.2b): one `GET /api/profiles/sessions?profile=<bot>` each.
+    private func readOtherChats(_ bots: [BotProfile]) {
+        guard chatsSupport != .unsupported else { return }
+        let names = Set(bots.map(\.name))
+        for name in Array(otherChats.keys) where !names.contains(name) { otherChats[name] = nil }
+        for bot in bots {
+            let last = bot.lastSession
+            let tip = "\(last?.id ?? "")|\(last?.lastActive?.timeIntervalSince1970 ?? 0)|\(last?.messageCount ?? -1)|\(bot.canonicalSession?.id ?? "")"
+            guard chatTips[bot.name] != tip else { continue }
+            chatTips[bot.name] = tip
+            readOtherChats(of: bot.name)
+        }
+    }
+
+    /// Some Bot's chats are being read, as they are right after the Bots come in: a notification
+    /// tap with no gateway to ask waits for them (`NoticeReadiness.botChatsRead`).
+    var isReadingOtherChats: Bool { !chatReads.isEmpty }
+
+    /// Reads one Bot's chats now. An older Hermes answers 404 for the route: no chats line, and
+    /// New Chat says what to update.
+    func readOtherChats(of name: String) {
+        guard chatReads[name] == nil else { return }
+        chatReads[name] = Task { [weak self] in
+            guard let self else { return }
+            defer { self.chatReads[name] = nil }
+            let canonical = Set([self.bot(named: name)?.canonicalSession?.id, self.bot(named: name)?.canonicalSession?.resolvedID].compactMap { $0 })
+            do {
+                guard let chats = try await self.client.botChats(profile: name, excluding: canonical) else {
+                    self.chatsSupport = .unsupported
+                    self.otherChats = [:]
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                if self.chatsSupport != .supported { self.chatsSupport = .supported }
+                self.adoptOtherChats(chats, of: name)
+            } catch {
+                // The list stays as it was; the next move reads it again.
+                self.chatTips[name] = nil
+            }
+        }
+    }
+
+    private func adoptOtherChats(_ fresh: [BotOtherChat], of name: String) {
+        var chats = fresh
+        // A chat made here that Hermes doesn't list yet (no message stored) stays until it does.
+        for kept in otherChats[name] ?? [] where !chats.contains(where: { $0.id == kept.id }) {
+            let key = BotChats.key(name, chatID: kept.id)
+            if chatConversations[key]?.isEmpty == false || chatConversations[key]?.isWorking == true { chats.append(kept) }
+        }
+        chats = BotChats.ordered(chats)
+        for chat in chats {
+            let key = BotChats.key(name, chatID: chat.id)
+            // Seeded on first sight: a chat that was already there isn't news.
+            if chatReadMarks[key] == nil { chatReadMarks[key] = chat.time ?? .now }
+            if key == openChatKey, Self.isInFront { chatReadMarks[key] = max(chatReadMarks[key] ?? .distantPast, chat.time ?? .now) }
+            // Moved elsewhere while it sat idle here: its transcript is read again.
+            if let conversation = chatConversations[key], conversation.loadState == .loaded, !conversation.isWorking,
+               let old = otherChats[name]?.first(where: { $0.id == chat.id }), old.messageCount != chat.messageCount {
+                conversation.reload()
+            }
+        }
+        saveChatReadMarks()
+        if otherChats[name] != chats { otherChats[name] = chats }
+    }
+
+    /// A chat's turn ended, or one was made here: its Bot's list is read again.
+    func otherChatsMayHaveMoved(_ name: String) {
+        chatTips[name] = nil
+        readOtherChats(of: name)
+    }
+
+    /// The conversation of one of a Bot's other chats (`chatID`), or a new chat (`nil`). A new chat
+    /// left empty is opened again rather than a second one made.
+    func chatConversation(_ name: String, chatID: String?) -> ConversationModel {
+        let key = BotChats.key(name, chatID: chatID)
+        if let existing = chatConversations[key] { return existing }
+        let conversation = ConversationModel(roster: self, botName: name, chatID: chatID, workspace: workspace)
+        chatConversations[key] = conversation
+        return conversation
+    }
+
+    /// The other chats' conversations opened this launch: LiveActivity and the rollup read them.
+    var loadedChatConversations: [String: ConversationModel] { chatConversations }
+
+    /// Hermes made the new chat (its first send): it's kept under its id, listed at once as
+    /// "New chat", and the selection follows it.
+    func otherChatCreated(_ name: String, chat conversation: ConversationModel, id: String) {
+        let newKey = BotChats.key(name, chatID: nil)
+        let key = BotChats.key(name, chatID: id)
+        if chatConversations[newKey] === conversation { chatConversations[newKey] = nil }
+        chatConversations[key] = conversation
+        conversation.rekeyOtherChat(key)
+        chatReadMarks[key] = .now
+        var chats = otherChats[name] ?? []
+        if !chats.contains(where: { $0.id == id }) {
+            chats.insert(BotOtherChat(id: id, startedAt: .now, lastActive: .now), at: 0)
+            otherChats[name] = chats
+        }
+        if openChatKey == newKey { openChatKey = key }
+        workspace?.otherChatCreated(name, id: id)
+        otherChatsMayHaveMoved(name)
+    }
+
+    /// Whether the chat moved since this device last read it.
+    func chatUnread(_ name: String, _ chat: BotOtherChat) -> UnreadBadge {
+        let key = BotChats.key(name, chatID: chat.id)
+        if key == openChatKey { return .none }
+        guard let mark = chatReadMarks[key], let time = chat.time else { return .none }
+        return time > mark.addingTimeInterval(0.5) ? .dot : .none
+    }
+
+    func markChatRead(_ key: String) {
+        guard let (name, id) = BotChats.parse(key: key).map({ ($0.bot, $0.chatID) }) else { return }
+        let time = otherChats[name]?.first { $0.id == id }?.time ?? .now
+        chatReadMarks[key] = max(time, .now)
+        saveChatReadMarks()
+    }
+
+    func markChatsRead(_ name: String) {
+        for chat in otherChats[name] ?? [] { markChatRead(BotChats.key(name, chatID: chat.id)) }
+    }
+
+    private func saveChatReadMarks() {
+        let stored = chatReadMarks.mapValues(\.timeIntervalSince1970)
+        UserDefaults.standard.set(stored, forKey: "botChats.read.\(botID.uuidString)")
+    }
+
+    /// The device's read marks and folds for this gateway's chats, read once at launch.
+    private func restoreChatState() {
+        let stored = UserDefaults.standard.dictionary(forKey: "botChats.read.\(botID.uuidString)") as? [String: Double] ?? [:]
+        chatReadMarks = stored.mapValues { Date(timeIntervalSince1970: $0) }
+        let open = UserDefaults.standard.stringArray(forKey: "botChats.open.\(botID.uuidString)") ?? []
+        chatFolds = BotChatFolds(open: Set(open))
+    }
+
+    /// Renames another chat through its stored row (`PATCH /api/sessions/{id}`): the session
+    /// authority has no `session.title`, and a rename needn't resume the chat.
+    func renameChat(_ name: String, id: String, to title: String) async throws {
+        try await client.setTitle(title, storedSessionID: id, profile: name)
+        if var chats = otherChats[name], let index = chats.firstIndex(where: { $0.id == id }) {
+            chats[index].title = title
+            otherChats[name] = chats
+        }
+    }
+
+    /// Archives another chat (`session.archive`): it leaves the list and Hermes keeps it.
+    func archiveChat(_ name: String, id: String) async throws {
+        _ = try await request("session.archive", ["session_id": .string(id), "archived": .bool(true), "profile": .string(name)])
+        dropChat(name, id: id)
+    }
+
+    /// Deletes another chat (`session.delete`). Hermes refuses while a session holds it, so this
+    /// device lets go of it first; a turn running anywhere refuses it (4023).
+    func deleteChat(_ name: String, id: String) async throws {
+        if let conversation = chatConversations[BotChats.key(name, chatID: id)] { await conversation.letGoOfSession() }
+        _ = try await request("session.delete", ["session_id": .string(id), "profile": .string(name)])
+        dropChat(name, id: id)
+    }
+
+    private func dropChat(_ name: String, id: String) {
+        let key = BotChats.key(name, chatID: id)
+        chatConversations.removeValue(forKey: key)?.cancelAll()
+        otherChats[name]?.removeAll { $0.id == id }
+        chatReadMarks[key] = nil
+        saveChatReadMarks()
+        workspace?.otherChatRemoved(name, id: id)
+    }
+
+    /// A Bot's chat running here (its conversation's turn) or anywhere (`session.active_list`,
+    /// through `LiveActivity`).
+    func chatState(_ name: String, _ chat: BotOtherChat) -> BotChatState {
+        let key = BotChats.key(name, chatID: chat.id)
+        let line = workspace?.activity.state(for: key)
+        return BotChatState(
+            needsYou: line?.needsYou == true,
+            running: chatConversations[key]?.isWorking == true || line?.isLive == true,
+            unread: chatUnread(name, chat)
+        )
+    }
+
+    /// The Bot's row with its chats rolled in (`docs/bots-groups-skills.md` §1.2b).
+    func chatsRollup(_ name: String, botChat: BotChatState, botChatTime: Date?) -> BotChatsRollup {
+        let chats = (otherChats[name] ?? []).map { ($0, chatState(name, $0)) }
+        return BotChatsRollup(botChat: botChat, botChatTime: botChatTime, chats: chats)
+    }
+
+    /// Any of the Bot's other chats is running.
+    func anyChatRunning(_ name: String) -> Bool {
+        (otherChats[name] ?? []).contains { chatState(name, $0).running }
+            || chatConversations.contains { BotChats.parse(key: $0.key)?.bot == name && $0.value.isWorking }
+    }
 
     /// A Bot's activity watermark is seeded on first sight; a later advance of its Bot Chat makes it
     /// unread, unless the Bot Chat was read since on another device (`serverRead`). A routine's run
@@ -2249,9 +2549,8 @@ final class BotRoster {
         checkReadElsewhere()
     }
 
-    /// - Parameter share: tell Hermes and the other devices. A Bot writing in a chat left open on a
-    ///   Mac behind other apps is read here, but nobody saw it (`isInFront`).
-    func markRead(_ name: String, share: Bool = true) {
+    /// Read now, here and on every device.
+    func markRead(_ name: String) {
         if unread.contains(name) { unread.remove(name) }
         if markedUnread.contains(name) {
             markedUnread.remove(name)
@@ -2263,7 +2562,7 @@ final class BotRoster {
             watermarks[name] = active
             UserDefaults.standard.set(watermarks, forKey: Self.watermarkKey(botID))
         }
-        if share { shareRead(bot) }
+        shareRead(bot)
     }
 
     /// Tells Hermes the Bot Chat was read (the mark Hermes Desktop keeps), so the person's other
@@ -2446,7 +2745,7 @@ final class BotRoster {
                 return
             }
             if !isPhoto, Self.isBackfilledFace(data) {
-                if self.photoBook.finish(name, ticket: ticket, outcome: .absent) { self.photos[name] = nil }
+                if self.photoBook.finish(name, ticket: ticket, outcome: .absent), self.photos[name] != nil { self.photos[name] = nil }
                 return
             }
             // Decode and downsample off the main thread; faces never draw above ~100 pt.
@@ -2460,7 +2759,7 @@ final class BotRoster {
                 self.photoBook.finish(name, ticket: ticket, outcome: .absent)
                 return
             }
-            if self.photoBook.finish(name, ticket: ticket, outcome: .photo) { self.photos[name] = key }
+            if self.photoBook.finish(name, ticket: ticket, outcome: .photo), self.photos[name] != key { self.photos[name] = key }
         }
     }
 
@@ -2477,6 +2776,8 @@ final class BotRoster {
     // MARK: - Bot Chats
 
     func conversation(for name: String) -> ConversationModel {
+        // Read so views showing a Bot's chat move to the new one after a fresh start (§1.5).
+        _ = freshStarts[name]
         if let existing = conversations[name] { return existing }
         let conversation = ConversationModel(roster: self, botName: name, workspace: workspace)
         conversations[name] = conversation
@@ -2505,8 +2806,74 @@ final class BotRoster {
         workspace?.activity.botReplied(name)
         Task {
             await refresh()
-            if openBot == name { markRead(name, share: Self.isInFront) }
+            // Only while someone can be reading it: a Bot writing in a chat left open in the
+            // background, behind other apps or a locked screen is news (`docs/inbox.md` §4).
+            if openBot == name, Self.isInFront { markRead(name) }
         }
+    }
+
+    // MARK: - Archive and Start Fresh (docs/bots-groups-skills.md §1.5)
+
+    /// Where a Bot's Archive and Start Fresh stands, by profile name: asking, archiving, or what
+    /// went wrong. The chat screen shows the alert, the toast or the error from it.
+    enum StartFreshStep: Equatable {
+        case confirming
+        case archiving
+        case failed(String)
+    }
+
+    var startFresh: [String: StartFreshStep] = [:]
+
+    /// When each Bot's chat last started fresh on this device, for the divider at its top.
+    private(set) var freshStarts: [String: Date] = [:] {
+        didSet {
+            UserDefaults.standard.set(freshStarts.mapValues(\.timeIntervalSince1970), forKey: Self.freshStartsKey(botID))
+        }
+    }
+
+    static func freshStartsKey(_ id: UUID) -> String { "botFreshStarts.\(id.uuidString)" }
+
+    /// The gateway was removed: the dividers it kept go with it.
+    static func forgetFreshStarts(_ id: UUID) {
+        UserDefaults.standard.removeObject(forKey: freshStartsKey(id))
+    }
+
+    /// An archive is under way for this Bot: its chat's buttons wait for it.
+    func isStartingFresh(_ name: String) -> Bool { startFresh[name] == .archiving }
+
+    /// Archives the Bot's chat on Hermes and opens a new one in its place. The Bot keeps its
+    /// memory, skills and settings; the archived chat stays on Hermes with all its messages. A
+    /// refusal leaves everything as it was and says why. Only while no reply runs.
+    func archiveAndStartFresh(_ name: String) async {
+        let old = conversations[name]
+        guard !isStartingFresh(name), old?.isWorking != true else { return }
+        startFresh[name] = .archiving
+        do {
+            if let id = try await resolveBotChat(name) ?? old?.sessionID {
+                let client = client
+                try await BotChatArchive(
+                    setArchived: { try await client.setArchived($0, storedSessionID: id, profile: name) },
+                    title: { try await client.sessionTitle(storedSessionID: id, profile: name) }
+                ).run()
+            }
+        } catch {
+            let failure = BotChatArchive.Failure(error)
+            // The chat went away on its own: Try Again looks for the Bot's chat afresh.
+            if failure == .notFound { await refresh() }
+            startFresh[name] = .failed(failure.localizedDescription)
+            return
+        }
+        // What the person was writing goes to the new chat with them.
+        let draft = old?.draft ?? ""
+        await old?.letGoForFreshStart()
+        conversations[name] = nil
+        // The archived chat leaves the roster before the new one looks for the Bot's chat.
+        await refresh()
+        freshStarts[name] = .now
+        let fresh = conversation(for: name)
+        fresh.draft = draft
+        startFresh[name] = nil
+        fresh.loadIfNeeded()
     }
 
     // MARK: - Editing Bots
@@ -2727,6 +3094,18 @@ final class BotRoster {
     }
 }
 
+/// One Bot's face and name for the group chat rows (`BotRoster.memberFace(named:)`).
+@Observable
+final class MemberFace {
+    var appearance: BotAppearance?
+    var title: String?
+
+    init(appearance: BotAppearance?, title: String?) {
+        self.appearance = appearance
+        self.title = title
+    }
+}
+
 /// What the New Bot and Edit Bot sheets collect.
 struct BotDraft: Equatable {
     var title = ""
@@ -2789,4 +3168,11 @@ struct BotDraft: Equatable {
         let degrees = (Int(hue.rounded()) % 360 + 360) % 360
         return (degrees + 15) / 30 * 30 % 360
     }
+}
+
+/// One of a Bot's other chats, for the prompts that rename or delete it.
+struct BotChatRef: Identifiable, Hashable {
+    let bot: String
+    let id: String
+    let title: String
 }

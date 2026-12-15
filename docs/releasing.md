@@ -15,19 +15,25 @@ is no one-platform release: `release.sh` refuses `--ios-only` and `--mac-only`, 
 no platform choice. If one leg fails (an upload, notarization, the appcast), the release reports it.
 Fix the cause and release both again under a new build number, never one platform alone.
 
-- **iPhone and iPad → TestFlight.** The app and its three extensions are signed with the studio's
-  Apple Distribution identity and App Store profiles, validated and uploaded. The app's profile is
-  "Hermes App Store iCloud": it carries the iCloud key-value entitlement that keeps plugins hidden
-  from Suggested in sync (docs/plugins.md §9.3). Internal testers get every build automatically, and
-  every build goes to the public beta too (§Public TestFlight below).
-- **Mac → a notarized DMG with Sparkle.** Developer ID signed (Sparkle's nested code re-signed
-  inside-out with the Hardened Runtime) with the "Hermes Developer ID" profile, which allows the
-  same iCloud key-value entitlement and is embedded in the app, notarized and stapled, then
+- **iPhone and iPad → TestFlight.** The app and its four extensions (notifications, requests,
+  widgets and share) are signed with the studio's Apple Distribution identity and App Store
+  profiles, validated and uploaded. The app's profile is "Hermes App Store iCloud": it carries the
+  iCloud key-value entitlement that keeps plugins hidden from Suggested in sync (docs/plugins.md
+  §9.3). The share extension's is "Hermes Share App Store". Internal testers get every build
+  automatically, and every build goes to the public beta too (§Public TestFlight below).
+- **Mac → a notarized DMG with Sparkle.** Developer ID signed (Sparkle's nested code and the Share
+  extension re-signed inside-out with the Hardened Runtime) with the "Hermes Developer ID" profile,
+  which allows the same iCloud key-value entitlement and is embedded in the app. The Share extension
+  embeds its own "Hermes Share Developer ID" profile; both allow the team-prefixed App Group the
+  app and the extension share (docs/composer.md §8.6). The release checks both profiles and the
+  group's entitlements, then the app is notarized and stapled, then
   published with its `appcast.xml` as a release on
   [vburojevic/hermes-releases](https://github.com/vburojevic/hermes-releases). The app reads
   `…/releases/latest/download/appcast.xml`. That repository stays where it is: every Mac build has
   the feed's URL built in.
 - **Source → a tag, a release and the changelog** (§Public release below).
+- **The changelog in the app.** Both builds carry [CHANGELOG.md](../CHANGELOG.md), with this
+  build's section in it (§Changelog in the app below).
 
 Signing identities are loaded into a temporary keychain that is deleted when the script exits;
 nothing is minted, and the login keychain is left as it was. Sparkle's EdDSA public key is built into
@@ -155,6 +161,19 @@ App Store Connect can refuse the submission, for example when another build is s
 review. The script then prints what it said, and the release still succeeds. Add the build later
 with the same command, or in App Store Connect.
 
+## Changelog in the app
+
+What's New and Settings → Version History read the CHANGELOG.md the app ships with
+(docs/onboarding.md §5, docs/settings.md §8). `project.yml` copies it into both apps as a
+resource, so before archiving, the script writes this build's section into it, the same section
+§Public release commits later (`release_notes.py changelog`, the notes since the previous tag).
+The file stays uncommitted until then; a release that stops before the commit, a dry run
+included, restores it. The script refuses a checkout whose CHANGELOG.md already has uncommitted
+changes, and checks that each archived app's copy has the build's section.
+
+A Debug build carries the CHANGELOG.md of its checkout, without a section for its own build:
+What's New and Version History treat the newest build there as the running one.
+
 ## Public release
 
 Every release (not a dry run) records what it shipped on this repository, after the builds are out:
@@ -167,14 +186,16 @@ Every release (not a dry run) records what it shipped on this repository, after 
 2. The notes come from the commit subjects since the previous tag (`Scripts/release_notes.py`),
    grouped by area, with links to TestFlight, the Mac DMG and hermesapp.dev. Subjects are written
    as release notes (AGENTS.md, Commits); docs, tests, mocks and release tooling are left out, and
-   so is a commit that only changes the repository's agent setup (its agent skills and
-   instructions), whatever its subject.
+   so is a commit that changes no files or only the repository's agent setup (its agent skills and
+   instructions), whatever its subject. A line that lands twice is listed once. A subject that
+   reached `main` in the wrong words is corrected in `Scripts/release-note-corrections.txt`, which
+   can also leave a commit out.
 3. It adds the same list to [CHANGELOG.md](../CHANGELOG.md) as the newest "Build" section under the
-   version's heading and commits it as `Changelog: Hermes 1.0 beta (2610211200)` with the
-   repository's identity. `main` usually moves during a release, so the commit is replayed onto the
-   newest `origin/main` in a clean temporary worktree and pushed, and fetched and replayed once more
-   if `main` moves again. If both fail (a conflict in CHANGELOG.md, say), the release still
-   succeeds and says which commit to cherry-pick.
+   version's heading (already there from §Changelog in the app) and commits it as
+   `Changelog: Hermes 1.0 beta (2610211200)` with the repository's identity. `main` usually moves
+   during a release, so the commit is replayed onto the newest `origin/main` in a clean temporary
+   worktree and pushed, and fetched and replayed once more if `main` moves again. If both fail (a
+   conflict in CHANGELOG.md, say), the release still succeeds and says which commit to cherry-pick.
 
 A rerun that finds the release already made skips this step,
 and so does any release while the repository is still private.

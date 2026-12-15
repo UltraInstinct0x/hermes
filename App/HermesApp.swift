@@ -134,8 +134,10 @@ struct HermesApp: App {
             #endif
             HermesCommands(model: model)
             #if os(macOS)
-            if updater.isAvailable {
-                CommandGroup(after: .appInfo) {
+            CommandGroup(after: .appInfo) {
+                // What's New… shows on every build, Sparkle or not (`docs/onboarding.md` §5.3).
+                WhatsNewMenuItem(model: model)
+                if updater.isAvailable {
                     Button("Check for Updates…") { updater.checkForUpdates() }
                         .disabled(!updater.canCheckForUpdates)
                 }
@@ -160,6 +162,15 @@ struct HermesApp: App {
         }
         .defaultSize(width: 760, height: 680)
         .windowToolbarStyle(.unified(showsTitle: true))
+
+        // Version History (`macVersionHistory`, `docs/onboarding.md` §5.3): App menu → What's New…,
+        // Settings → General and What's New open it on a build.
+        Window("Version History", id: VersionHistoryWindow.id) {
+            VersionHistoryWindow()
+                .environment(model)
+                .pausesMotionWhenAway()
+        }
+        .defaultSize(width: 960, height: 680)
 
         // A call (`macTalk`, `docs/voice.md` §4.5): its own small window, over every app.
         Window("Talk", id: TalkCenter.windowID) {
@@ -320,6 +331,14 @@ struct HermesCommands: Commands {
                     workspace.pendingNewTask = .empty
                 }
                 .keyboardShortcut("n", modifiers: .command)
+            } else if let workspace, let roster = workspace.roster, let name = workspace.openBotName,
+                      workspace.sidebarMode == .bots {
+                // In a Bot's chat, ⌘N starts another chat with that Bot (`docs/bots-groups-skills.md` §1.2b).
+                Button("New Chat with \(roster.bot(named: name)?.title ?? name)") {
+                    workspace.startChat(with: name)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(roster.chatsSupport == .unsupported)
             } else {
                 Button("New Chat") {
                     guard let workspace else { return }
@@ -399,7 +418,7 @@ struct HermesCommands: Commands {
             // UIKit refuses two with the same keys.
             let current = workspace?.currentConversation
             let closesSettings = isShowingSettings
-            let stopsProcess = !closesSettings && current?.isWorking != true && current?.inspector.selectedProcessID != nil
+            let stopsProcess = !closesSettings && current?.isWorking != true && current?.inspectorIfLoaded?.selectedProcessID != nil
             Button(closesSettings ? "Close Settings" : stopsProcess ? "Stop Process…" : "Stop Responding") {
                 if closesSettings {
                     router?.sheet = nil
@@ -448,25 +467,29 @@ struct HermesCommands: Commands {
             .disabled(workspace == nil && !TalkCenter.shared.isActive)
 
             // The Inspector (`docs/inspector.md` §1): show or hide it, open an address, switch tabs.
-            let inspector = workspace?.currentConversation.inspector
+            // The menus read the one the chat shows and make it only when an item is chosen, so
+            // switching chats sets up no Inspector (§1).
+            let chat = workspace?.currentConversation
+            let inspector = chat?.shownInspector
             Button(inspector?.isPresented == true ? "Hide Inspector" : "Show Inspector") {
-                inspector?.toggle()
+                chat?.inspector.toggle()
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
-            .disabled(inspector == nil)
+            .disabled(chat == nil)
             Button("Open Address…") {
-                inspector?.showsAddressPrompt = true
-                if inspector?.isPresented == false { inspector?.toggle() }
+                guard let opened = chat?.inspector else { return }
+                opened.showsAddressPrompt = true
+                if !opened.isPresented { opened.toggle() }
             }
             .keyboardShortcut("l", modifiers: .command)
-            .disabled(inspector == nil)
+            .disabled(chat == nil)
             // Background processes (`docs/background-processes.md` §6): the Terminal, and Stop for
             // the one it shows (⌘., under Chat, when no turn runs).
             Button("Show Terminal") {
-                inspector?.openTerminal()
+                chat?.inspector.openTerminal()
             }
             .keyboardShortcut("p", modifiers: [.command, .option])
-            .disabled(inspector == nil)
+            .disabled(chat == nil)
 
             if let inspector, !inspector.tabs.isEmpty {
                 Menu("Inspector Tabs") {
