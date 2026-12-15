@@ -16,8 +16,8 @@ struct NeedsYouHub: View {
     @State private var focus: NeedsYouFocus?
     @State private var focusTracker = NeedsYouFocusTracker()
     @State private var position = ScrollPosition(edge: .top)
-    @State private var docked: NeoAsk?
-    @State private var openedRun: String?
+    /// Prototype: the card the Composer answers, set by its Answer.
+    @State private var answering: NeoAsk?
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -104,8 +104,7 @@ struct NeedsYouHub: View {
             // and close the guess changes, so the list's height swung and the scroll position jumped.
             VStack(alignment: .leading, spacing: 12) {
                 if feed.snapshot != nil || !openCards.isEmpty || !boards.unreadGateways.isEmpty {
-                    if NeoSearchOrAsk.message(query) == nil || docked?.acceptsText == true {
-                        NeoAttentionList(workspace: workspace, includesChatRequests: false, docked: $docked) { openedRun = $0 }
+                    if NeoSearchOrAsk.message(query) == nil || answering != nil {
                         ForEach(items(open: openCards)) { item in
                             content(for: item)
                         }
@@ -160,14 +159,23 @@ struct NeedsYouHub: View {
         #if os(iOS)
         .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
         #endif
+        .environment(\.needsYouAnswering, $answering)
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
-        .environment(\.neoComposerAsk, docked.map { ask in
+        .environment(\.neoComposerAsk, answering.map { ask in
             var ask = ask
-            ask.close = { docked = nil }
+            ask.close = { answering = nil }
+            let answer = ask.answer
+            ask.answer = { text in
+                let sent = await answer(text)
+                if sent { answering = nil }
+                return sent
+            }
             return ask
         })
-        .navigationDestination(item: $openedRun) { id in
-            TaskFeedDetailView(model: app.taskFeed(for: workspace), workspace: workspace, entryID: id)
+        // Answered or gone elsewhere: the Composer stops answering it.
+        .onChange(of: boards.requests.map(\.id.card) + (feed.snapshot?.open.map(\.requestID) ?? [])) { _, ids in
+            guard let id = answering?.id else { return }
+            if !ids.contains(where: { id.hasSuffix("/" + $0) }) { answering = nil }
         }
         .background(Theme.canvas)
         .navigationTitle("Needs You")
@@ -230,9 +238,8 @@ struct NeedsYouHub: View {
         let pending = (feed.snapshot?.open ?? []).map {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }
-        // Prototype: Board questions, widget questions and stopped cards are rows of
-        // `NeoAttentionList` above, answered from the Composer.
-        return pending + Self.phoneChangeIDs().map(Item.phoneChange)
+        return pending + widgets.requests.map(Item.widgetCard) + boards.requests.map(Item.boardCard)
+            + boards.followUps.map(Item.boardFollowUp) + Self.phoneChangeIDs().map(Item.phoneChange)
     }
 
     @ViewBuilder

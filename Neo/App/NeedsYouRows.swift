@@ -118,7 +118,15 @@ struct NeedsYouCard: View {
                     .accessibilityIdentifier("needsYou.choice")
                 }
             }
-            if feed.localWorkspace(for: row, in: app) != nil {
+            if let card = feed.nativeClarifications[row.id] {
+                // Prototype: typed answers go from the Composer, as in the chat.
+                NeedsYouAnswerButton(ask: NeoAsk(id: "ledger/\(row.requestID)", title: String(localized: "Answering \(row.profile)"),
+                                                 subject: card.question.question, question: card.question.question,
+                                                 placeholder: String(localized: "Answer \(row.profile)"),
+                                                 answer: { [app, row] text in
+                                                     await app.needsYou.answerClarification(row, text: text, workspaces: Array(app.workspaces.values))
+                                                 }, compact: true))
+            } else if feed.localWorkspace(for: row, in: app) != nil {
                 Button("Type an answer") {
                     actionCount += 1
                     if let conversation = feed.openLocalChat(row, app: app, window: windowID) {

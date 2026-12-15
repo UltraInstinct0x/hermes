@@ -22,6 +22,7 @@ struct NeoHome: View {
     @State private var openedRun: String?
     /// Prototype: the waiting item docked above the Composer, answered by its Send.
     @State private var docked: NeoAsk?
+    @State private var openedArtifact: LibraryEntry?
     @Environment(\.calendar) private var calendar
 
     private var searching: Bool { docked?.acceptsText != true && NeoSearchOrAsk.message(query) != nil }
@@ -30,7 +31,8 @@ struct NeoHome: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if !searching {
-                    NeoAttentionList(workspace: workspace, limit: 3, docked: $docked) { openedRun = $0 }
+                    NeoAttentionList(workspace: workspace, limit: 3, docked: $docked,
+                                     openArtifact: { openedArtifact = $0 }) { openedRun = $0 }
                 }
                 runningNow
                 botsHeader
@@ -82,8 +84,17 @@ struct NeoHome: View {
         .navigationDestination(item: $openedRun) { id in
             TaskFeedDetailView(model: app.taskFeed(for: workspace), workspace: workspace, entryID: id)
         }
-        .onAppear { app.taskFeed(for: workspace).start() }
-        .onDisappear { app.taskFeed(for: workspace).stop() }
+        .navigationDestination(item: $openedArtifact) { item in
+            LibraryArtifactPage(workspace: workspace, library: app.library(for: workspace), item: item)
+        }
+        .onAppear {
+            app.taskFeed(for: workspace).start()
+            app.library(for: workspace).start()
+        }
+        .onDisappear {
+            app.taskFeed(for: workspace).stop()
+            app.library(for: workspace).stop()
+        }
         .background(Theme.canvas)
         .navigationTitle("Home")
         .accessibilityIdentifier("neoHome")
@@ -539,6 +550,7 @@ struct NeoAttentionList: View {
     /// their safety rules; Home lists them and opens their chat.
     var includesChatRequests = true
     @Binding var docked: NeoAsk?
+    var openArtifact: (LibraryEntry) -> Void = { _ in }
     let openRun: (String) -> Void
 
     @Environment(AppModel.self) private var app
@@ -608,7 +620,7 @@ struct NeoAttentionList: View {
                         row(item)
                     }
                     if items.count > shown.count {
-                        Button("See All \(items.count)") { app.taskFeed(for: workspace).openNeedsYou() }
+                        Button("All \(items.count) in Needs You") { app.taskFeed(for: workspace).openNeedsYou() }
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.secondaryText)
                             .frame(minHeight: 44)
@@ -616,9 +628,11 @@ struct NeoAttentionList: View {
                     }
                 }
             }
-            if !fyi.isEmpty {
+            let made = madeToday
+            if !made.isEmpty || !fyi.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     sectionTitle("For Your Information", count: nil)
+                    if !made.isEmpty { madeStrip(made) }
                     ForEach(fyi) { entry in
                         TaskFeedRow(entry: entry, roster: workspace.roster, now: .now) {
                             openRun(entry.id)
@@ -683,6 +697,19 @@ struct NeoAttentionList: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(isDocked ? 1 : 2)
+                    let outputs = made(by: item)
+                    if !outputs.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(outputs.prefix(4)) { entry in
+                                LibraryRowThumbnail(item: entry, preview: library.previews.content(for: entry))
+                                    .modifier(LibraryPreviewLoading(workspace: workspace, library: library, item: entry))
+                            }
+                            Text(outputs.count == 1 ? String(localized: "1 file to look at") : String(localized: "\(outputs.count) files to look at"))
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondaryText)
+                        }
+                        .padding(.vertical, 2)
+                    }
                     if let holds = parts.holds {
                         Label(holds, systemImage: "arrow.turn.down.right")
                             .font(.footnote)
@@ -711,6 +738,94 @@ struct NeoAttentionList: View {
     }
 
     private func waitedLong(_ date: Date) -> Bool { Date.now.timeIntervalSince(date) > 3600 }
+
+    // MARK: What work made
+
+    private var library: LibraryModel { app.library(for: workspace) }
+
+    private func sessionID(of item: Item) -> String? {
+        switch item {
+        case .chat(let row): row.chatSessionID
+        case .board(let request): request.card.sessionID
+        case .widget(let request): request.sessionID
+        case .followUp(let followUp): followUp.card.sessionID
+        }
+    }
+
+    /// What the asking chat or card run made: the things the answer is about.
+    private func made(by item: Item) -> [LibraryEntry] {
+        guard let session = sessionID(of: item) else { return [] }
+        return library.index.items.filter { $0.sessionID == session && !$0.fromPerson && $0.kind != .link }
+    }
+
+    /// Files, artifacts and pictures Bots made in the last day, what waits on the person first.
+    private var madeToday: [LibraryEntry] {
+        let waiting = Set(items.compactMap(sessionID(of:)))
+        let since = Date.now.addingTimeInterval(-86_400)
+        let recent = library.index.items.filter { entry in
+            !entry.fromPerson && entry.kind != .link && (entry.at ?? .distantPast) > since
+        }
+        return Array(recent.sorted { a, b in
+            let aw = waiting.contains(a.sessionID), bw = waiting.contains(b.sessionID)
+            if aw != bw { return aw }
+            return (a.at ?? .distantPast) > (b.at ?? .distantPast)
+        }.prefix(10))
+    }
+
+    private func madeStrip(_ entries: [LibraryEntry]) -> some View {
+        let feed = app.taskFeed(for: workspace).entries(app: app, now: .now, calendar: calendar)
+        return ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(entries) { entry in
+                    VStack(alignment: .leading, spacing: 6) {
+                        LibraryGridCard(workspace: workspace, library: library, item: entry) { open(entry) }
+                        link(for: entry, feed: feed)
+                    }
+                    .frame(width: 172)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -20)
+        .accessibilityIdentifier("attention.made")
+    }
+
+    /// Where it came from: the question waiting on it, else the task that made it.
+    @ViewBuilder
+    private func link(for entry: LibraryEntry, feed: [TaskFeedEntry]) -> some View {
+        if let item = items.first(where: { sessionID(of: $0) == entry.sessionID }) {
+            Button {
+                withAnimation(Theme.snappy) { docked = ask(for: item) }
+            } label: {
+                Label(String(localized: "Needs you · \(describe(item).title)"), systemImage: "hand.raised.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.warning)
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the question above the Composer")
+        } else if let task = feed.first(where: { $0.sessionID == entry.sessionID }) {
+            Button { openRun(task.id) } label: {
+                Label(VisibleText.of(task.title), systemImage: "arrow.turn.down.right")
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the task that made it")
+        }
+    }
+
+    private func open(_ entry: LibraryEntry) {
+        switch entry.kind {
+        case .artifact: openArtifact(entry)
+        case .link: break
+        case .picture, .video, .file: library.openFile(entry)
+        }
+    }
 
     private struct Parts {
         var symbol: String

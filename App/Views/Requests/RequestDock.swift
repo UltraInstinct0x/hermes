@@ -405,9 +405,11 @@ struct NeoAsk: Identifiable {
     var acceptsText = true
     /// The composer's prompt while this waits: "Answer Ada".
     let placeholder: String
-    let answer: @MainActor (String) async -> Bool
+    var answer: @MainActor (String) async -> Bool
     var open: (() -> Void)?
     var close: (() -> Void)?
+    /// The whole card is on screen (Needs You), so the Composer shows only which one it answers.
+    var compact = false
 }
 
 struct NeoAskDock: View {
@@ -416,6 +418,35 @@ struct NeoAskDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if ask.compact { strip } else { card }
+    }
+
+    /// "Answering Ada · Write the App Store listing", with ✕ to stop.
+    private var strip: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.warning)
+                .accessibilityHidden(true)
+            Text("\(Text(ask.title).fontWeight(.semibold)) · \(ask.subject)")
+                .font(.footnote)
+                .foregroundStyle(Theme.primaryText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let close = ask.close {
+                iconButton("Stop Answering", "xmark", action: close)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        .frame(minHeight: 40)
+        .glassEffect(.regular, in: .capsule)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askStrip")
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: ask.symbol)
@@ -507,4 +538,33 @@ struct NeoAskDock: View {
 extension EnvironmentValues {
     /// The ask docked above the screen's Composer, whose Send then answers it (prototype).
     @Entry var neoComposerAsk: NeoAsk?
+    /// Which card the Needs You Composer answers; set only by a tap on a card's Answer (prototype).
+    @Entry var needsYouAnswering: Binding<NeoAsk?>?
+}
+
+/// A card's Answer in Needs You: points the Composer at this card. The card stays where it is;
+/// only a slim strip over the Composer says which card it answers (prototype).
+struct NeedsYouAnswerButton: View {
+    let ask: NeoAsk
+    @Environment(\.needsYouAnswering) private var answering
+
+    var body: some View {
+        if let answering {
+            let isTarget = answering.wrappedValue?.id == ask.id
+            Button {
+                withAnimation(Theme.snappy) { answering.wrappedValue = isTarget ? nil : ask }
+            } label: {
+                Label(isTarget ? String(localized: "Answering in the Composer") : String(localized: "Answer"),
+                      systemImage: isTarget ? "checkmark" : "arrowshape.turn.up.left")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isTarget ? Theme.warning : Theme.primaryText)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(isTarget ? Theme.warningTint : Theme.controlFill, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityHint(isTarget ? "Stops answering this card" : "Type the answer in the Composer below")
+            .accessibilityIdentifier("needsYou.answer")
+        }
+    }
 }

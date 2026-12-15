@@ -1096,7 +1096,7 @@ private final class LibraryLinkRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private struct LibraryGridCard: View {
+struct LibraryGridCard: View {
     let workspace: BotWorkspace
     let library: LibraryModel
     let item: LibraryEntry
@@ -1151,7 +1151,7 @@ private struct LibraryGridCard: View {
     }
 }
 
-private struct LibraryPreviewLoading: ViewModifier {
+struct LibraryPreviewLoading: ViewModifier {
     let workspace: BotWorkspace
     let library: LibraryModel
     let item: LibraryEntry
@@ -1179,7 +1179,7 @@ private struct LibraryPreviewLoading: ViewModifier {
     }
 }
 
-private struct LibraryPreviewCanvas: View {
+struct LibraryPreviewCanvas: View {
     let item: LibraryEntry
     let preview: LibraryCardContent?
     private var style: LibraryPreviewStyle { LibraryPreviewStyle(item) }
@@ -1413,7 +1413,7 @@ private struct LibraryPreviewCanvas: View {
     }
 }
 
-private struct LibraryRowThumbnail: View {
+struct LibraryRowThumbnail: View {
     let item: LibraryEntry
     let preview: LibraryCardContent?
 
