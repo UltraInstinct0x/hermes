@@ -423,6 +423,9 @@ def run_hooks(pkg, ctx, monkeypatch, home, intake_url, payload, outcome=None):
     monkeypatch.setattr(pkg, "_home", lambda: home)
     monkeypatch.setattr(pkg, "LOOKUP_DELAY_S", 0.01)
     monkeypatch.setattr(pkg, "SETTLE_DELAY_S", 0.01)
+    # These tests drive the legacy on_human_input_request path. An Agent with its own session
+    # prompt hooks sends approvals and clarifies through those instead (register()).
+    monkeypatch.setattr(pkg, "_session_hooks_available", lambda: False)
     pkg.register(ctx)
     started = time.time()
     ctx.hooks["on_human_input_request"](**payload)
