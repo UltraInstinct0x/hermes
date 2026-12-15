@@ -387,6 +387,42 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testNewChatDoesNotReuseAnUnsentProjectDraft() {
+        let app = launch(["-HERMES_NAV_PINS", "chats,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let projects = app.buttons["neoNav.slot3"]
+        XCTAssertTrue(projects.waitForExistence(timeout: 30))
+        projects.tap()
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("Unsent project draft")
+        let add = app.buttons["neoNav.composer.new"]
+        add.tap()
+        let gatewayFile = app.buttons["File on Gateway…"]
+        XCTAssertTrue(gatewayFile.waitForExistence(timeout: 5))
+        gatewayFile.tap()
+        let message = app.textViews["Message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertEqual(message.value as? String, "Unsent project draft @")
+        app.navigationBars.buttons["Hermes App"].tap()
+
+        let chats = app.buttons["neoNav.slot1"]
+        XCTAssertTrue(chats.waitForExistence(timeout: 10))
+        chats.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        XCTAssertTrue(gatewayFile.waitForExistence(timeout: 5))
+        gatewayFile.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertEqual(message.value as? String, "@")
+    }
+
+    @MainActor
     func testGlobalComposerStartsAChatInsideTheOpenProject() {
         let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
