@@ -213,6 +213,8 @@ struct TaskFeedChildTree: View {
     let overflowCount: Int
     let trunkX: CGFloat
     let branchWidth: CGFloat
+    /// Needs You opens each row on its own as it reaches the focus line (`docs/neo-requests.md`).
+    var followsFocus = false
     let openChild: (TaskFeedEntry.Child) -> Void
     let openMore: () -> Void
 
@@ -221,7 +223,13 @@ struct TaskFeedChildTree: View {
             ForEach(Array(children.enumerated()), id: \.element.id) { index, child in
                 let isLast = overflowCount == 0 && index == children.count - 1
                 branchRow(isLast: isLast) {
-                    TaskFeedChildCard(child: child) { openChild(child) }
+                    if followsFocus {
+                        NeedsYouFocusDetail { open in
+                            TaskFeedChildCard(child: child, expanded: open) { openChild(child) }
+                        }
+                    } else {
+                        TaskFeedChildCard(child: child) { openChild(child) }
+                    }
                 }
             }
             if overflowCount > 0 {
@@ -268,6 +276,8 @@ struct TaskFeedChildTree: View {
 /// One nested artifact, helper session, output, skill or Board card in the Tasks tree.
 struct TaskFeedChildCard: View {
     let child: TaskFeedEntry.Child
+    /// Shows the whole title and where the item lives, as Needs You does for the row in focus.
+    var expanded = false
     let action: () -> Void
 
     var body: some View {
@@ -276,7 +286,7 @@ struct TaskFeedChildCard: View {
                 Text(VisibleText.of(child.title))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.primaryText)
-                    .lineLimit(2)
+                    .lineLimit(expanded ? nil : 2)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 5) {
                     Image(systemName: symbol)
@@ -291,10 +301,17 @@ struct TaskFeedChildCard: View {
                             .lineLimit(1)
                     }
                 }
+                if expanded, let location {
+                    Text(VisibleText.of(location))
+                        .font(.caption)
+                        .foregroundStyle(Theme.tertiaryText)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(minWidth: 170, maxWidth: 320, minHeight: 44, alignment: .leading)
+            .frame(minWidth: 170, maxWidth: expanded ? .infinity : 320, minHeight: 44, alignment: .leading)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -307,6 +324,15 @@ struct TaskFeedChildCard: View {
         .accessibilityLabel(Text("\(VisibleText.of(child.title)), \(subtitle)"))
         .accessibilityHint(Text(hint))
         .accessibilityIdentifier("tasks.treeItem")
+    }
+
+    /// The file's path or the link's address, shown when the row is expanded.
+    private var location: String? {
+        switch child.kind {
+        case .file(_, let path, _): path.isEmpty ? nil : path
+        case .link(_, let url): url.isEmpty ? nil : url
+        default: nil
+        }
     }
 
     private var isLiveHelper: Bool {

@@ -93,18 +93,30 @@ there is no second inbox and nothing about them is kept on the device.
   card). A question card shows the tree once expanded. Buttons are only for acting: Retry is the
   filled button and Mark Done the bordered one (`borderedButton`), sharing the card's width.
   Opening goes elsewhere: tapping the card opens or closes its details, the tree's first row
-  opens the card on its Board, and the chat icon beside the title opens the chat it came from.
+  opens the card on its Board, a file row opens the file in its chat's Inspector (the iPhone sheet
+  at full height; a relative path is in the chat's working folder), and the chat icon at the top
+  right opens the chat it came from. The chevron comes last, after the chat icon, the same size and
+  on the same line.
 - **Using the screen.** The cards waiting now sit in a grid of columns at least 340 points wide:
   one on an iPhone, two or three on an iPad or a Mac window, up to 1080 points. Headers, waiting
   chats and Earlier keep the 660-point reading width. Each waiting card shrinks a little and
   fades as it scrolls toward an edge, so the ones in view stand out; Reduce Motion keeps the size.
-- **Focus band.** Once scrolling slows or stops, the card a band across the middle of the view
-  (30–55% of its height) passes through opens its details, with the cards beside it in its grid
-  row; the others close to their title, outcome and buttons (`FocusBand`). Nothing opens or
-  closes during a fast scroll, and a card keeps focus until another covers twice as much of the
-  band. A tap still opens or closes any card until the focus moves again; a card with an answer
-  being typed or a move being sent stays open. Only Needs You does this; Home's cards and search
-  results keep their own state.
+  The list and its grid are laid out whole, not lazily: a lazy list guesses the height of what it
+  hasn't built, and as details opened the guess swung and the scroll position jumped back.
+- **Focus line.** A line 40% of the way down the visible area, between the header and the
+  Composer, opens what scrolls up past it: a card opens once its top crosses the line, and inside
+  it each detail (the outcome, the question, every row of the tree) opens on its own the same way,
+  showing all its text and, for a file or link, where it lives (`FocusLine`). What's behind the
+  line stays open; what's ahead stays compact, and only closes again once it's out of sight below
+  the visible area as you scroll back up, never at the end of the list, so opening and closing
+  never move what you're reading. While scrolling slower than 400 points a second the line moves
+  every 80 ms; a faster scroll moves it only once it stops. A card resolved or a detail opened
+  moves what's below it, and that settles the line too, without a scroll. At the end of the list
+  the line drops to the bottom of the visible area so the last cards open too. A tap still opens
+  or closes any card, and a card opened by hand shows all its details, the whole question
+  included, wherever the line is; a card closed by hand stays closed until it goes below the line
+  and comes back, and a card with an answer being typed or a move being sent stays open. Only
+  Needs You does this; Home's cards and search results keep their own state.
 - **Open Chat.** Expanded, a card that came from a chat offers it, opened in the profile that made
   the card (`docs/board.md` §1).
 - **Phone changes.** A phone change waiting for Approve or Decline shows here as its own card

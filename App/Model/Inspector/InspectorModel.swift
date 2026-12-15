@@ -143,9 +143,15 @@ final class InspectorModel {
     private(set) var selectedID: String?
     /// The panel beside the chat (Mac, iPad landscape) or the sheet (iPhone, iPad portrait).
     var isPresented = false {
-        didSet { if isPresented, let selectedID { unseenTabs.remove(selectedID) } }
+        didSet {
+            if isPresented, let selectedID { unseenTabs.remove(selectedID) }
+            if !isPresented { opensLargeOnce = false }
+        }
     }
     var sheetHeight = SheetHeight.medium
+    /// The next sheet opens at full height without changing `sheetHeight`, the height the person
+    /// last dragged it to: a file opened from a list is what they came for.
+    var opensLargeOnce = false
     /// The + menu's sheet page on iPhone (`inspectorOpen`).
     var showsOpenGrid = false
     /// Open Address… (⌘L).

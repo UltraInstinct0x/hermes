@@ -89,7 +89,10 @@ follows its behaviour where this doc is silent.
 - **iPhone** (and the Duo's outer display):
   - A sheet with two heights. Medium (`inspectorSheet`) keeps the end of the chat and the composer
     in view and usable behind it; the sheet is glass and the tab's content sits in a solid card.
-    Large (`inspectorChanges`) is full height on the sheet's solid fill, with a title bar.
+    Large (`inspectorChanges`) is full height on the sheet's solid fill; Close and + sit on the
+    tab row, not in a title bar above it, so the tab's content keeps the height. A file opened
+    from a list (a Needs You or Tasks tree row) opens the sheet large once, without changing the
+    height the chat's next Inspector opens at.
     At the accessibility text sizes it opens large (`duoOuterInspectorSheetAx5`), so the tabs and
     their content have room, and the height the person picks isn't kept.
   - `inspectorPill` above the composer shows the current tab, an ink dot while Hermes uses it, and

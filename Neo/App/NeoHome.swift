@@ -288,6 +288,7 @@ private struct NeoScreenHeader<Title: View, Actions: View>: ViewModifier {
     let observesScroll: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visibility = NeoHeaderVisibility()
+    @State private var headerHeight: CGFloat = 44
 
     func body(content: Content) -> some View {
         if enabled {
@@ -300,11 +301,15 @@ private struct NeoScreenHeader<Title: View, Actions: View>: ViewModifier {
             .background {
                 NeoHeaderTapSurface(toggle: { visibility.toggle() })
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            // The header's room stays when it hides, so the content never jumps by its height; the
+            // content scrolls on under where it was.
+            .safeAreaPadding(.top, headerHeight)
+            .overlay(alignment: .top) {
                 if visibility.isVisible {
                     header
                         .padding(.horizontal, 16)
                         .background(Theme.canvas)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
             }
