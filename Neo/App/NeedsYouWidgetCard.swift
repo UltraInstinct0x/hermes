@@ -35,7 +35,7 @@ struct NeedsYouWidgetCard: View {
                 NeedsYouChevron(expanded: expanded, toggle: toggle)
             }
             if expanded { actions }
-            NeedsYouWidgetSource(app: app, request: request, date: request.createdAt, windowID: windowID)
+            NeedsYouWidgetSource(app: app, request: request, date: nil, windowID: windowID)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
@@ -52,12 +52,12 @@ struct NeedsYouWidgetCard: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TagLabel(title: NeedsYouWidgetSource.kind(request), symbol: NeedsYouWidgetSource.symbol(request), style: .warning)
-            Text(VisibleText.of(request.title ?? String(localized: "Private request")))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.primaryText)
-                .multilineTextAlignment(.leading)
-                .accessibilityIdentifier("needsYou.widget")
+            NeedsYouTaskHeader(title: request.title ?? String(localized: "Private request"),
+                               symbol: NeedsYouWidgetSource.symbol(request),
+                               kind: NeedsYouWidgetSource.asks(request, app: app), since: request.createdAt) {
+                EmptyView()
+            }
+            .accessibilityIdentifier("needsYou.widget")
             if let question = request.question {
                 NeedsYouFocusDetail(outside: true) { open in
                     Text(VisibleText.of(question))
@@ -228,7 +228,7 @@ struct NeedsYouWidgetReceipt: View {
 private struct NeedsYouWidgetSource: View {
     let app: AppModel
     let request: WidgetRequest
-    let date: Date
+    let date: Date?
     var windowID: UUID?
 
     var body: some View {
@@ -249,8 +249,10 @@ private struct NeedsYouWidgetSource: View {
             VStack(alignment: .leading, spacing: 3) {
                 Label(source, systemImage: "arrow.up.right")
                     .foregroundStyle(Theme.link)
-                Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                    .foregroundStyle(Theme.secondaryText)
+                if let date {
+                    Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
+                        .foregroundStyle(Theme.secondaryText)
+                }
             }
             .font(.caption)
         }
@@ -268,6 +270,21 @@ private struct NeedsYouWidgetSource: View {
     }
 
     static func symbol(_ request: WidgetRequest) -> String {
-        request.type == "approval" ? "exclamationmark.shield" : "questionmark.bubble"
+        switch request.type {
+        case "approval": "checkmark.shield"
+        case "form": "list.clipboard"
+        default: "questionmark.bubble"
+        }
+    }
+
+    /// Who asks and for what, the line under the title (as Home says it).
+    static func asks(_ request: WidgetRequest, app: AppModel) -> String {
+        let roster = app.workspaces[request.id.gateway]?.roster
+        let bot = VisibleText.of(roster?.bot(named: request.profile ?? "default")?.title ?? request.botName ?? request.profile ?? "Hermes")
+        return switch request.type {
+        case "approval": String(localized: "\(bot) needs your approval")
+        case "form": String(localized: "\(bot) needs a few details")
+        default: String(localized: "\(bot) asks")
+        }
     }
 }

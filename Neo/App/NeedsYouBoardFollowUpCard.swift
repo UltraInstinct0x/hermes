@@ -66,7 +66,8 @@ struct NeedsYouBoardFollowUpCard: View {
     }
 
     private var summary: some View {
-        NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, since: followUp.since) {
+        NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, tint: Theme.danger,
+                           kind: entry == nil ? stoppedKind : nil, since: followUp.since) {
             if let entry {
                 NeedsYouFocusDetail { open in
                     TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: expanded && open ? nil : 2)
@@ -110,38 +111,64 @@ struct NeedsYouBoardFollowUpCard: View {
         }
     }
 
+    private var stoppedKind: String {
+        switch followUp.kind {
+        case .stopped(let tries?): String(localized: "Stopped after \(tries) tries")
+        case .stopped(nil): String(localized: "Stopped")
+        case .triage: String(localized: "Triage")
+        }
+    }
+
     private func move(to column: String) {
         Task { await feed.move(followUp, to: column, workspaces: Array(app.workspaces.values)) }
     }
 }
 
-/// A Needs You card's top, laid out like a Tasks row (`TaskFeedRow`): the status glyph in its own
-/// column, then the title with its short age and whatever the card says below it.
+/// The top of everything that waits on the person, the same on Home and in Needs You (prototype):
+/// the kind's glyph (or a run's status) in its own column, the title with how long it has waited,
+/// who asks in the kind's colour, then whatever the card says below it.
 struct NeedsYouTaskHeader<Detail: View>: View {
     let title: String
-    let status: TaskFeedStatus
+    var status: TaskFeedStatus?
+    var symbol: String?
+    var tint: Color = Theme.warning
+    var kind: String?
     let since: Date?
     @ViewBuilder let detail: Detail
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            TaskFeedStatusIndicator(status: status)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 4) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 22)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+            } else {
+                TaskFeedStatusIndicator(status: status ?? .needsYou)
+                    .padding(.top, 1)
+            }
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(VisibleText.of(title))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .foregroundStyle(Theme.primaryText)
                         .multilineTextAlignment(.leading)
+                        .lineLimit(2)
                     Spacer(minLength: 8)
                     if let since {
                         TimelineView(.everyMinute) { context in
-                            Text(TaskFeedFormat.shortAge(since, now: context.date))
-                                .font(.caption)
-                                .foregroundStyle(Theme.secondaryText)
-                                .monospacedDigit()
+                            Text(BoardCopy.ago(since, now: context.date))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(context.date.timeIntervalSince(since) > 3600 ? Theme.warning : Theme.secondaryText)
                         }
                     }
+                }
+                if let kind {
+                    Text(VisibleText.of(kind))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(tint)
                 }
                 detail
             }

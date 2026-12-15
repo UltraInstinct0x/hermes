@@ -1,5 +1,8 @@
 import HermesKit
 import HermesPush
+#if os(iOS)
+import HermesBox
+#endif
 import SwiftUI
 
 struct NeedsYouHub: View {
@@ -20,6 +23,14 @@ struct NeedsYouHub: View {
     @State private var answering: NeoAsk?
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
+    @Environment(\.neoListScroll) private var listScroll
+
+    #if os(iOS)
+    /// The Bot that asked for a phone change, by its title.
+    private func phoneAsker(_ change: PhoneChange) -> String? {
+        change.profile.flatMap { workspace.roster?.bot(named: $0)?.title }
+    }
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
 
@@ -161,6 +172,10 @@ struct NeedsYouHub: View {
         #endif
         .environment(\.needsYouAnswering, $answering)
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
+        // While a card is being answered the Composer stays whole: scrolling doesn't shrink it.
+        // (Workaround: the shrunk Composer's field doesn't take focus while an ask is docked;
+        // root cause not found yet.)
+        .environment(\.neoListScroll, answering == nil ? listScroll : nil)
         .environment(\.neoComposerAsk, answering.map { ask in
             var ask = ask
             ask.close = { answering = nil }
@@ -454,8 +469,7 @@ struct NeedsYouHub: View {
         case .phoneChange(let id):
             #if os(iOS)
             if let change = NeoPhone.shared.waiting.first(where: { $0.id == id }) {
-                NeoPhoneChangeCard(change: change)
-                    .padding(.vertical, 4)
+                NeoPhoneChangeCard(change: change, asker: phoneAsker(change), inNeedsYou: true)
                     .accessibilityIdentifier("needsYou.phoneChange")
             }
             #else

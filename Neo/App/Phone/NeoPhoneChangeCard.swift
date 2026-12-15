@@ -11,19 +11,45 @@ struct NeoPhoneChangeCard: View {
     let change: PhoneChange
     /// The Bot that asked, when the card is in its chat or the chat is known.
     var asker: String?
+    /// In Needs You it wears the hub's card header (prototype); in a chat it stays the chat's card.
+    var inNeedsYou = false
 
     @State private var answering = false
 
     var body: some View {
+        if inNeedsYou {
+            content.boardCardSurface()
+                .accessibilityElement(children: .contain)
+        } else {
+            content
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+                .overlay { RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.hairline, lineWidth: 1) }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("phoneChange.card")
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.primaryText)
-                .accessibilityIdentifier("phoneChange.title")
-            Text(VisibleText.of(change.summary))
-                .font(.subheadline)
-                .foregroundStyle(Theme.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            if inNeedsYou {
+                let who = VisibleText.of(asker ?? "Hermes")
+                NeedsYouTaskHeader(title: change.summary, symbol: symbol,
+                                   kind: change.kind == .runShortcut ? String(localized: "\(who) wants to run a shortcut")
+                                                                      : String(localized: "\(who) wants to change this iPhone"),
+                                   since: change.createdAt) { EmptyView() }
+                    .accessibilityIdentifier("phoneChange.title")
+            } else {
+                Label(title, systemImage: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.primaryText)
+                    .accessibilityIdentifier("phoneChange.title")
+                Text(VisibleText.of(change.summary))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let reason = change.reason, !reason.isEmpty {
                 Text(VisibleText.of(reason))
                     .font(.footnote)
@@ -36,12 +62,7 @@ struct NeoPhoneChangeCard: View {
             }
             .disabled(answering)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .overlay { RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.hairline, lineWidth: 1) }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("phoneChange.card")
     }
 
     private var title: String {

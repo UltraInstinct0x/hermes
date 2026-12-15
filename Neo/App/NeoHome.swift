@@ -675,29 +675,8 @@ struct NeoAttentionList: View {
         return Button {
             withAnimation(Theme.snappy) { docked = isDocked ? nil : ask(for: item) }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: parts.symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(parts.tint)
-                    .frame(width: 22)
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(parts.title)
-                            .font(.headline)
-                            .foregroundStyle(Theme.primaryText)
-                            .lineLimit(2)
-                        Spacer(minLength: 8)
-                        if let date = item.date {
-                            Text(BoardCopy.ago(date, now: .now))
-                                .font(.footnote.monospacedDigit())
-                                .foregroundStyle(waitedLong(date) ? Theme.warning : Theme.secondaryText)
-                        }
-                    }
-                    Text(parts.kind)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(parts.tint)
+            // The same header as the item's card in Needs You.
+            NeedsYouTaskHeader(title: parts.title, symbol: parts.symbol, tint: parts.tint, kind: parts.kind, since: item.date) {
                     Text(parts.question)
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondaryText)
@@ -725,9 +704,8 @@ struct NeoAttentionList: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.tertiaryText)
                         .lineLimit(1)
-                }
-                .multilineTextAlignment(.leading)
             }
+            .multilineTextAlignment(.leading)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
@@ -741,8 +719,6 @@ struct NeoAttentionList: View {
         .accessibilityHint(isDocked ? "Puts it away" : "Shows it above the Composer to answer")
         .accessibilityIdentifier("attention.\(item.id)")
     }
-
-    private func waitedLong(_ date: Date) -> Bool { Date.now.timeIntervalSince(date) > 3600 }
 
     // MARK: What work made
 

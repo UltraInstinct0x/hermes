@@ -552,9 +552,16 @@ extension EnvironmentValues {
 struct NeedsYouAnswerButton: View {
     let ask: NeoAsk
     @Environment(\.needsYouAnswering) private var answering
+    #if os(iOS)
+    @Environment(\.sidebarIsCompact) private var isCompact
+    #else
+    private let isCompact = false
+    #endif
 
     var body: some View {
-        if let answering {
+        // Only the compact Composer can carry an ask; elsewhere (iPad, Mac, the Bots list) the
+        // answer is typed right on the card.
+        if let answering, isCompact {
             let isTarget = answering.wrappedValue?.id == ask.id
             Button {
                 withAnimation(Theme.snappy) { answering.wrappedValue = isTarget ? nil : ask }
@@ -570,6 +577,58 @@ struct NeedsYouAnswerButton: View {
             .buttonStyle(PressableStyle())
             .accessibilityHint(isTarget ? "Stops answering this card" : "Type the answer in the Composer below")
             .accessibilityIdentifier("needsYou.answer")
+        } else {
+            NeedsYouInlineAnswer(ask: ask)
+        }
+    }
+}
+
+/// A typed answer on the card itself, where no Composer can take it.
+struct NeedsYouInlineAnswer: View {
+    let ask: NeoAsk
+    @State private var text = ""
+    @State private var sending = false
+    @FocusState private var focused: Bool
+
+    private var isBoard: Bool { ask.id.hasPrefix("board/") }
+    private var canSend: Bool { !sending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(ask.placeholder, text: $text, axis: .vertical)
+                .focused($focused)
+                .font(.body)
+                .lineLimit(1...6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .textFieldStyle(.plain)
+                .accessibilityIdentifier(isBoard ? "needsYou.boardAnswer" : "needsYou.answerField")
+            Button(action: send) {
+                Text(sending ? String(localized: "Sending…") : String(localized: "Send Answer"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.inkForeground)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Theme.ink, in: Capsule())
+                    .contentShape(Capsule())
+                    .opacity(canSend ? 1 : 0.35)
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(!canSend)
+            .accessibilityIdentifier(isBoard ? "needsYou.boardReply" : "needsYou.answerSend")
+        }
+    }
+
+    private func send() {
+        let answer = text
+        sending = true
+        Task {
+            if await ask.answer(answer) {
+                text = ""
+                focused = false
+            }
+            sending = false
         }
     }
 }

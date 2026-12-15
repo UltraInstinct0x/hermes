@@ -66,6 +66,9 @@ private struct NeoComposerChrome: ViewModifier {
             .onDisappear {
                 chrome?.setCollapsed(false)
             }
+            .onChange(of: ask?.id) { _, id in
+                if id != nil { chrome?.setCollapsed(false) }
+            }
         } else if !place.onlyAsks {
             regularComposer(content: content)
         } else {

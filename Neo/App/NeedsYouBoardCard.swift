@@ -56,12 +56,8 @@ struct NeedsYouBoardCard: View {
     }
 
     private var summary: some View {
-        NeedsYouTaskHeader(title: request.card.title, status: .needsYou, since: request.askedAt) {
-            if let badge = BoardCopy.badge(for: .needsYou, checks: nil, now: .now) {
-                Text(badge.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.warning)
-            }
+        NeedsYouTaskHeader(title: request.card.title, symbol: "questionmark.bubble",
+                           kind: String(localized: "\(botName) asks"), since: request.askedAt) {
             NeedsYouFocusDetail(outside: true) { open in
                 Text(VisibleText.of(request.question))
                     .font(.footnote)
@@ -97,9 +93,13 @@ struct NeedsYouBoardCard: View {
         }
     }
 
-    private var ask: NeoAsk {
+    private var botName: String {
         let workspace = app.workspaces[request.id.gateway]
-        let bot = request.card.assignee.map { profile in workspace.map { LibraryLine.botName(profile, workspace: $0) } ?? profile } ?? "Hermes"
+        return request.card.assignee.map { profile in workspace.map { LibraryLine.botName(profile, workspace: $0) } ?? profile } ?? "Hermes"
+    }
+
+    private var ask: NeoAsk {
+        let bot = botName
         return NeoAsk(id: askID, title: String(localized: "Answering \(bot)"), subject: request.card.title,
                       question: request.question, placeholder: String(localized: "Answer \(bot)"),
                       answer: { [app, request] text in
