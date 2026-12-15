@@ -17,8 +17,9 @@ and its types start with `TaskFeed` (`Packages/HermesKit/Sources/HermesKit/TaskF
 
 ## 1. What it shows
 
-- **Bot chips:** All Bots, then each shown Bot (at most 12). One chip at a time; the rows, the next
-  wake and the sections follow it. Hidden when the gateway has one Bot.
+- **Bot filter:** tap **Tasks** (iPhone) or the toolbar filter button (iPad, Mac) for All Bots or
+  one shown Bot (at most 12); the title then reads "Tasks · Ada". The rows, the next wake and the
+  sections follow it. Absent when the gateway has one Bot.
 - **Wakes next:** the earliest next run among the chosen Bots' running routines ("18:00 · Research
   Buddy · Daily digest"), and below it the next follow-up, when that is another routine
   (`NextWake.pick`): a follow-up is a routine set to run once (`repeat: "once"`, or a one-shot
@@ -250,7 +251,7 @@ Routines one row in; iPad and Mac show it in the detail column. A row pushes its
 - No Bot Mode: the hub's unlinked note (Edit Gateway), no rows ([setup.md](setup.md) §4.26).
 - A read that failed keeps the rows it had and shows one line: "Couldn't check: routines for
   Scout, the Board. Rows from there may be missing.", with Check again. Each failed read is kept
-  with its Bot (`TaskFeedCoverage`), so the line names only the Bots the chips show, plus the
+  with its Bot (`TaskFeedCoverage`), so the line names only the Bots the filter offers, plus the
   Board, which is the gateway's; with one Bot chosen it names no Bot ("Couldn't check: routines").
   More than three Bots are counted ("routines for 5 Bots").
 - A Bot the gateway doesn't serve: `profiles.list` names every profile under the Hermes root, and
@@ -296,7 +297,7 @@ Routines one row in; iPad and Mac show it in the detail column. A row pushes its
   "Disk watchdog" opens its runs in place under Routines, with the preview.
 - On iPhone, Open the run's chat from a run's detail, from Routines over Tasks, from Past runs or
   from the Routines sheet: the pages and the sheet go, and the chat is on top.
-- Light and dark, Dynamic Type at accessibility sizes (rows wrap, chips scroll), VoiceOver reads each
+- Light and dark, Dynamic Type at accessibility sizes (rows wrap, the title truncates), VoiceOver reads each
   row as one element with its hint, Reduce Motion stills the shimmer.
 - Without Bot Mode: the unlinked note. With the mock's Board turned off: no card rows, no line.
 
@@ -305,15 +306,16 @@ Routines one row in; iPad and Mac show it in the detail column. A row pushes its
 The sidebar's **Routines** (`SidebarItem.tasks`) lists every scheduled job the gateway has. Its
 own jobs (`GET /api/jobs`) are there with Bot Mode on or off; without Bot Mode it is upstream's
 Tasks screen, a plain list ([tasks.md](tasks.md)). With Bot Mode the jobs each Bot keeps in its
-own profile (`cron.manage list` with `profile`) join them, and pills separate them
+own profile (`cron.manage list` with `profile`) join them, and a filter separates them
 (`RoutineBoardScreen`, `RoutineBoardModel`, `RoutineBoard`):
 
-- **Pills:** **Automations** (the gateway's own jobs no Bot owns), All, then each shown Bot (at
-  most 12, as in Tasks). All is chosen until another pill is. A gateway job belongs to a Bot when its name is tagged for it
+- **Filter:** tap **Routines** (iPhone) or the toolbar filter button (iPad, Mac): **Automations**
+  (the gateway's own jobs no Bot owns), All, then each shown Bot (at most 12, as in Tasks). All is
+  chosen until another is. A gateway job belongs to a Bot when its name is tagged for it
   (`[bot:<name>]`, how the app names a Bot's routine); every other job, untagged or tagged for a
   Bot that isn't shown, is an Automation. No job is left out. `cron.manage` with the gateway's own
   profile reads the same `jobs.json` as `/api/jobs`, so a job both list shows once, as the
-  gateway's. Bots the gateway doesn't serve have no pill; a note under the list names them ("Not
+  gateway's. Bots the gateway doesn't serve aren't offered; a note under the list names them ("Not
   served by this gateway: Scout. Their routines don't run.").
 - **Rows:** the owner ("Research Buddy", "Automation") over the row. A gateway job is `TaskRow`
   and opens its detail, with its runs, as without Bot Mode; a Bot's is the Bot's Routines row
@@ -328,7 +330,7 @@ own profile (`cron.manage list` with `profile`) join them, and pills separate th
   Hermes' suggestions store. The optional [suggestions plugin](../Tools/hermes-bot-suggestions/)
   handles `command.dispatch`; Neo does not offer either suggestions slash command in the composer.
   Without the plugin or pending suggestions, the section is hidden.
-- **Past runs** (a Bot's pill, or from its row): that Bot's `RoutineRunsView`. A run opens in
+- **Past runs** (a Bot picked in the filter, or from its row): that Bot's `RoutineRunsView`. A run opens in
   Chats, read in the profile that keeps it (`RoutineBoard.chatProfile`: the run's `profile`, else
   its Bot), as Tasks opens a run.
 - One `/api/jobs` read and one `cron.manage list` per Bot per refresh, on appear, on reconnect and
@@ -342,7 +344,7 @@ gateway's own chat API: a Bot's run is kept in its own profile's store, and the 
 `_get_existing_session_or_404`).
 
 What to check: `-HERMES_OPEN tasks` against the mock shows Morning briefing and Check NAS
-backups as Automations beside Research Buddy's, Ada's and Ops's routines; Research Buddy's pill
-shows only its own, Automations only the gateway's two; a switch flips at once; Past runs → a run
+backups as Automations beside Research Buddy's, Ada's and Ops's routines; picking Research Buddy in the
+filter shows only its own, Automations only the gateway's two; a switch flips at once; Past runs → a run
 opens its chat with the reply. `POST /api/mock/ledger-source {"profile_id": "ops", "unserved":
-true}` and Check again: Ops leaves the pills and the note names it.
+true}` and Check again: Ops leaves the filter and the note names it.

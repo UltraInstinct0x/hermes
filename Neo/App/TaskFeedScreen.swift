@@ -2,8 +2,9 @@ import HermesKit
 import HermesPush
 import SwiftUI
 
-/// Tasks (`docs/neo-tasks.md`): each Bot's run log for this window's gateway. The Bot chips, the
-/// next wake, then Now, Today and Yesterday. A row opens its run's detail in place.
+/// Tasks (`docs/neo-tasks.md`): each Bot's run log for this window's gateway, filtered to one Bot from
+/// the title (iPhone) or the toolbar (iPad, Mac). The next wake, then Now, Today and Yesterday. A
+/// row opens its run's detail in place.
 struct TaskFeedScreen: View {
     let workspace: BotWorkspace
     var showsBack = false
@@ -69,7 +70,6 @@ struct TaskFeedScreen: View {
                 if workspace.roster == nil {
                     unlinked
                 } else {
-                    if model.bots.count > 1 { chips(model) }
                     // On iPhone Routines shares the nav's slot 2 with Tasks: its row heads Tasks, as
                     // the sidebar's row does on iPad and Mac (`docs/neo-interface.md`).
                     if horizontalSizeClass == .compact && !searching { routinesRow }
@@ -115,8 +115,25 @@ struct TaskFeedScreen: View {
             #endif
         }
         #if os(iOS)
-        .neoScreenHeader("Tasks", id: "tasks.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack)
+        .neoScreenHeader(id: "tasks.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
+            if model.bots.count > 1 {
+                NeoFilterTitle(title: String(localized: "Tasks"), active: chosenBotTitle(model),
+                               label: String(localized: "Filter tasks")) { botFilter(model) }
+            } else {
+                Text("Tasks")
+            }
+        } actions: {
+            EmptyView()
+        }
         #endif
+        .toolbar {
+            if model.bots.count > 1, usesToolbarFilter {
+                ToolbarItem(placement: .primaryAction) {
+                    NeoFilterToolbarMenu(isFiltered: model.chosenBot != nil, label: String(localized: "Filter tasks"),
+                                         identifier: "tasks.filter") { botFilter(model) }
+                }
+            }
+        }
         .neoComposer(workspace: workspace, place: .tasks, query: $query)
         .background(Theme.canvas)
         .navigationTitle("Tasks")
@@ -150,35 +167,30 @@ struct TaskFeedScreen: View {
         .accessibilityIdentifier("tasks.routines")
     }
 
-    private func chips(_ model: TaskFeedModel) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                chip(String(localized: "All Bots"), selected: model.chosenBot == nil) { model.chosenBot = nil }
-                ForEach(model.bots) { bot in
-                    chip(VisibleText.of(bot.title), selected: model.chosenBot == bot.name) {
-                        model.chosenBot = model.chosenBot == bot.name ? nil : bot.name
-                    }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .scrollIndicators(.hidden)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Bots")
+    /// iPad and Mac show no title to tap: the Bot filter is a toolbar button there.
+    private var usesToolbarFilter: Bool {
+        #if os(iOS)
+        horizontalSizeClass != .compact
+        #else
+        true
+        #endif
     }
 
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .foregroundStyle(selected ? Theme.canvas : Theme.primaryText)
-                .background(selected ? Theme.primaryText : Theme.secondaryText.opacity(0.12), in: Capsule())
+    private func chosenBotTitle(_ model: TaskFeedModel) -> String? {
+        guard let name = model.chosenBot else { return nil }
+        return model.bots.first { $0.name == name }.map { VisibleText.of($0.title) } ?? name
+    }
+
+    /// Which Bot's runs show: All Bots, or one.
+    private func botFilter(_ model: TaskFeedModel) -> some View {
+        Picker("Bot", selection: Binding(get: { model.chosenBot }, set: { model.chosenBot = $0 })) {
+            Text("All Bots").tag(String?.none)
+            ForEach(model.bots) { bot in
+                Text(VisibleText.of(bot.title)).tag(Optional(bot.name))
+            }
         }
-        .buttonStyle(PressableStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .pickerStyle(.inline)
+        .labelsHidden()
     }
 
     private var unlinked: some View {

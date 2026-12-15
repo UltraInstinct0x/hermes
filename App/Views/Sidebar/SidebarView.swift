@@ -169,6 +169,8 @@ struct SidebarView: View {
             .neoScreenHeader(id: "sidebar.header", enabled: isCompact) {
                 if usesChatsTitleFilter, !isSearching {
                     NeoChatsFilterTitle(workspace: workspace, only: chatFilter)
+                } else if botRoster != nil, !isSearching {
+                    NeoBotsFilterTitle(workspace: workspace)
                 } else {
                     Text(botRoster == nil ? "Chats" : "Bots")
                 }
@@ -291,9 +293,7 @@ struct SidebarView: View {
                 .modifier(SidebarRowInsets())
         }
         #endif
-        #if HERMES_NEO && os(iOS)
-        if isCompact, !isSearching, botRoster != nil { NeoListPillsRow(workspace: workspace) }
-        #else
+        #if !(HERMES_NEO && os(iOS))
         if isCompact, !isSearching, workspace.roster != nil {
             // Chats | Bots under the large title, scrolling with the list.
             SidebarModeSwitcher(mode: $workspace.sidebarMode, unread: workspace.unread)

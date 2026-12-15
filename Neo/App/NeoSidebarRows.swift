@@ -114,7 +114,8 @@ struct NeoChatsFilterTitle: View {
     }
 
     var body: some View {
-        Menu {
+        NeoFilterTitle(title: String(localized: "Chats"), active: scope == .all && only == .all ? nil : activeFilter,
+                       label: String(localized: "Filter chats")) {
             Section("Show") {
                 Picker("Show", selection: $workspace.inboxShow) {
                     ForEach(InboxShow.allCases, id: \.self) { show in
@@ -140,9 +141,23 @@ struct NeoChatsFilterTitle: View {
                 }
                 .disabled(workspace.unreadChatKeys.isEmpty)
             }
-        } label: {
+        }
+    }
+}
+
+/// A screen's title that opens its filters (`docs/neo-interface.md`, Filters): the title alone, or
+/// "Title · what's on", with a chevron. Chats, Bots, Tasks, Routines and Library use it on iPhone.
+struct NeoFilterTitle<Content: View>: View {
+    let title: String
+    /// What the filters narrow to; nil when they show everything.
+    var active: String?
+    let label: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu(content: content) {
             HStack(spacing: 6) {
-                (scope == .all && only == .all ? Text("Chats") : Text("Chats · \(activeFilter)"))
+                Text(active.map { String(localized: "\(title) · \($0)") } ?? title)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
@@ -153,106 +168,59 @@ struct NeoChatsFilterTitle: View {
             .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
-        .accessibilityLabel("Filter chats")
-        .accessibilityValue(activeFilter)
+        .accessibilityLabel(label)
+        .accessibilityValue(active ?? String(localized: "All"))
+    }
+}
+#endif
+
+/// The same filters where a screen has no title of its own to tap (iPad, Mac): a toolbar button,
+/// filled while something is filtered out.
+struct NeoFilterToolbarMenu<Content: View>: View {
+    let isFiltered: Bool
+    let label: String
+    let identifier: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu(content: content) {
+            Label(label, systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityValue(isFiltered ? String(localized: "Filtered") : String(localized: "All"))
+        .accessibilityIdentifier(identifier)
     }
 }
 
-/// The Bots list's Only filters and Mark All as Read.
-struct NeoListPillsRow: View {
+#if os(iOS)
+/// The Bots list's title on iPhone: its Only filters, each with its count, and Mark All as Read.
+struct NeoBotsFilterTitle: View {
     @Bindable var workspace: BotWorkspace
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+        let only = workspace.sidebarFilter
+        NeoFilterTitle(title: String(localized: "Bots"), active: only == .all ? nil : only.title,
+                       label: String(localized: "Filter Bots")) {
+            Section("Only") {
                 ForEach(NeoListPills.filters, id: \.self) { filter in
-                    filterPill(filter)
-                }
-                markAllRead
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-        .animation(reduceMotion ? nil : Theme.snappy, value: workspace.sidebarFilter)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Filters"))
-        .accessibilityIdentifier("inbox.pills")
-    }
-
-    private func filterPill(_ filter: InboxFilter) -> some View {
-        let isOn = workspace.sidebarFilter == filter
-        let count = workspace.sidebarCount(for: filter)
-        return Button {
-            workspace.sidebarFilter = NeoListPills.toggled(workspace.sidebarFilter, tapping: filter)
-        } label: {
-            NeoPill(isOn: isOn) {
-                Text(filter.title)
-                if count > 0 {
-                    Text("\(count)")
-                        .monospacedDigit()
-                        .foregroundStyle(isOn ? Theme.inkForeground.opacity(0.75) : Theme.secondaryText)
+                    let count = workspace.sidebarCount(for: filter)
+                    Button {
+                        workspace.sidebarFilter = NeoListPills.toggled(only, tapping: filter)
+                    } label: {
+                        Label(count > 0 ? String(localized: "\(filter.title) · \(count)") : filter.title,
+                              systemImage: only == filter ? "checkmark" : filter.symbol)
+                    }
+                    .accessibilityAddTraits(only == filter ? .isSelected : [])
+                    .accessibilityIdentifier("inbox.filter.\(filter.rawValue)")
                 }
             }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(filter.title)
-        .accessibilityValue(count > 0 ? String(localized: "\(count)") : "")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityHint(isOn ? String(localized: "Shows everything again.") : String(localized: "Shows only these."))
-        .accessibilityIdentifier("inbox.pills.\(filter.rawValue)")
-    }
-
-    private var markAllRead: some View {
-        Button {
-            markAllAsRead()
-        } label: {
-            NeoPill(isOn: false) {
-                Image(systemName: "envelope.open")
-                    .accessibilityHidden(true)
+            Section {
+                Button("Mark All as Read", systemImage: "envelope.open") {
+                    Task { await workspace.unread.markAllRead(workspace.sidebarUnreadKeys) }
+                }
+                .disabled(workspace.sidebarUnreadKeys.isEmpty)
+                .accessibilityIdentifier("inbox.filter.markRead")
             }
         }
-        .buttonStyle(.plain)
-        .disabled(workspace.sidebarUnreadKeys.isEmpty)
-        .accessibilityLabel(String(localized: "Mark All as Read"))
-        .accessibilityIdentifier("inbox.pills.markRead")
-    }
-
-    private func markAllAsRead() {
-        Task { await workspace.unread.markAllRead(workspace.sidebarUnreadKeys) }
-    }
-}
-
-/// One pill: filled with ink when on, a quiet fill otherwise.
-private struct NeoPill<Label: View>: View {
-    let isOn: Bool
-    @ViewBuilder let label: Label
-
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        HStack(spacing: 5) {
-            label
-        }
-        .font(.subheadline.weight(.medium))
-        .lineLimit(1)
-        .foregroundStyle(isOn ? Theme.inkForeground : Theme.primaryText)
-        .padding(.horizontal, 14)
-        .frame(minHeight: 36)
-        .background(Capsule().fill(isOn ? Theme.ink : Theme.controlFill))
-        .overlay {
-            if contrast == .increased, !isOn {
-                Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
-            }
-        }
-        .contentShape(Capsule())
-        .frame(minHeight: 44)
     }
 }
 

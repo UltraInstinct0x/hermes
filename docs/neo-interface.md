@@ -9,7 +9,13 @@ belong to Running. Group chats use locally known waiting requests and working me
 without subscribing to closed rooms. Search narrows the results further, and keyboard
 navigation follows that order. On iPad and Mac both tabs show the filter, its scope and
 **Clear filter** above the existing rows; Increase Contrast strengthens the filtered surface's
-edge. On iPhone Chats filters from its title, while Home leads with pending requests.
+edge. On iPhone Chats and Bots filter from their titles, while Home leads with pending requests.
+
+**Filters:** a filter that narrows the whole screen lives in its title on iPhone
+(`NeoFilterTitle`: "Tasks · Ada ▾") and in a toolbar filter button on iPad and Mac
+(`NeoFilterToolbarMenu`), both on the same state: Chats, Bots, Tasks, Routines and Library's browse.
+A filter for one section stays beside that section; Library's search keeps its pills with counts,
+since each one is a section of the results.
 
 On regular iPad and Mac the toolbar keeps the filter button in both modes. Compact Chats has
 one gateway menu (the server-rack button) and Settings beside the title, with connection status
@@ -30,12 +36,12 @@ The gateway's scheduled jobs are **Routines**, as they are inside a Bot. The sid
 ⌘K, the View menu (⇧⌘1), Search's scope, the screen's title and the built-in tool all say
 Routines. The code keeps `SidebarItem.tasks` and the `-HERMES_OPEN tasks` launch flag, so
 links and shortcuts still work. It lists every job the gateway has: without Bot Mode as
-upstream's [Tasks](tasks.md) list, with it beside each Bot's routines, with pills for Automations,
-All and each Bot ([Neo tasks](neo-tasks.md) §10).
+upstream's [Tasks](tasks.md) list, with it beside each Bot's routines, filtered from its title to Automations,
+All or one Bot ([Neo tasks](neo-tasks.md) §10).
 
 On iPad and Mac the navigation rows are Home (with Bot Mode), Needs You, then (in Bots mode) New Bot and New Group
 Chat, then Routines (`NeoSidebarRows`); on iPhone the nav's slots hold them and the list has no
-rows above its pills. **All Bots** and **Skills** sit at the bottom of the gateway
+rows above its own. **All Bots** and **Skills** sit at the bottom of the gateway
 menu, below Edit Gateways, on every device. All Bots shows only in Bots mode, where its
 row was: it opens Home. Skills opens Skills; on the Mac the menu item shows
 ⇧⌘2, which the View menu also carries. The place below Routines where Skills was is now
@@ -129,8 +135,9 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   or Scheduled Tasks. **Only** narrows that source to Unread or Running. Tap the active Only option
   again to clear it without changing the source. The title reflects the active choices, and filtered
   chats use the same rows as the unfiltered list. Mark All as Read stays in the menu. For pending
-  requests, open **Needs You** in the bottom navigation. The Bots list keeps its own Only pills and
-  Mark All as Read (`NeoListPillsRow`).
+  requests, open **Needs You** in the bottom navigation. Bots filters the same way from its
+  title (`NeoBotsFilterTitle`): Only Unread, Needs You or Running, each with its count, and Mark All
+  as Read.
 - **Global Composer:** Home, Tasks, Library, Needs You, Board, Projects, Skills and Routines use the
   same "Search or ask" field (`NeoSearchOrAskPill`). The Composer stays visible when you scroll.
   Scroll down and the current tab's icon slides and resizes into the spot to the left of the
@@ -206,9 +213,9 @@ Deviations from the navigation rules board (drawn → this build → what unlock
 | Drawn | This build | Unlocked by |
 |---|---|---|
 | ~~Library in slot 3, its default~~ | Fixed: Library, Board, Projects and Skills; Library is the default | — |
-| ~~No Chats \| Bots switch; filters as chips~~ | Fixed: slot 1's pin is the switch, the filters are pills | — |
+| ~~No Chats \| Bots switch; filters as chips~~ | Fixed: slot 1's pin is the switch, the filters are in the title | — |
 | ~~Search in Library~~ | Fixed: Library's search; the chat list's composer shows its results and hands them over on a tap | — |
-| ~~Library's pills: All, Media, Artifacts, Files, Links; Any Bot and Any chat menus~~ | Fixed ([Neo library](neo-library.md) §1); the chat list's search keeps its own filters before the kinds | — |
+| ~~Library's pills: All, Media, Artifacts, Files, Links; Any Bot and Any chat menus~~ | Fixed ([Neo library](neo-library.md) §1), now in Library's title; the chat list's search keeps its own filters before the kinds | — |
 | ~~Library's search in a composer at the bottom~~ | Fixed: the shared Composer above the nav | — |
 | ~~Each slot keeps its own stack~~ | Fixed: one stack per slot (`NeoNavStacks`) | — |
 | Stacks restored with `SceneStorage` | Kept while the app runs; a relaunch opens the window's last screen in its slot | Per-slot `SceneStorage` |

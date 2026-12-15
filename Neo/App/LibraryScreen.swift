@@ -64,11 +64,6 @@ struct LibraryScreen: View {
                     open(pick)
                 }
             } else {
-                LibraryScopeChips(scope: $library.scope, workspace: workspace, place: .browse,
-                                  counts: [:], chatCount: nil)
-                    .modifier(SidebarRowInsets())
-                LibraryFilterMenus(workspace: workspace, library: library)
-                    .modifier(SidebarRowInsets())
                 browse
             }
             #if os(iOS)
@@ -76,10 +71,33 @@ struct LibraryScreen: View {
             #endif
         }
         #if os(iOS)
-        .neoScreenHeader("Library", id: "library.header", enabled: isCompact, showsBack: showsBack) {
+        .neoScreenHeader(id: "library.header", enabled: isCompact, showsBack: showsBack) {
+            if library.isSearching {
+                Text("Library")
+            } else {
+                NeoFilterTitle(title: String(localized: "Library"), active: LibraryBrowseFilter.active(library, workspace: workspace),
+                               label: String(localized: "Filter Library")) {
+                    LibraryBrowseFilter(workspace: workspace, library: library)
+                }
+            }
+        } actions: {
+            if !library.isSearching {
+                LibraryLayoutToggle(layout: $library.layout).labelStyle(NeoHeaderIconLabelStyle())
+            }
             NeoInlineGatewayActions(workspace: workspace, identifier: "library")
         }
         #endif
+        .toolbar {
+            if !isCompact, !library.isSearching {
+                ToolbarItem(placement: .primaryAction) {
+                    NeoFilterToolbarMenu(isFiltered: LibraryBrowseFilter.active(library, workspace: workspace) != nil,
+                                         label: String(localized: "Filter Library"), identifier: "library.filter") {
+                        LibraryBrowseFilter(workspace: workspace, library: library)
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) { LibraryLayoutToggle(layout: $library.layout) }
+            }
+        }
         .neoComposer(workspace: workspace, place: .library, query: $library.query)
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -194,113 +212,74 @@ struct LibraryScreen: View {
     }
 }
 
-/// The Any Bot and Any chat menus under the pills: what Library shows narrows to one Bot, one chat,
-/// or both.
-struct LibraryFilterMenus: View {
+/// Library's browse filters (`docs/neo-library.md` §1), in its title on iPhone and a toolbar button
+/// on iPad and Mac: Show (All or one kind), then one Bot, then one chat.
+struct LibraryBrowseFilter: View {
     let workspace: BotWorkspace
     @Bindable var library: LibraryModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            Menu {
-                Button {
-                    library.filter = LibraryFilter()
-                } label: {
-                    selectable(String(localized: "Any Bot"), selected: library.filter.profile == nil)
+        Section("Show") {
+            Picker("Show", selection: $library.scope) {
+                ForEach(LibraryScope.offered(.browse), id: \.self) { scope in
+                    Text(scope.title).tag(scope)
                 }
-                ForEach(LibraryFilter.profiles(in: library.allItems), id: \.self) { profile in
-                    Button {
-                        library.filter = LibraryFilter(profile: profile)
-                    } label: {
-                        selectable(LibraryLine.botName(profile, workspace: workspace), selected: library.filter.profile == profile)
-                    }
-                }
-            } label: {
-                chip(library.filter.profile.map { LibraryLine.botName($0, workspace: workspace) } ?? String(localized: "Any Bot"),
-                     on: library.filter.profile != nil)
             }
-            .accessibilityIdentifier("library.filter.bot")
-            Menu {
-                Button {
-                    library.filter.chatKey = nil
-                } label: {
-                    selectable(String(localized: "Any chat"), selected: library.filter.chatKey == nil)
-                }
-                ForEach(LibraryFilter.chats(in: library.allItems, profile: library.filter.profile), id: \.key) { chat in
-                    Button {
-                        library.filter.chatKey = chat.key
-                    } label: {
-                        selectable(LibraryLine.chatName(chat.title), selected: library.filter.chatKey == chat.key)
-                    }
-                }
-            } label: {
-                chip(chosenChat ?? String(localized: "Any chat"), on: library.filter.chatKey != nil)
-            }
-            .accessibilityIdentifier("library.filter.chat")
-            Spacer(minLength: 0)
-            LibraryLayoutToggle(layout: $library.layout, inFilterBar: true)
+            .pickerStyle(.inline)
+            .labelsHidden()
         }
-        .menuIndicator(.hidden)
-        .padding(.bottom, 2)
+        Section("Bot") {
+            Picker("Bot", selection: Binding(get: { library.filter.profile },
+                                             set: { library.filter = LibraryFilter(profile: $0) })) {
+                Text("Any Bot").tag(String?.none)
+                ForEach(LibraryFilter.profiles(in: library.allItems), id: \.self) { profile in
+                    Text(LibraryLine.botName(profile, workspace: workspace)).tag(Optional(profile))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        Section {
+            Picker(selection: $library.filter.chatKey) {
+                Text("Any chat").tag(String?.none)
+                ForEach(LibraryFilter.chats(in: library.allItems, profile: library.filter.profile), id: \.key) { chat in
+                    Text(LibraryLine.chatName(chat.title)).tag(Optional(chat.key))
+                }
+            } label: {
+                Label(chosenChat ?? String(localized: "Any chat"), systemImage: "bubble.left")
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("library.filter.chat")
+        }
+    }
+
+    /// What the title names after "Library": the kind, Bot and chat picked, or nil for everything.
+    static func active(_ library: LibraryModel, workspace: BotWorkspace) -> String? {
+        var parts: [String] = []
+        if library.scope != .all, LibraryScope.offered(.browse).contains(library.scope) { parts.append(library.scope.title) }
+        if let profile = library.filter.profile { parts.append(LibraryLine.botName(profile, workspace: workspace)) }
+        if let key = library.filter.chatKey {
+            parts.append(LibraryLine.chatName(library.allItems.first { $0.chatKey == key }?.chatTitle))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     private var chosenChat: String? {
         guard let key = library.filter.chatKey else { return nil }
         return LibraryLine.chatName(library.allItems.first { $0.chatKey == key }?.chatTitle)
     }
-
-    @ViewBuilder
-    private func selectable(_ title: String, selected: Bool) -> some View {
-        if selected {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
-        }
-    }
-
-    private func chip(_ title: String, on: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(title).lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.caption2.weight(.bold))
-                .accessibilityHidden(true)
-        }
-        .font(.subheadline.weight(on ? .semibold : .medium))
-        .foregroundStyle(on ? Theme.inkForeground : Theme.primaryText)
-        .padding(.horizontal, 12)
-        .frame(height: 34)
-        .background(on ? Theme.ink : Theme.controlFill, in: Capsule())
-        .frame(minHeight: 44)
-        .contentShape(Capsule())
-    }
 }
 
 private struct LibraryLayoutToggle: View {
     @Binding var layout: LibraryViewLayout
-    var inFilterBar = false
 
     private var label: LocalizedStringKey { layout == .grid ? "Show as list" : "Show as grid" }
     private var symbol: String { layout == .grid ? "list.bullet" : "square.grid.2x2" }
 
     var body: some View {
-        Group {
-            if inFilterBar {
-                Button(action: toggle) {
-                    Image(systemName: symbol)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.primaryText)
-                        .frame(width: 34, height: 34)
-                        .background(Theme.controlFill, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button(label, systemImage: symbol, action: toggle)
-            }
-        }
-        .accessibilityLabel(Text(label))
-        .accessibilityIdentifier("library.layoutToggle")
+        Button(label, systemImage: symbol, action: toggle)
+            .accessibilityLabel(Text(label))
+            .accessibilityIdentifier("library.layoutToggle")
     }
 
     private func toggle() {
