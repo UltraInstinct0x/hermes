@@ -11,6 +11,7 @@ struct LibraryPreviewTests {
         }
         #expect(source(.artifact, "html", "artifact") == .web(svg: false))
         #expect(source(.artifact, "python", "artifact") == .text(separator: nil))
+        #expect(source(.file, "html", "/files/report.html")?.maxBytes == 2 * 1024 * 1024)
         #expect(source(.file, "svg", "/files/diagram.svg") == .web(svg: true))
         #expect(source(.file, "pdf", "/files/report.pdf")?.maxBytes == 2 * 1024 * 1024)
         #expect(source(.file, "csv", "~/report.csv") == .text(separator: ","))
@@ -76,6 +77,60 @@ struct LibraryPreviewTests {
         #expect(try await client.libraryPreviewData("/page.html", profile: "writer", maxBytes: 128) == body)
         #expect(try await client.libraryPreviewData("/oversized.html", profile: "writer", maxBytes: 16) == nil)
         #expect(server.requests.map { $0.split(separator: " ").first } == ["HEAD", "GET", "HEAD", "GET"])
+    }
+}
+
+@Suite("Library link metadata")
+struct LibraryLinkMetadataTests {
+    private let page = URL(string: "https://example.com/articles/guide.html")!
+
+    @Test func prefersOpenGraphAndAppleTouchIcon() {
+        let metadata = LibraryLinkMetadata(html: """
+            <head>
+            <meta name="twitter:title" content="Twitter title">
+            <meta content='A &amp; B &#x26C4;' PROPERTY='og:title'>
+            <title>Page title</title>
+            <meta name=twitter:image content=/twitter.png>
+            <META PROPERTY=og:image content="../images/cover.png?q=1&amp;size=large">
+            <link rel="shortcut icon" href="/favicon.ico">
+            <link href='icons/touch.png' rel='apple-touch-icon'>
+            </head>
+            """, pageURL: page)
+        #expect(metadata.title == "A & B ⛄")
+        #expect(metadata.imageURL?.absoluteString == "https://example.com/images/cover.png?q=1&size=large")
+        #expect(metadata.iconURL?.absoluteString == "https://example.com/articles/icons/touch.png")
+    }
+
+    @Test func usesEquivalentMetadataWhenHigherPriorityURLsAreUnsafe() {
+        let metadata = LibraryLinkMetadata(html: """
+            <head>
+            <!-- <meta property="og:title" content="Not a title"> -->
+            <script>let markup = '<meta property="og:title" content="Not a title">';</script>
+            <meta property="og:image" content="file:///image.png">
+            <meta name="twitter:image" content="//static.example.com/card.png">
+            <link rel="apple-touch-icon" href="data:image/png,a">
+            <link rel="SHORTCUT ICON" href="favicon.ico">
+            <title>Fallback &lt;title&gt;</title>
+            </head>
+            <meta property="og:title" content="Ignored after the head">
+            """, pageURL: page)
+        #expect(metadata.title == "Fallback <title>")
+        #expect(metadata.imageURL?.absoluteString == "https://static.example.com/card.png")
+        #expect(metadata.iconURL?.absoluteString == "https://example.com/articles/favicon.ico")
+    }
+
+    @Test func emptyOrUnusableMetadataHasNoPreview() {
+        for html in ["", """
+            <title>  </title>
+            <meta property="og:image" content="javascript:alert(1)">
+            <meta name="twitter:image" content="https://user@example.com/card.png">
+            <link rel="icon" href="hermesapp://library">
+            """] {
+            let metadata = LibraryLinkMetadata(html: html, pageURL: page)
+            #expect(metadata.title == nil)
+            #expect(metadata.imageURL == nil)
+            #expect(metadata.iconURL == nil)
+        }
     }
 }
 
@@ -432,6 +487,8 @@ struct LibraryQueryTests {
         let report = previewItem(.file, format: "PDF", ref: "report.pdf", at: 50)
         let entries = items + [readme, report]
         #expect(LibraryQuery.fileCategories(in: entries) == [.documents, .markdown])
+        let page = previewItem(.file, format: "html", ref: "report.html", at: 30)
+        #expect(LibraryQuery.fileCategories(in: entries + [page]) == [.code, .documents, .markdown])
         #expect(LibraryQuery.fileCategories(in: []).isEmpty)
         #expect(LibraryQuery.files(in: nil, from: entries) == [report, readme, items[2]])
         #expect(LibraryQuery.files(in: .documents, from: entries) == [report, items[2]])

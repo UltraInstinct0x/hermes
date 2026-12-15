@@ -35,7 +35,7 @@ Neo renders `MEDIA:` file references and `::preview` HTML pages as cards in a re
 
 ### Library and Tasks
 
-**Library** collects media, artifacts, files and links from past chats in one searchable view, with in-memory previews for HTML/SVG artifacts and files, PDFs, code/tables, and rich web link metadata. Narrow the collection by Bot or chat and reopen items from their source. [Library details](docs/neo-library.md)
+**Library** collects media, artifacts, files and links from past chats in one searchable view. HTML and SVG snapshots, PDF thumbnails and rich web link previews are available in both cards and list rows. Files → See All puts Code first. Narrow the collection by Bot or chat and reopen items from their source. [Library details](docs/neo-library.md)
 
 ![Library on Mac showing media, artifacts and files indexed from Bot chats](docs/neo-media/library.webp)
 

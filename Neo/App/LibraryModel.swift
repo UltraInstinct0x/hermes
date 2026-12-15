@@ -157,6 +157,7 @@ final class LibraryModel {
 
     func refreshFromPull() async {
         previews.invalidateFiles()
+        previews.retryLinks()
         await refresh()
     }
 
