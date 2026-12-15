@@ -30,12 +30,12 @@ struct NeoNavStacksTests {
     @Test func aProjectBoardAndUnpinnedSkillsKeepTheComposer() {
         var stacks = NeoNavStacks()
         stacks.show(.project("p"), parentProject: nil, root: root)
-        #expect(stacks.page?.showsGlobalComposer == false)
+        #expect(stacks.page?.showsGlobalComposer == true)
         stacks.reselected(.board("p"), parentProject: nil)
         #expect(stacks.page?.selection == .board("p"))
         #expect(stacks.page?.showsGlobalComposer == true)
         stacks.reselected(.project("p"), parentProject: nil)
-        #expect(stacks.page?.showsGlobalComposer == false)
+        #expect(stacks.page?.showsGlobalComposer == true)
 
         stacks.show(.skills, parentProject: nil, root: libraryRoot)
         #expect(stacks.current == .three)
@@ -463,7 +463,7 @@ struct NeoListTests {
         #expect(header.isVisible)
     }
 
-    @Test func compactComposerShortcutsAndAttachmentTargetsFollowTheOpenScreen() {
+    @Test func compactComposerShortcutsAndTargetsFollowTheOpenScreen() {
         typealias Place = NeoSearchOrAsk.Place
         let shortcuts: [Place: NeoSearchOrAsk.Shortcut] = [
             .home: .chatCreation, .chats: .chatCreation, .board: .newCard,
@@ -473,15 +473,40 @@ struct NeoListTests {
             #expect(place.composerShortcut == shortcuts[place])
             switch place {
             case .chats:
-                #expect(place.attachmentTarget(hasDefaultBot: true) == .newChat)
-                #expect(place.attachmentTarget(hasDefaultBot: false) == .newChat)
+                #expect(place.composerTarget(hasDefaultBot: true) == .newChat)
+                #expect(place.composerTarget(hasDefaultBot: false) == .newChat)
             case .tasks, .needsYou:
-                #expect(place.attachmentTarget(hasDefaultBot: true) == .managementChat)
-                #expect(place.attachmentTarget(hasDefaultBot: false) == nil)
+                #expect(place.composerTarget(hasDefaultBot: true) == .managementChat)
+                #expect(place.composerTarget(hasDefaultBot: false) == nil)
             case .home, .library, .board, .projects, .skills, .routines:
-                #expect(place.attachmentTarget(hasDefaultBot: true) == .botChat)
-                #expect(place.attachmentTarget(hasDefaultBot: false) == .newChat)
+                #expect(place.composerTarget(hasDefaultBot: true) == .botChat)
+                #expect(place.composerTarget(hasDefaultBot: false) == .newChat)
             }
+        }
+    }
+
+    @Test func anOpenProjectTargetsItsOwnNewChatWithOrWithoutADefaultBot() {
+        for hasDefaultBot in [true, false] {
+            let target = NeoSearchOrAsk.Place.projects.composerTarget(hasDefaultBot: hasDefaultBot, projectID: "neo")
+            #expect(target == .projectChat("neo"))
+            #expect(target?.supportsModelPicker == true)
+        }
+        #expect(NeoNavStacks.Page(selection: .project("neo")).showsGlobalComposer)
+        #expect(!NeoNavStacks.Page(selection: nil, parentProject: "neo").showsGlobalComposer)
+    }
+
+    @Test func onlyNewSessionsOfferTheModelPicker() {
+        #expect(NeoSearchOrAsk.ComposerTarget.newChat.supportsModelPicker)
+        #expect(NeoSearchOrAsk.ComposerTarget.managementChat.supportsModelPicker)
+        #expect(!NeoSearchOrAsk.ComposerTarget.botChat.supportsModelPicker)
+    }
+
+    @Test func collapsedComposerOnlyKeepsItsBackdropWithIncreaseContrast() {
+        #expect(!NeoNavPresentation.collapsed.showsComposerBackdrop(increaseContrast: false))
+        #expect(NeoNavPresentation.collapsed.showsComposerBackdrop(increaseContrast: true))
+        for presentation in [NeoNavPresentation.expanded, .hidden] {
+            #expect(presentation.showsComposerBackdrop(increaseContrast: false))
+            #expect(presentation.showsComposerBackdrop(increaseContrast: true))
         }
     }
 

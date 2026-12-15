@@ -2599,7 +2599,9 @@ final class ConversationModel: Identifiable {
                 // Bot Chats don't reset: they compact, and the note says why (`compactBotChat`).
                 start(text: "/new", images: [], files: [])
             } else {
-                workspace?.startNewChat(title: hasArgument ? argument : nil)
+                let projectID = sessionID == nil ? placement?.projectID : nil
+                let fromHome = projectID != nil && workspace?.navigation.parentProject == projectID
+                workspace?.startNewChat(inProject: projectID, fromHome: fromHome, title: hasArgument ? argument : nil)
             }
             return
         case "compress" where isBotChat:

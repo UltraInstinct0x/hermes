@@ -305,7 +305,8 @@ def test_a_partly_answered_timeout_is_not_unanswered(rules, statuses):
     assert hits == []
 
 
-def test_without_the_agent_redactor_the_subject_stays_out(rules):
+def test_without_the_agent_redactor_the_subject_stays_out(rules, monkeypatch):
+    monkeypatch.setattr(rules, "agent_redactor", lambda: None)  # as outside the Agent
     engine, _ = make(rules, ENFORCE)
     assert engine.redact is None
     send = {"toolName": "send_email", "arguments": {"recipients": {"to": "ana@example.test"}, "subject": "token"}}

@@ -7,9 +7,9 @@ import UIKit
 
 extension View {
     func neoComposer(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, query: Binding<String>,
-                     observesScroll: Bool = true, create: (() -> Void)? = nil) -> some View {
+                     projectID: String? = nil, observesScroll: Bool = true, create: (() -> Void)? = nil) -> some View {
         modifier(NeoComposerChrome(workspace: workspace, place: place, query: query, observesScroll: observesScroll,
-                                   create: create))
+                                   projectID: projectID, create: create))
     }
 }
 
@@ -18,6 +18,7 @@ private struct NeoComposerChrome: ViewModifier {
     let place: NeoSearchOrAsk.Place
     @Binding var query: String
     let observesScroll: Bool
+    let projectID: String?
     let create: (() -> Void)?
     @FocusState private var focused: Bool
     #if os(iOS)
@@ -41,7 +42,7 @@ private struct NeoComposerChrome: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let chrome {
                     NeoCompactComposer(workspace: workspace, place: place, text: $query,
-                                       focused: $focused, chrome: chrome, create: create)
+                                       focused: $focused, chrome: chrome, projectID: projectID, create: create)
                 }
             }
             .onDisappear {
@@ -113,10 +114,10 @@ private struct NeoComposerChrome: ViewModifier {
     private var pill: some View {
         #if os(iOS)
         NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused,
-                           keyboardIsUp: keyboardIsUp)
+                           keyboardIsUp: keyboardIsUp, projectID: projectID)
             .frame(maxWidth: 660)
         #else
-        NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused)
+        NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused, projectID: projectID)
             .frame(maxWidth: 660)
         #endif
     }
@@ -171,9 +172,11 @@ struct NeoCompactComposer: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     let chrome: NeoNavChrome
+    var projectID: String? = nil
     var create: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     private var metrics = NeoCompactComposerMetrics()
 
     var body: some View {
@@ -184,15 +187,17 @@ struct NeoCompactComposer: View {
                         .transition(.identity)
                 }
                 NeoSearchOrAskPill(workspace: workspace, place: place, text: $text, focused: focused,
-                                   isCompact: true, keyboardIsUp: chrome.presentation == .hidden, create: create)
+                                   isCompact: true, keyboardIsUp: chrome.presentation == .hidden, projectID: projectID, create: create)
             }
             .padding(.horizontal, chrome.presentation == .expanded
                      ? Self.horizontalPadding + (metrics.rowHeight + Self.spacing) / 2 + ComposerSizing.compactControlInset
                      : Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
             .background {
-                NeoBottomSurface()
-                    .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
+                if chrome.presentation.showsComposerBackdrop(increaseContrast: contrast == .increased) {
+                    NeoBottomSurface()
+                        .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
+                }
             }
             .animation(reduceMotion ? nil : Theme.snappy, value: chrome.presentation)
             .transition(.identity)
@@ -216,6 +221,7 @@ struct NeoSearchOrAskPill: View {
     var focused: FocusState<Bool>.Binding
     var isCompact = false
     var keyboardIsUp = false
+    let projectID: String?
     var create: (() -> Void)? = nil
     #if os(iOS)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -233,18 +239,29 @@ struct NeoSearchOrAskPill: View {
 
     init(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, text: Binding<String>,
          focused: FocusState<Bool>.Binding, isCompact: Bool = false, keyboardIsUp: Bool = false,
-         create: (() -> Void)? = nil) {
+         projectID: String? = nil, create: (() -> Void)? = nil) {
         self.workspace = workspace
         self.place = place
         _text = text
         self.focused = focused
         self.isCompact = isCompact
         self.keyboardIsUp = keyboardIsUp
+        self.projectID = projectID
         self.create = create
     }
 
     private var defaultBot: BotProfile? {
-        place == .chats ? nil : workspace.roster?.defaultBot
+        place == .chats || projectID != nil ? nil : workspace.roster?.defaultBot
+    }
+
+    private var target: NeoSearchOrAsk.ComposerTarget? {
+        place.composerTarget(hasDefaultBot: defaultBot != nil, projectID: projectID)
+    }
+
+    private var modelConversation: ConversationModel? {
+        guard let target, target.supportsModelPicker else { return nil }
+        if case .projectChat(let id) = target { return workspace.projectDraft(for: id) }
+        return workspace.draft
     }
     private var showsNew: Bool { isCompact || place == .home || place == .chats }
     private var hasSendInput: Bool {
@@ -261,6 +278,7 @@ struct NeoSearchOrAskPill: View {
         return !hasSendInput && (isCompact || !place.opensManagementChat)
     }
     private var prompt: LocalizedStringKey {
+        if case .projectChat = target { return "Start a chat in this project" }
         if let defaultBot { return "Search or ask \(defaultBot.title)" }
         return "Search or ask Hermes"
     }
@@ -278,7 +296,7 @@ struct NeoSearchOrAskPill: View {
                     .padding(10)
                     .composerSurface(sizing: sizing)
             }
-            controls
+            composerControls
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: showsDictate)
         .animation(reduceMotion ? nil : Theme.snappy, value: dictation.isActive)
@@ -290,8 +308,26 @@ struct NeoSearchOrAskPill: View {
         .onChange(of: workspace.id) { cancelDictation() }
         .onDisappear(perform: cancelDictation)
         #else
-        controls
+        composerControls
         #endif
+    }
+
+    private var composerControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let conversation = modelConversation {
+                HStack {
+                    ModelPickerButton(conversation: conversation, workspace: workspace)
+                    if case .projectChat = target {
+                        EffortMenu(conversation: conversation, workspace: workspace)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 4)
+            }
+            controls
+        }
+        .padding(isCompact ? ComposerSizing.compactControlInset : 0)
+        .composerSurface(sizing: sizing)
     }
 
     private var controls: some View {
@@ -364,8 +400,6 @@ struct NeoSearchOrAskPill: View {
         #if os(iOS)
         .frame(minHeight: isCompact ? metrics.rowHeight - 2 * ComposerSizing.compactControlInset : nil)
         #endif
-        .padding(isCompact ? ComposerSizing.compactControlInset : 0)
-        .composerSurface(sizing: sizing)
     }
 
     private var searchField: some View {
@@ -418,12 +452,14 @@ struct NeoSearchOrAskPill: View {
     #endif
 
     private var canSend: Bool {
+        if case .projectChat = target { return workspace.roster?.isConnected == true || workspace.client != nil }
         if place == .chats { return true }
         if let roster = workspace.roster { return defaultBot != nil && roster.isConnected }
         return !place.opensManagementChat
     }
 
     private var sendHint: String {
+        if case .projectChat = target { return String(localized: "Send starts a new chat in this project.") }
         if place == .chats { return String(localized: "Searches chats and Library as you type. Send starts a new chat.") }
         if place.onlyAsks && place != .skills { return String(localized: "Send asks the default Bot.") }
         if place.opensManagementChat {
@@ -454,25 +490,24 @@ struct NeoSearchOrAskPill: View {
     }
 
     #if os(iOS)
-    private var attachmentTarget: NeoSearchOrAsk.AttachmentTarget? {
-        place.attachmentTarget(hasDefaultBot: defaultBot != nil)
-    }
-
     private struct CatalogRequest: Equatable {
         let gateway: UUID
         let profile: String?
     }
 
-    private func attachmentProfile(for target: NeoSearchOrAsk.AttachmentTarget) -> String? {
-        target == .newChat ? workspace.bot.profileName : defaultBot?.name
+    private func attachmentProfile(for target: NeoSearchOrAsk.ComposerTarget) -> String? {
+        switch target {
+        case .newChat, .projectChat: workspace.bot.profileName
+        case .botChat, .managementChat: defaultBot?.name
+        }
     }
 
     private var compactMenu: some View {
-        let request = workspace.roster?.isConnected == true ? attachmentTarget.map {
+        let request = workspace.roster?.isConnected == true ? target.map {
             CatalogRequest(gateway: workspace.id, profile: attachmentProfile(for: $0))
         } : nil
         return Menu {
-            if let target = attachmentTarget {
+            if let target {
                 let usesGateway = target == .botChat || workspace.roster?.isConnected == true
                 let profile = attachmentProfile(for: target)
                 NeoComposerMenuItems(
@@ -515,7 +550,9 @@ struct NeoSearchOrAskPill: View {
         case .newCard:
             Button("New Card", systemImage: "plus") { create?() }.disabled(create == nil)
         case .newProject:
-            Button("New Project", systemImage: "plus") { workspace.projects.editing = .new(folder: nil) }
+            if projectID == nil {
+                Button("New Project", systemImage: "plus") { workspace.projects.editing = .new(folder: nil) }
+            }
         case .newAutomation:
             if let create {
                 Button("New Automation", systemImage: "plus", action: create)
@@ -526,22 +563,8 @@ struct NeoSearchOrAskPill: View {
     }
 
     private func openAttachment(_ action: NeoComposerAction) {
-        guard let target = attachmentTarget else { return }
+        guard let target, let conversation = openChat(for: target) else { return }
         focused.wrappedValue = false
-        let conversation: ConversationModel
-        switch target {
-        case .newChat:
-            workspace.startNewChat()
-            conversation = workspace.draft
-        case .botChat:
-            guard let roster = workspace.roster, let defaultBot else { return }
-            workspace.sidebarMode = .bots
-            workspace.pick(.bot(defaultBot.name))
-            conversation = roster.conversation(for: defaultBot.name)
-        case .managementChat:
-            guard let defaultBot else { return }
-            conversation = workspace.startManagementChat(profile: defaultBot.name)
-        }
         if action == .skills || action == .commands {
             guard conversation.draft.isEmpty, conversation.draftCommand == nil else {
                 workspace.composerFocusRequest = conversation.id
@@ -549,10 +572,34 @@ struct NeoSearchOrAskPill: View {
             }
         } else if conversation.draft.isEmpty, conversation.draftCommand == nil {
             conversation.draft = NeoSearchOrAsk.message(text) ?? ""
+            if case .projectChat = target { text = "" }
         }
         conversation.neoComposerAction = action
     }
     #endif
+
+    private func openChat(for target: NeoSearchOrAsk.ComposerTarget) -> ConversationModel? {
+        switch target {
+        case .newChat:
+            workspace.startNewChat()
+            return workspace.draft
+        case .projectChat(let id):
+            let projectDraft = workspace.projectDraft(for: id)
+            workspace.sidebarMode = .chats
+            workspace.startNewChat(inProject: id, fromHome: true)
+            workspace.draft.pickModel(projectDraft.model)
+            workspace.draft.reasoningEffort = projectDraft.reasoningEffort
+            return workspace.draft
+        case .botChat:
+            guard let roster = workspace.roster, let defaultBot else { return nil }
+            workspace.sidebarMode = .bots
+            workspace.pick(.bot(defaultBot.name))
+            return roster.conversation(for: defaultBot.name)
+        case .managementChat:
+            guard let defaultBot else { return nil }
+            return workspace.startManagementChat(profile: defaultBot.name)
+        }
+    }
 
     private var newIcon: some View {
         Image(systemName: "plus")
@@ -573,33 +620,29 @@ struct NeoSearchOrAskPill: View {
             return
         }
         #endif
-        guard let message = NeoSearchOrAsk.message(text) else { return }
+        guard let target, let message = NeoSearchOrAsk.message(text) else { return }
         text = ""
         focused.wrappedValue = false
-        if let roster = workspace.roster, let defaultBot {
-            if place.opensManagementChat {
-                workspace.openManagementChat(message, profile: defaultBot.name)
+        guard let chat = openChat(for: target) else { return }
+        switch target {
+        case .botChat, .managementChat:
+            chat.sendComposerText(message)
+        case .newChat, .projectChat:
+            if place == .library, !chat.draft.isEmpty || !chat.attachments.isEmpty || !chat.files.isEmpty
+                || !chat.skills.isEmpty || chat.draftCommand != nil || !chat.replyingTo.isEmpty {
+                chat.sendComposerText(message)
             } else {
-                workspace.sidebarMode = .bots
-                workspace.pick(.bot(defaultBot.name))
-                roster.conversation(for: defaultBot.name).sendComposerText(message)
-            }
-        } else {
-            workspace.startNewChat()
-            let draft: ConversationModel = workspace.draft
-            if place == .library, !draft.draft.isEmpty || !draft.attachments.isEmpty || !draft.files.isEmpty
-                || !draft.skills.isEmpty || draft.draftCommand != nil || !draft.replyingTo.isEmpty {
-                draft.sendComposerText(message)
-            } else {
-                draft.draft = message
-                draft.send()
+                chat.draft = message
+                chat.send()
             }
         }
     }
 
     private func talk() {
         focused.wrappedValue = false
-        if let defaultBot {
+        if let target, case .projectChat = target {
+            _ = openChat(for: target)
+        } else if let defaultBot {
             workspace.sidebarMode = .bots
             workspace.pick(.bot(defaultBot.name))
         } else {
