@@ -109,7 +109,8 @@ there is no second inbox and nothing about them is kept on the device.
   showing all its text and, for a file or link, where it lives (`FocusLine`). What's behind the
   line stays open; what's ahead stays compact. Things close again only out of sight: below the
   visible area as you scroll back up (never at the end of the list), and above it, under the
-  header, once the scroll stops and what opened has finished moving. What closes above closes
+  header, once the scroll stops and what opened has finished moving; above, a card closes once
+  all of it is out of sight, and its details with it. What closes above closes
   without animation and the scroll moves up by its height, so opening and closing never move what
   you're reading. Scrolled back into view from the top it stays compact until it goes below the
   line and comes back up past it. While scrolling slower than 400 points a second the line moves

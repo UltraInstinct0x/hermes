@@ -624,9 +624,11 @@ extension EnvironmentValues {
 extension View {
     /// Opens a card or detail when its top scrolls up past the focus line, and closes it once it's
     /// out of sight: below the visible area as the person scrolls back up, or above it once the
-    /// scroll stops. A tap still opens or closes it in between. `keepOpen` holds it open while the person is using it.
-    func needsYouFollowsFocus(_ expanded: Binding<Bool>, keepOpen: Bool = false) -> some View {
-        modifier(NeedsYouFollowsFocus(expanded: expanded, keepOpen: keepOpen))
+    /// scroll stops. A tap still opens or closes it in between. A detail passes `closesAbove: false`:
+    /// next to a taller card in its row, closing it would move the rest of its card without
+    /// changing the list's height, so the scroll couldn't make up for it. `keepOpen` holds it open while the person is using it.
+    func needsYouFollowsFocus(_ expanded: Binding<Bool>, keepOpen: Bool = false, closesAbove: Bool = true) -> some View {
+        modifier(NeedsYouFollowsFocus(expanded: expanded, keepOpen: keepOpen, closesAbove: closesAbove))
     }
 }
 
@@ -641,6 +643,7 @@ private final class NeedsYouFocusPlace {
 private struct NeedsYouFollowsFocus: ViewModifier {
     @Binding var expanded: Bool
     let keepOpen: Bool
+    let closesAbove: Bool
 
     @Environment(\.needsYouFocus) private var focus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -666,7 +669,7 @@ private struct NeedsYouFollowsFocus: ViewModifier {
     private func follow(_ focus: NeedsYouFocus, top: CGFloat) {
         if focus.closesAbove {
             // Out of sight, so it closes at once; the hub moves the scroll by what closed.
-            guard expanded, !keepOpen, let bottom = place.bottom,
+            guard closesAbove, expanded, !keepOpen, let bottom = place.bottom,
                   FocusLine.collapsesAbove(bottom: bottom, visibleTop: focus.visibleTop) else { return }
             expanded = false
             return
@@ -692,7 +695,7 @@ struct NeedsYouFocusDetail<Content: View>: View {
 
     var body: some View {
         content(focus == nil ? outside : open || openedByHand)
-            .needsYouFollowsFocus($open)
+            .needsYouFollowsFocus($open, closesAbove: false)
     }
 }
 
