@@ -20,14 +20,18 @@ struct NeoHome: View {
     /// Prototype: how many of a Bot's chats its row lists; Show More adds to it.
     @State private var shownChats: [String: Int] = [:]
     @State private var openedRun: String?
+    /// Prototype: the waiting item docked above the Composer, answered by its Send.
+    @State private var docked: NeoAsk?
     @Environment(\.calendar) private var calendar
 
-    private var searching: Bool { NeoSearchOrAsk.message(query) != nil }
+    private var searching: Bool { docked == nil && NeoSearchOrAsk.message(query) != nil }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                NeedsYouHub(workspace: workspace, pendingQuery: query)
+                if !searching {
+                    NeoAttentionList(workspace: workspace, limit: 3, docked: $docked) { openedRun = $0 }
+                }
                 runningNow
                 botsHeader
                 if !roster.hasLoaded {
@@ -64,12 +68,17 @@ struct NeoHome: View {
             #endif
         }
         #if os(iOS)
-        .neoScreenHeader("Inbox", id: "neoHome.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
+        .neoScreenHeader("Home", id: "neoHome.header", enabled: horizontalSizeClass == .compact, showsBack: showsBack) {
             NeoInlineGatewayActions(workspace: workspace, identifier: "neoHome")
         }
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .neoComposer(workspace: workspace, place: .home, query: $query)
+        .environment(\.neoComposerAsk, docked.map { ask in
+            var ask = ask
+            ask.close = { docked = nil }
+            return ask
+        })
         .navigationDestination(item: $openedRun) { id in
             TaskFeedDetailView(model: app.taskFeed(for: workspace), workspace: workspace, entryID: id)
         }
@@ -206,7 +215,8 @@ struct NeoHome: View {
                     if isOpen { expanded.remove(bot.name) } else { expanded.insert(bot.name) }
                 }
             } label: {
-                Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                // An accordion opens in place: it points down to open and up to close.
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 44, height: 44)
@@ -227,8 +237,9 @@ struct NeoHome: View {
     private var runningNow: some View {
         let feed = app.taskFeed(for: workspace)
         let now = Date.now
-        let entries = TaskFeedSections.sections(feed.entries(app: app, now: now, calendar: calendar), now: now, calendar: calendar)
-            .first { $0.0 == .now }?.1 ?? []
+        // What waits on the person is above, under Waiting on You.
+        let entries = (TaskFeedSections.sections(feed.entries(app: app, now: now, calendar: calendar), now: now, calendar: calendar)
+            .first { $0.0 == .now }?.1 ?? []).filter { !$0.waitsOnPerson }
         if !entries.isEmpty, !searching {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Running Now")
@@ -264,8 +275,16 @@ struct NeoHome: View {
                         workspace.openLedgerChat(session, profile: bot.name)
                     }
                 } label: {
-                    Label(VisibleText.of(session.displayTitle), systemImage: symbol)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Label(VisibleText.of(session.displayTitle), systemImage: symbol)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        // When it was last active, as the desktop's agent list shows it.
+                        Text(BoardCopy.ago(session.activityDate, now: .now))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Theme.tertiaryText)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             }
@@ -504,3 +523,270 @@ struct NeoHeaderListTapRow: View {
     }
 }
 #endif
+
+
+// MARK: - Prototype: what needs the person, the human side of Tasks
+
+/// Waiting on You and For Your Information, as Home and Needs You show them (prototype
+/// `neo-inbox-prototype`). Each waiting item is one compact row: what it is, who asks, how long
+/// it has waited and what it holds up. A tap docks it above the Composer (`NeoAsk`), where a pick
+/// or the typed words answer it, as in a chat.
+struct NeoAttentionList: View {
+    let workspace: BotWorkspace
+    /// Home shows the first few and a link to the rest; Needs You shows all.
+    var limit: Int?
+    @Binding var docked: NeoAsk?
+    let openRun: (String) -> Void
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.calendar) private var calendar
+
+    enum Item: Identifiable {
+        case board(BoardRequest)
+        case widget(WidgetRequest)
+        case followUp(BoardFollowUp)
+
+        var id: String {
+            switch self {
+            case .board(let request): "b\(request.id.board)/\(request.id.card)"
+            case .widget(let request): "w\(request.id.widget)"
+            case .followUp(let followUp): "f\(followUp.id.board)/\(followUp.id.card)"
+            }
+        }
+
+        var isQuestion: Bool {
+            if case .followUp = self { return false }
+            return true
+        }
+
+        var date: Date? {
+            switch self {
+            case .board(let request): request.askedAt
+            case .widget(let request): request.createdAt
+            case .followUp(let followUp): followUp.card.completedAt ?? followUp.card.createdAt
+            }
+        }
+    }
+
+    private var items: [Item] {
+        let all = app.needsYouBoard.requests.map(Item.board) + app.needsYouWidgets.requests.map(Item.widget)
+            + app.needsYouBoard.followUps.map(Item.followUp)
+        // Questions before stopped work, then longest waiting first: a Bot asking is blocked on the
+        // person; a stopped card waits on a decision that can come later.
+        return all.sorted { a, b in
+            if a.isQuestion != b.isQuestion { return a.isQuestion }
+            return (a.date ?? .distantFuture) < (b.date ?? .distantFuture)
+        }
+    }
+
+    /// What Bots sent the person today: results to read, nothing to answer.
+    private var forYourInformation: [TaskFeedEntry] {
+        let feed = app.taskFeed(for: workspace)
+        let now = Date.now
+        return feed.entries(app: app, now: now, calendar: calendar).filter { entry in
+            guard case .sent = entry.outcome, let ended = entry.endedAt ?? entry.startedAt else { return false }
+            return calendar.isDate(ended, inSameDayAs: now)
+        }
+    }
+
+    var body: some View {
+        let items = items
+        let shown = limit.map { Array(items.prefix($0)) } ?? items
+        let fyi = Array(forYourInformation.prefix(limit ?? 20))
+        VStack(alignment: .leading, spacing: 20) {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("Waiting on You", count: items.count)
+                    ForEach(shown) { item in
+                        row(item)
+                    }
+                    if items.count > shown.count {
+                        Button("See All \(items.count)") { app.taskFeed(for: workspace).openNeedsYou() }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                            .frame(minHeight: 44)
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            if !fyi.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("For Your Information", count: nil)
+                    ForEach(fyi) { entry in
+                        TaskFeedRow(entry: entry, roster: workspace.roster, now: .now) {
+                            openRun(entry.id)
+                        } openNeedsYou: {} openChild: { _ in openRun(entry.id) }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("attention")
+    }
+
+    private func sectionTitle(_ title: LocalizedStringKey, count: Int?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.title3.weight(.semibold))
+            if let count {
+                Text("\(count)")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.warning)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Row
+
+    private func row(_ item: Item) -> some View {
+        let parts = describe(item)
+        let isDocked = docked?.id == item.id
+        return Button {
+            withAnimation(Theme.snappy) { docked = isDocked ? nil : ask(for: item) }
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: parts.symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(parts.tint)
+                    .frame(width: 22)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(parts.title)
+                            .font(.headline)
+                            .foregroundStyle(Theme.primaryText)
+                            .lineLimit(2)
+                        Spacer(minLength: 8)
+                        if let date = item.date {
+                            Text(BoardCopy.ago(date, now: .now))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(waitedLong(date) ? Theme.warning : Theme.secondaryText)
+                        }
+                    }
+                    Text(parts.kind)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(parts.tint)
+                    Text(parts.question)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(isDocked ? 1 : 2)
+                    if let holds = parts.holds {
+                        Label(holds, systemImage: "arrow.turn.down.right")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    Text(parts.source)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.tertiaryText)
+                        .lineLimit(1)
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(isDocked ? parts.tint : .clear, lineWidth: 1.5)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isDocked ? "Puts it away" : "Shows it above the Composer to answer")
+        .accessibilityIdentifier("attention.\(item.id)")
+    }
+
+    private func waitedLong(_ date: Date) -> Bool { Date.now.timeIntervalSince(date) > 3600 }
+
+    private struct Parts {
+        var symbol: String
+        var tint: Color
+        var title: String
+        var kind: String
+        var question: String
+        var holds: String?
+        var source: String
+    }
+
+    private func botName(_ profile: String?) -> String {
+        guard let profile else { return "Hermes" }
+        return workspace.roster?.visibleBots.first { $0.name == profile }.map { VisibleText.of($0.title) } ?? profile
+    }
+
+    private func describe(_ item: Item) -> Parts {
+        switch item {
+        case .board(let request):
+            let bot = botName(request.card.assignee)
+            let holds = request.blocks.isEmpty ? nil
+                : String(localized: "Holds up \(request.blocks.map(\.title).formatted(.list(type: .and)))")
+            return Parts(symbol: "questionmark.bubble", tint: Theme.warning, title: request.card.title,
+                         kind: String(localized: "\(bot) asks"), question: request.question, holds: holds,
+                         source: [bot, request.boardName ?? request.id.board].joined(separator: " · "))
+        case .widget(let request):
+            let bot = request.botName ?? botName(request.bot)
+            let isApproval = request.type == "approval"
+            return Parts(symbol: isApproval ? "checkmark.shield" : "list.bullet.circle", tint: Theme.warning,
+                         title: request.title ?? request.question ?? String(localized: "Question"),
+                         kind: isApproval ? String(localized: "\(bot) needs your approval") : String(localized: "\(bot) asks"),
+                         question: request.isPrivate ? String(localized: "Private request") : (request.question ?? ""),
+                         source: bot)
+        case .followUp(let followUp):
+            let bot = botName(followUp.card.assignee)
+            let kind: String = switch followUp.kind {
+            case .stopped(let tries?): String(localized: "Stopped after \(tries) tries")
+            case .stopped(nil): String(localized: "Stopped")
+            case .triage: String(localized: "Triage")
+            }
+            return Parts(symbol: "exclamationmark.circle", tint: Theme.danger, title: followUp.card.title, kind: kind,
+                         question: followUp.card.lastFailureError ?? followUp.card.latestSummary ?? "",
+                         source: [bot, followUp.boardName ?? followUp.id.board].joined(separator: " · "))
+        }
+    }
+
+    // MARK: The ask
+
+    private func ask(for item: Item) -> NeoAsk {
+        let workspaces = Array(app.workspaces.values)
+        let parts = describe(item)
+        switch item {
+        case .board(let request):
+            let bot = botName(request.card.assignee)
+            return NeoAsk(id: item.id, title: String(localized: "\(bot) is waiting for you"), subject: request.card.title,
+                          question: request.question, choices: request.options,
+                          placeholder: String(localized: "Answer \(bot)")) { answer in
+                let sent = await app.needsYouBoard.answer(request, text: answer, workspaces: workspaces)
+                if sent { docked = nil }
+                return sent
+            } open: {
+                app.taskFeed(for: workspace).openCard(.init(board: request.id.board, id: request.id.card, projectID: nil))
+            }
+        case .widget(let request):
+            let options = request.multiSelect ? [] : request.options
+            return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.title,
+                          question: parts.question, choices: options, acceptsText: false,
+                          placeholder: "") { answer in
+                guard let index = request.options.firstIndex(of: answer) else { return false }
+                let sent = await app.needsYouWidgets.answer(request, option: index, app: app)
+                if sent { docked = nil }
+                return sent
+            }
+        case .followUp(let followUp):
+            var choices: [String] = []
+            if followUp.canRetry { choices.append(String(localized: "Retry")) }
+            if followUp.canMarkDone { choices.append(String(localized: "Mark Done")) }
+            return NeoAsk(id: item.id, symbol: parts.symbol, title: parts.kind, subject: parts.title,
+                          question: parts.question, choices: choices, acceptsText: false,
+                          placeholder: "") { answer in
+                guard choices.contains(answer) else { return false }
+                await app.needsYouBoard.move(followUp, to: answer == String(localized: "Retry") ? "ready" : "done", workspaces: workspaces)
+                docked = nil
+                return true
+            } open: {
+                app.taskFeed(for: workspace).openCard(.init(board: followUp.id.board, id: followUp.id.card, projectID: followUp.projectID))
+            }
+        }
+    }
+}

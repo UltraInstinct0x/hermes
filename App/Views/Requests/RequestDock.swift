@@ -385,3 +385,126 @@ struct ChatPermissionsSheet: View {
         .presentationDetents([.medium, .large])
     }
 }
+
+// MARK: - Prototype: one ask, docked above whichever composer answers it
+
+/// Something waiting for the person, in the one shape every screen docks above its composer
+/// (prototype `neo-inbox-prototype`): a Bot Chat's question, a Board card's block, a widget
+/// question. A pick answers at once; words typed in the composer below answer it when sent.
+struct NeoAsk: Identifiable {
+    let id: String
+    var symbol = "questionmark.circle.fill"
+    /// "Ada needs you".
+    let title: String
+    /// What it's about: the card or chat, one line.
+    var subject = ""
+    let question: String
+    var choices: [String] = []
+    /// Whether typed words answer it. A stopped card and a widget take only their picks, so the
+    /// Composer keeps its own job while they show.
+    var acceptsText = true
+    /// The composer's prompt while this waits: "Answer Ada".
+    let placeholder: String
+    let answer: @MainActor (String) async -> Bool
+    var open: (() -> Void)?
+    var close: (() -> Void)?
+}
+
+struct NeoAskDock: View {
+    let ask: NeoAsk
+    @State private var sending: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: ask.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+                    .frame(width: 28, height: 28)
+                    .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ask.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.primaryText)
+                    if !ask.subject.isEmpty {
+                        Text(ask.subject)
+                            .font(.caption)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let open = ask.open {
+                    iconButton("Open", "arrow.up.right", action: open)
+                }
+                if let close = ask.close {
+                    iconButton("Not Now", "xmark", action: close)
+                }
+            }
+            Text(ask.question)
+                .font(.body)
+                .foregroundStyle(Theme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !ask.choices.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(ask.choices, id: \.self) { choice in
+                        Button {
+                            guard sending == nil else { return }
+                            sending = choice
+                            Task {
+                                _ = await ask.answer(choice)
+                                sending = nil
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if sending == choice { ProgressView().controlSize(.mini) }
+                                Text(choice)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.primaryText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 36)
+                            .background(Theme.controlFill, in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityHint("Answers with this")
+                    }
+                }
+                if ask.acceptsText {
+                    Text("Or type your own answer below.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askDock")
+    }
+
+    private func iconButton(_ label: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .frame(width: 30, height: 30)
+                .background(Theme.controlFill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+}
+
+extension EnvironmentValues {
+    /// The ask docked above the screen's Composer, whose Send then answers it (prototype).
+    @Entry var neoComposerAsk: NeoAsk?
+}

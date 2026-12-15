@@ -16,6 +16,8 @@ struct NeedsYouHub: View {
     @State private var focus: NeedsYouFocus?
     @State private var focusTracker = NeedsYouFocusTracker()
     @State private var position = ScrollPosition(edge: .top)
+    @State private var docked: NeoAsk?
+    @State private var openedRun: String?
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -102,7 +104,8 @@ struct NeedsYouHub: View {
             // and close the guess changes, so the list's height swung and the scroll position jumped.
             VStack(alignment: .leading, spacing: 12) {
                 if feed.snapshot != nil || !openCards.isEmpty || !boards.unreadGateways.isEmpty {
-                    if NeoSearchOrAsk.message(query) == nil {
+                    if NeoSearchOrAsk.message(query) == nil || docked != nil {
+                        NeoAttentionList(workspace: workspace, docked: $docked) { openedRun = $0 }
                         ForEach(items(open: openCards)) { item in
                             content(for: item)
                         }
@@ -158,6 +161,14 @@ struct NeedsYouHub: View {
         .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
         #endif
         .neoComposer(workspace: workspace, place: .needsYou, query: $query)
+        .environment(\.neoComposerAsk, docked.map { ask in
+            var ask = ask
+            ask.close = { docked = nil }
+            return ask
+        })
+        .navigationDestination(item: $openedRun) { id in
+            TaskFeedDetailView(model: app.taskFeed(for: workspace), workspace: workspace, entryID: id)
+        }
         .background(Theme.canvas)
         .navigationTitle("Needs You")
         .neoPlaceScroll("needsYou")
@@ -219,8 +230,9 @@ struct NeedsYouHub: View {
         let pending = (feed.snapshot?.open ?? []).map {
             Item.card($0, date: Date(timeIntervalSince1970: $0.createdAt), pending: true)
         }
-        return pending + widgets.requests.map(Item.widgetCard) + boards.requests.map(Item.boardCard)
-            + boards.followUps.map(Item.boardFollowUp) + Self.phoneChangeIDs().map(Item.phoneChange)
+        // Prototype: Board questions, widget questions and stopped cards are rows of
+        // `NeoAttentionList` above, answered from the Composer.
+        return pending + Self.phoneChangeIDs().map(Item.phoneChange)
     }
 
     @ViewBuilder

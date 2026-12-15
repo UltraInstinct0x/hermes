@@ -54,7 +54,7 @@ struct BoardCardDetailView: View {
                     latest(card)
                     attempts
                 case .needsYou:
-                    NeedsInputCard(model: model, card: card, question: detail?.question ?? card.latestSummary ?? String(localized: "\(model.name(of: card.assignee)) needs an answer to go on."))
+                    // Prototype: the question docks above the field instead (`NeoAskDock`).
                     description(card)
                 case .review:
                     review(card)
@@ -81,10 +81,15 @@ struct BoardCardDetailView: View {
         .bottomBarClearOfFold {
             // Prototype (`neo-inbox-prototype`): the state's actions, then the comment field,
             // always at the bottom.
-            VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                if let ask = ask(card, state: state) {
+                    NeoAskDock(ask: ask)
+                        .padding(.horizontal, 12)
+                }
                 bottomBar(card, state: state)
-                commentBar(card)
+                commentBar(card, answering: state == .needsYou)
             }
+            .animation(Theme.snappy, value: state == .needsYou)
             .background(Theme.groupedBackground.opacity(0.94))
         }
         #if os(iOS)
@@ -535,7 +540,8 @@ struct BoardCardDetailView: View {
 
     /// Comments and activity in one thread, oldest first, as a chat reads.
     private func timelineItems(_ card: BoardCard) -> [TimelineItem] {
-        let events: [TimelineItem] = (detail?.events ?? []).compactMap { event in
+        // A comment shows as its bubble, so its "commented" event would say it twice.
+        let events: [TimelineItem] = (detail?.events ?? []).filter { $0.kind != "commented" }.compactMap { event in
             let who = model.name(of: event.payload?["profile"]?.stringValue ?? card.assignee)
             return BoardActivityLine.line(for: event, who: who, columnTitle: model.columnTitle).map { .event($0, event.createdAt, event.id) }
         }
@@ -596,10 +602,23 @@ struct BoardCardDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func commentBar(_ card: BoardCard) -> some View {
+    /// The card's question, docked above the field while it waits on the person (prototype).
+    private func ask(_ card: BoardCard, state: BoardCardState) -> NeoAsk? {
+        guard state == .needsYou else { return nil }
+        let who = model.name(of: card.assignee)
+        return NeoAsk(id: card.id, title: String(localized: "\(who) is waiting for you"),
+                      question: detail?.question ?? card.latestSummary ?? String(localized: "\(who) needs an answer to go on."),
+                      choices: detail.map(BoardRequest.options(in:)) ?? [],
+                      placeholder: String(localized: "Answer \(who)")) { answer in
+            await model.reply(card, text: answer)
+        }
+    }
+
+    private func commentBar(_ card: BoardCard, answering: Bool = false) -> some View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
-                TextField(String(localized: "Comment"), text: $commentText, axis: .vertical)
+                TextField(answering ? String(localized: "Answer \(model.name(of: card.assignee))") : String(localized: "Comment"),
+                          text: $commentText, axis: .vertical)
                     .focused($commentFocused)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
@@ -625,8 +644,10 @@ struct BoardCardDetailView: View {
     private func addComment() {
         guard let card else { return }
         let text = commentText
+        // Prototype: while the card waits on the person, what they send answers it.
+        let answering = model.state(of: card) == .needsYou
         Task {
-            if await model.comment(card, text: text) {
+            if answering ? await model.reply(card, text: text) : await model.comment(card, text: text) {
                 commentText = ""
                 commentFocused = false
             }
