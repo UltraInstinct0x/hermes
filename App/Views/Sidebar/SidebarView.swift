@@ -234,6 +234,7 @@ struct SidebarView: View {
             .animation(listMotion, value: botOrder)
             .animation(listMotion, value: chatOrder)
             #if HERMES_NEO
+            .scrollBounceBehavior(isCompact && botRoster == nil ? .always : .automatic, axes: .vertical)
             .modifier(NeoListComposerScroll())
             #endif
     }
@@ -245,9 +246,20 @@ struct SidebarView: View {
     private func rowContent(roster botRoster: BotRoster?, searching isSearching: Bool) -> some View {
         #if HERMES_NEO && os(iOS)
         if isCompact, !isSearching {
-            ConnectionStatusLabel(workspace: workspace)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(SidebarRowInsets())
+            if botRoster == nil {
+                ConnectionStatusLabel(workspace: workspace)
+                    .accessibilityIdentifier("sidebar.connection")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, SidebarMetrics.rowInsets.leading)
+                    .background { NeoHeaderTapSurface() }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            } else {
+                ConnectionStatusLabel(workspace: workspace)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(SidebarRowInsets())
+            }
         }
         #else
         if isCompact, statusPlacement.showsRow {

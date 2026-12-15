@@ -126,6 +126,47 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testChatsHeaderTogglesAboveTheListAndReturnsOnPullDown() {
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let header = app.staticTexts["sidebar.header"]
+        let connection = app.descendants(matching: .any)["sidebar.connection"].firstMatch
+        let chat = row("Swift 6 migration plan", in: app)
+        XCTAssertTrue(chat.waitForExistence(timeout: 30))
+        XCTAssertTrue(header.exists)
+        XCTAssertTrue(connection.exists)
+
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func blankConnectionArea() -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: 8, dy: connection.frame.midY - app.frame.minY))
+        }
+
+        blankConnectionArea().tap()
+        XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        blankConnectionArea().tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+
+        let running = pill("running", in: app)
+        running.tap()
+        XCTAssertTrue(running.isSelected)
+        XCTAssertTrue(header.exists)
+
+        blankConnectionArea().tap()
+        XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        let start = connection.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)),
+                    withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+
+        running.tap()
+        XCTAssertFalse(running.isSelected)
+        XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        chat.tap()
+        XCTAssertTrue(app.staticTexts["Help me migrate my app to Swift 6 concurrency. What changed recently?"]
+            .waitForExistence(timeout: 15))
+    }
+
+    @MainActor
     func testHomeBotChatAndSessionDisclosureAreSeparateActions() {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
