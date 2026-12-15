@@ -11,6 +11,11 @@ from test_sending import MockCase, Socket, TOKEN
 # What the app leaves out of a Bot's chats: its workers and routines (BotChats.excludedSources).
 WORKERS = {"acp", "cron", "kanban", "oneshot", "subagent", "tool"}
 
+# Neo's own fixtures give Research Buddy three chats from other places, with or without the flag:
+# a Discord channel (cron_output_docs.py), a webhook delivery and a Hermes Desktop chat
+# (desktop_surface.py). The checks below are about the chats `--bot-chats` adds.
+NEO_CHATS = {"#papers · weekend reading", "New preprint on speculative decoding", "Release notes from the merged PRs"}
+
 
 class ChatsCase(MockCase):
     def socket(self):
@@ -33,7 +38,7 @@ class BotChats(ChatsCase):
 
     def test_lists_the_bots_titled_chats_newest_first_without_its_bot_chat(self):
         body = self.chats()
-        rows = body["sessions"]
+        rows = [row for row in body["sessions"] if row["title"] not in NEO_CHATS]
         self.assertEqual(len(rows), 6)
         self.assertEqual(rows[0]["title"], "KV cache papers")
         self.assertTrue(all(row["profile"] == "researcher" for row in rows))
@@ -41,8 +46,8 @@ class BotChats(ChatsCase):
         self.assertIn(None, [row["title"] for row in rows])
         times = [row["last_active"] for row in rows]
         self.assertEqual(times, sorted(times, reverse=True))
-        self.assertEqual(body["total"], 6)
-        self.assertEqual(body["profile_totals"], {"researcher": 6})
+        self.assertEqual(body["total"], 6 + len(NEO_CHATS))
+        self.assertEqual(body["profile_totals"], {"researcher": 6 + len(NEO_CHATS)})
         for key in ("id", "source", "started_at", "message_count", "preview", "archived", "pinned"):
             self.assertIn(key, rows[0])
 
@@ -132,7 +137,7 @@ class UnderTheSessionAuthority(ChatsCase):
 
 class OneChat(ChatsCase):
     def test_without_the_flag_research_buddy_has_only_its_bot_chat(self):
-        self.assertEqual(self.chats()["sessions"], [])
+        self.assertEqual({row["title"] for row in self.chats()["sessions"]}, NEO_CHATS)
 
 
 class OlderHermes(ChatsCase):
