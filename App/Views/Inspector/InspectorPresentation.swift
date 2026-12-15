@@ -224,6 +224,8 @@ private struct InspectorSheet: View {
     let placement: WindowLayout.InspectorPlacement
 
     @State private var detent = PresentationDetent.medium
+    /// The detent was set here, not dragged, so it isn't remembered.
+    @State private var settingDetent = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var isForm: Bool { placement == .formSheet }
@@ -275,10 +277,15 @@ private struct InspectorSheet: View {
         // Only the person's own drag is remembered: never the form sheet's height, nor the full
         // height the accessibility sizes start at.
         .onChange(of: detent) { _, new in
+            if settingDetent { settingDetent = false; return }
             if !isForm, !startsLarge { inspector.sheetHeight = new == .large ? .large : .medium }
         }
         .onChange(of: placement, initial: true) { _, _ in
-            detent = isForm || startsLarge || inspector.sheetHeight == .large ? .large : .medium
+            let large = isForm || startsLarge || inspector.opensLargeOnce || inspector.sheetHeight == .large
+            inspector.opensLargeOnce = false
+            let target: PresentationDetent = large ? .large : .medium
+            if detent != target { settingDetent = true }
+            detent = target
         }
         .onChange(of: colorScheme, initial: true) { _, scheme in inspector.isDark = scheme == .dark }
         .alert("Open Address", isPresented: Binding(get: { inspector.showsAddressPrompt }, set: { inspector.showsAddressPrompt = $0 })) {
