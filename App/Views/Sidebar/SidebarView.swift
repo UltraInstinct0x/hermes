@@ -161,7 +161,11 @@ struct SidebarView: View {
             .toolbar { toolbar }
             #if HERMES_NEO && os(iOS)
             .neoScreenHeader(id: "sidebar.header", enabled: isCompact) {
-                if usesChatsTitleFilter { NeoChatsFilterTitle(workspace: workspace) } else { Text("Bots") }
+                if usesChatsTitleFilter, !isSearching {
+                    NeoChatsFilterTitle(workspace: workspace)
+                } else {
+                    Text(botRoster == nil ? "Chats" : "Bots")
+                }
             } actions: {
                 NeoInlineGatewayActions(workspace: workspace, identifier: "sidebar")
             }

@@ -311,11 +311,14 @@ final class NeoInboxUITests: XCTestCase {
         let field = app.textFields["neoNav.searchOrAsk"]
         let draft = "Swift 6 migration plan"
         let hit = app.buttons["library.chatHit"].firstMatch
+        let filter = app.buttons["sidebar.header"]
         XCTAssertTrue(field.waitForExistence(timeout: 30))
+        XCTAssertTrue(filter.exists)
         field.tap()
         field.typeText(draft)
         app.buttons["neoNav.searchOrAsk.hideKeyboard"].tap()
         XCTAssertTrue(hit.waitForExistence(timeout: 10))
+        XCTAssertFalse(filter.exists, "The inbox filter must not act on search results")
         pin("bots", in: app)
         XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
         XCTAssertEqual(field.value as? String, "Search or ask Hermes", "The Chats draft must not filter Bots")
@@ -326,6 +329,10 @@ final class NeoInboxUITests: XCTestCase {
         pin("chats", in: app, expectsFilters: false)
         XCTAssertEqual(field.value as? String, draft)
         XCTAssertTrue(hit.waitForExistence(timeout: 10), "Restoring an identical query must start chat search again")
+        XCTAssertFalse(filter.exists)
+        field.tap()
+        app.buttons["neoNav.searchOrAsk.clear"].tap()
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
     }
 
     @MainActor
