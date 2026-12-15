@@ -342,6 +342,8 @@ struct NeoHome: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(VisibleText.of(chat.displayTitle)))
+                .accessibilityValue(chat.time.map { Text(BoardCopy.ago($0, now: .now)) } ?? Text(""))
                 .accessibilityIdentifier("neoHome.chat.\(chat.id)")
             }
             if total > chats.count {
