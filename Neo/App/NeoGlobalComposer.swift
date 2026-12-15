@@ -572,6 +572,7 @@ struct NeoSearchOrAskPill: View {
             }
         } else if conversation.draft.isEmpty, conversation.draftCommand == nil {
             conversation.draft = NeoSearchOrAsk.message(text) ?? ""
+            if case .projectChat = target { text = "" }
         }
         conversation.neoComposerAction = action
     }

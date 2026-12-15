@@ -443,6 +443,38 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testProjectComposerClearsTextAfterHandingItToTheChat() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let projects = app.buttons["neoNav.slot3"]
+        XCTAssertTrue(projects.waitForExistence(timeout: 30))
+        projects.tap()
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let prompt = "Project attachment handoff"
+        field.tap()
+        field.typeText(prompt)
+        app.buttons["neoNav.composer.new"].tap()
+        let gatewayFile = app.buttons["File on Gateway…"]
+        XCTAssertTrue(gatewayFile.waitForExistence(timeout: 5))
+        gatewayFile.tap()
+
+        let message = app.textViews["Message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertEqual(message.value as? String, prompt + " @")
+        message.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["You: \(prompt)"].firstMatch.waitForExistence(timeout: 10))
+        app.navigationBars.buttons["Hermes App"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, field.placeholderValue)
+    }
+
+    @MainActor
     func testGlobalComposerStartsAChatInsideTheOpenProject() {
         let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
