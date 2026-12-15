@@ -137,7 +137,7 @@ struct NeedsYouHub: View {
             if focus == nil { applyFocus() } else { settleFocus() }
         }
         .onScrollPhaseChange { _, phase in
-            if phase == .idle { settleFocus(after: .zero) }
+            if phase == .idle { settleFocus() }
         }
         .onChange(of: openCards.map(\.id)) { settleFocus(after: .milliseconds(300)) }
         .onDisappear { focusTracker.settle?.cancel() }
@@ -320,11 +320,16 @@ struct NeedsYouHub: View {
     /// don't open and close under the person's finger.
     private func settleFocus(after delay: Duration? = nil) {
         let tracker = focusTracker
+        let slow = delay == nil && FocusLine.isSlow(speed: tracker.speed)
+        // A slow scroll moves the focus every 80 ms as it goes; anything faster waits until it stops.
+        if slow, tracker.settle != nil, tracker.settlesWhileScrolling { return }
         tracker.settle?.cancel()
-        let wait = delay ?? (FocusLine.isSlow(speed: tracker.speed) ? .milliseconds(80) : .milliseconds(220))
+        tracker.settlesWhileScrolling = slow
+        let wait = delay ?? (slow ? .milliseconds(80) : .milliseconds(220))
         tracker.settle = Task {
-            if wait > .zero { try? await Task.sleep(for: wait) }
+            try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
+            tracker.settle = nil
             applyFocus()
         }
     }
@@ -517,6 +522,8 @@ private final class NeedsYouFocusTracker {
     var speed: CGFloat = 0
     var settledOffset: CGFloat?
     var settle: Task<Void, Never>?
+    /// The pending settle is a slow scroll's, which later frames leave to run rather than restart.
+    var settlesWhileScrolling = false
     private var lastOffset: CGFloat?
     private var lastTime: ContinuousClock.Instant?
 
