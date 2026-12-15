@@ -222,6 +222,10 @@ Farkta sürüm ilerlemesini durdur; eski metne sessizce güvenme.
 
 **Kabul:** İki sağlayıcı ve küçük model izinli tool'ları görür. Aynı kartı iki claim denediğinde tek run başlar. Profil dışında çağrı reddedilir. Sözleşme testinin a–i maddeleri geçer. **Geri alma:** Observer'ı kapat; native akış kalır.
 
+### PR 1b · Deneyim kaydı (paralel, zinciri beklemez)
+
+**Belge:** [neo-experience-capture.md](neo-experience-capture.md). Gelecekte kişisel ve yetenek damıtmasını inceleyebilmek için, sonradan yeniden kurulamayan yürütme izini pasif olarak kaydeder: yalnız kimlik, hash, sayı ve sınıf; içerik kopyalanmaz. Bayrak arkasında, varsayılan kapalı; core patch yok, yürütme yolunda yeni LLM çağrısı yok. Mevcut receipt deposunun 7 günlük TTL'i ve 10k tavanı değişmez. Başka profilin oturum içeriği kaydedilmez (t_036165e0 kapsamları 2–5 karar bekliyor). **Bağımlılık:** PR 1 kabulü. PR 2a ve sonrası bunu beklemez; PR 2a–5 kartlarına yalnız iz (lineage) maddeleri eklendi. **Geri alma:** bayrak kapanır, profilin deposu ve anahtarı silinir; PR 1 ve Board durumu etkilenmez.
+
 ### PR 2a · Kalıcı işi karta yükselt; goal_mode mutlu yol
 
 **Dosyalar:** `Tools/hermes-bot-harness/` içinde `skills/work-routing/` ve `tests/`; `docs/board.md`, `docs/neo-tasks.md`.
@@ -304,6 +308,8 @@ Bu kurallar v5.2'de tanımsızdı; Board kurulurken ölçüldü. Plan bunlarsız
 - [ ] PR 1 kabul kartındaki dört karar: pilot profil/Board, iki sağlayıcı ve küçük model, Box dışı izleyici ve kanalı, çalıştırma onayı.
 - [ ] PR 1'i incele ve birleştir; sonra PR 1 kabul kartını ata.
 - [ ] Sonraki her kartı tek tek ata; toplu atama yok.
+- [x] PR 1b kartları açıldı, PR 2a–5 ve Goal kartlarına iz maddeleri eklendi (2026-12-16); PR 1b atanmadı.
+- [ ] Deneyim kaydı: t_036165e0 kapsam 2–5, bayrağı açma, saklama süresi (öneri 180 gün / 200 MB).
 - [ ] Bütçe kararları: toplam deneme tavanı N (öneri 6); duruş penceresi (öneri 20 kart / 7 gün).
 - [ ] Kabul başarısızsa ona bağlı kartları durdur. Kanıtı ve geri alma seçeneğini sun.
 - [ ] Merge, Box değişikliği, servis restartı ve Vault yazımı kendi onay kapsamını bekler. Bu belge yalnız öneridir.
