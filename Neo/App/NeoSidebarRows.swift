@@ -102,8 +102,8 @@ extension BotWorkspace {
 #if os(iOS)
 struct NeoChatsFilterTitle: View {
     @Bindable var workspace: BotWorkspace
+    let only: InboxFilter
 
-    private var only: InboxFilter { workspace.inboxFilter }
     private var scope: InboxShow { workspace.inboxShow }
 
     private var activeFilter: String {

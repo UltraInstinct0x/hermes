@@ -486,6 +486,13 @@ struct NeoListTests {
         #expect(NeoListPills.toggled(.running, tapping: .running) == .all)
     }
 
+    @Test func compactChatsIgnoreTheRegularNeedsYouFilter() {
+        #expect(NeoListPills.compactChatFilter(.needsYou) == .all)
+        #expect(NeoListPills.compactChatFilter(.all) == .all)
+        #expect(NeoListPills.compactChatFilter(.unread) == .unread)
+        #expect(NeoListPills.compactChatFilter(.running) == .running)
+    }
+
     @Test func defaultBotOverrideWinsWhileTheProfileExists() {
         let apollo = BotProfile(json: .object(["name": .string("default"), "display_name": .string("Apollo")]))
         let ops = BotProfile(json: .object(["name": .string("ops")]))

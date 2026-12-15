@@ -310,6 +310,10 @@ public enum NeoListPills {
     public static let filters: [InboxFilter] = [.unread, .needsYou, .running]
     public static let chatFilters: [InboxFilter] = [.unread, .running]
 
+    public static func compactChatFilter(_ stored: InboxFilter) -> InboxFilter {
+        chatFilters.contains(stored) ? stored : .all
+    }
+
     /// One filter at a time: a tap turns a pill on, or the one that's on off.
     public static func toggled(_ current: InboxFilter, tapping filter: InboxFilter) -> InboxFilter {
         current == filter ? .all : filter

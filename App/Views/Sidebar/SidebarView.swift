@@ -42,7 +42,7 @@ struct SidebarView: View {
         #endif
     }
     private var showsNeedsYou: Bool {
-        !usesChatsTitleFilter && botRoster == nil && !isSearching && workspace.inboxFilter == .needsYou
+        botRoster == nil && !isSearching && chatFilter == .needsYou
     }
 
     private var usesChatsTitleFilter: Bool {
@@ -52,6 +52,15 @@ struct SidebarView: View {
         false
         #endif
     }
+
+    private var chatFilter: InboxFilter {
+        #if HERMES_NEO && os(iOS)
+        if usesChatsTitleFilter { return NeoListPills.compactChatFilter(workspace.inboxFilter) }
+        #endif
+        return workspace.inboxFilter
+    }
+
+    private var chatSessions: [HermesSession] { workspace.inboxSessions(matching: chatFilter) }
 
     /// iPhone's connection status: the subtitle under the inline title, or from AX1 up the list's
     /// first row, where it wraps instead of being cut off (`docs/design-to-swiftui.md` §6).
@@ -92,7 +101,7 @@ struct SidebarView: View {
     /// The chats in order, only in Chats mode: a chat with new activity springs to the top
     /// (`docs/inbox.md` §3).
     private var chatOrder: [String] {
-        botRoster == nil && !isSearching ? workspace.inboxSessions.map(\.stableID) : []
+        botRoster == nil && !isSearching ? chatSessions.map(\.stableID) : []
     }
 
     private var listMotion: Animation {
@@ -130,7 +139,7 @@ struct SidebarView: View {
                 await WindowOnScreen.wait()
                 #endif
                 isFirstFrame = false
-                LaunchTrace.mark("every chat listed (\(workspace.inboxSessions.count))", id: "every chat listed")
+                LaunchTrace.mark("every chat listed (\(chatSessions.count))", id: "every chat listed")
             }
             .onDisappear { workspace.activity.listDisappeared() }
             .task(id: showsNeedsYou || botRoster != nil && workspace.botInboxFilter == .needsYou) {
@@ -162,15 +171,12 @@ struct SidebarView: View {
             #if HERMES_NEO && os(iOS)
             .neoScreenHeader(id: "sidebar.header", enabled: isCompact) {
                 if usesChatsTitleFilter, !isSearching {
-                    NeoChatsFilterTitle(workspace: workspace)
+                    NeoChatsFilterTitle(workspace: workspace, only: chatFilter)
                 } else {
                     Text(botRoster == nil ? "Chats" : "Bots")
                 }
             } actions: {
                 NeoInlineGatewayActions(workspace: workspace, identifier: "sidebar")
-            }
-            .onChange(of: usesChatsTitleFilter, initial: true) {
-                if usesChatsTitleFilter, workspace.inboxFilter == .needsYou { workspace.inboxFilter = .all }
             }
             #endif
             #if os(iOS)
@@ -236,7 +242,7 @@ struct SidebarView: View {
     /// The chats in order whichever list is shown, so a switch alone never animates the chats
     /// list (`docs/inbox.md` §3).
     private var keptChatOrder: [String] {
-        botRoster == nil && isSearching ? [] : workspace.inboxSessions.map(\.stableID)
+        botRoster == nil && isSearching ? [] : chatSessions.map(\.stableID)
     }
     #else
     /// One list for every mode, filter and search, with no identity that changes when a reply
@@ -300,7 +306,7 @@ struct SidebarView: View {
         #endif
         if !isSearching {
             navigationRows(roster: botRoster)
-            if botRoster == nil, workspace.showsProjects {
+            if botRoster == nil, workspace.showsProjects(matching: chatFilter) {
                 ProjectSidebarSection(workspace: workspace)
             }
             // A Problem card is taller than the space under the rows, so it is a row of its own
@@ -502,7 +508,7 @@ struct SidebarView: View {
         let switcher: CGFloat = (isCompact && workspace.roster != nil ? 46 : 0) + (workspace.sidebarFilter != .all ? 60 : 0)
         #endif
         guard botRoster == nil else { return switcher + CGFloat(isCompact ? 3 : 4) * SidebarMetrics.rowHeight }
-        guard workspace.showsProjects else { return switcher + 2 * SidebarMetrics.rowHeight }
+        guard workspace.showsProjects(matching: chatFilter) else { return switcher + 2 * SidebarMetrics.rowHeight }
         let projects = workspace.projects!
         guard projects.isAvailable else { return switcher + 2 * SidebarMetrics.rowHeight }
         let expanded = UserDefaults.standard.object(forKey: "sidebar.projectsExpanded") as? Bool ?? false
@@ -514,7 +520,7 @@ struct SidebarView: View {
 
     @ViewBuilder
     private var sessionSections: some View {
-        let shown = workspace.inboxSessions.filter { !showsNeedsYou || !app.needsYou.represents($0, in: workspace, app: app) }
+        let shown = chatSessions.filter { !showsNeedsYou || !app.needsYou.represents($0, in: workspace, app: app) }
         let listed = ChatListSnapshot.listed(shown, firstFrame: isFirstFrame)
         // Each row learns the key of the row under it, so it can drop its hairline above the
         // selection while the selection is still read only by the rows (`docs/inbox.md` §2).
@@ -523,7 +529,7 @@ struct SidebarView: View {
         }
         // Nothing goes below a list cut for the first frame: it is whole a moment later.
         let isWhole = listed.count == shown.count
-        if isWhole, workspace.inboxFilter == .unread, !shown.isEmpty {
+        if isWhole, chatFilter == .unread, !shown.isEmpty {
             // Mark All as Read, at the end of the Unread list as in the filter menu
             // (`docs/inbox.md` §5).
             Button("Mark All as Read") {
@@ -536,7 +542,7 @@ struct SidebarView: View {
             .padding(.vertical, 16)
             .modifier(SidebarRowInsets())
         }
-        if isWhole, workspace.hasMoreSessions && workspace.inboxFilter == .all {
+        if isWhole, workspace.hasMoreSessions && chatFilter == .all {
             SkeletonRows(count: 2)
                 .padding(.vertical, 8)
                 .modifier(SidebarRowInsets())
@@ -679,9 +685,9 @@ struct SidebarView: View {
             // The gateway has chats, none of them from where Show looks (`docs/inbox.md` §5), so
             // that is what an Only on top of it shows too.
             CaughtUpState(show: workspace.inboxShow)
-        } else if workspace.inboxFilter != .all {
-            if workspace.inboxSessions.isEmpty {
-                CaughtUpState(filter: workspace.inboxFilter)
+        } else if chatFilter != .all {
+            if chatSessions.isEmpty {
+                CaughtUpState(filter: chatFilter)
             }
         } else if workspace.allSessions.isEmpty, !workspace.isLoadingSessions {
             // Nothing at all, runs included: on a gateway with only runs, Scheduled Tasks lists them.
@@ -705,7 +711,7 @@ struct SidebarView: View {
     /// The gateway's problem while it has failed and no chat is listed, the case `stateView`
     /// draws for the chats list.
     private var failedProblem: Problem? {
-        guard !workspace.showHoldsNothing, workspace.inboxFilter == .all,
+        guard !workspace.showHoldsNothing, chatFilter == .all,
               workspace.allSessions.isEmpty, !workspace.isLoadingSessions,
               case .failed = workspace.connection else { return nil }
         return workspace.problem

@@ -72,15 +72,19 @@ extension BotWorkspace {
     /// stay in the project (pinned ones show here too); a narrower list covers every chat it holds.
     /// Scheduled runs are in it only under Scheduled Tasks (`ScheduledRuns`).
     var inboxSessions: [HermesSession] {
+        inboxSessions(matching: inboxFilter)
+    }
+
+    func inboxSessions(matching filter: InboxFilter) -> [HermesSession] {
         let projects = projects!
         let held = allSessions.filter(shows)
-        let shown = showsProjects
+        let shown = showsProjects(matching: filter)
             ? held.filter { $0.pinned || !projects.isScoped($0) }
-            : held.filter { matches(inboxFilter, key: $0.stableID) }
+            : held.filter { matches(filter, key: $0.stableID) }
         let ordered = RowTime.ordered(shown, pinned: \.pinned) { self.rowTime($0) }
         // New chats whose first message waits for the gateway, under the pinned ones (`docs/chat.md` §4).
         // They are this app's, so they show wherever this app's chats do.
-        guard inboxFilter == .all, inboxShow.includes(.thisApp), !waitingChats.isEmpty else { return ordered }
+        guard filter == .all, inboxShow.includes(.thisApp), !waitingChats.isEmpty else { return ordered }
         let waiting = WaitingChat.rows(waitingChats, listed: Set(sessions.map(\.stableID)))
         let pinned = ordered.prefix { $0.pinned }.count
         return Array(ordered[..<pinned]) + waiting + ordered[pinned...]
@@ -108,8 +112,8 @@ extension BotWorkspace {
 
     /// The list is whole: this app's chats or all of them, nothing narrowed to a state. Only then
     /// do projects keep their chats in the Projects section.
-    var showsProjects: Bool {
-        inboxFilter == .all && (inboxShow == .thisApp || inboxShow == .all)
+    func showsProjects(matching filter: InboxFilter) -> Bool {
+        filter == .all && (inboxShow == .thisApp || inboxShow == .all)
     }
 
     /// Show holds no chat at all, projects' and new ones' included, while the gateway has some: the
