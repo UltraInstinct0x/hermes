@@ -17,6 +17,11 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// What is open on the screen, for the Composer's message to the default Bot (every platform).
+    @Entry var neoComposerContext: String?
+}
+
 private struct NeoComposerChrome: ViewModifier {
     let workspace: BotWorkspace
     let place: NeoSearchOrAsk.Place
@@ -142,7 +147,6 @@ struct NeoNavChrome {
 
 extension EnvironmentValues {
     @Entry var neoNavChrome: NeoNavChrome?
-    @Entry var neoComposerContext: String?
 }
 
 struct NeoBottomSurface: View {
