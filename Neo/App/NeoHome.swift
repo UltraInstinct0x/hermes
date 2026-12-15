@@ -288,32 +288,28 @@ private struct NeoScreenHeader<Title: View, Actions: View>: ViewModifier {
     let observesScroll: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visibility = NeoHeaderVisibility()
-    @State private var headerHeight: CGFloat = 44
 
     func body(content: Content) -> some View {
         if enabled {
-            Group {
-                if observesScroll { content.modifier(NeoHeaderScroll()) } else { content }
-            }
-            .environment(\.neoHeaderInteraction, NeoHeaderInteraction(begin: { visibility.begin(at: $0) },
-                         rebase: { visibility.rebase(at: $0) },
-                         scroll: { visibility.scroll(to: $0) }, end: { visibility.end() }, toggle: { visibility.toggle() }))
-            .background {
-                NeoHeaderTapSurface(toggle: { visibility.toggle() })
-            }
-            // The header's room stays when it hides, so the content never jumps by its height; the
-            // content scrolls on under where it was.
-            .safeAreaPadding(.top, headerHeight)
-            .overlay(alignment: .top) {
+            VStack(spacing: 0) {
                 if visibility.isVisible {
                     header
                         .padding(.horizontal, 16)
                         .background(Theme.canvas)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
-                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                        .zIndex(1)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                Group {
+                    if observesScroll { content.modifier(NeoHeaderScroll()) } else { content }
+                }
+                .environment(\.neoHeaderInteraction, NeoHeaderInteraction(begin: { visibility.begin(at: $0) },
+                             rebase: { visibility.rebase(at: $0) },
+                             scroll: { visibility.scroll(to: $0) }, end: { visibility.end() }, toggle: { visibility.toggle() }))
+                .background {
+                    NeoHeaderTapSurface(toggle: { visibility.toggle() })
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: visibility.isVisible)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visibility.isVisible)
             .toolbarVisibility(.hidden, for: .navigationBar)
         } else {
             content
