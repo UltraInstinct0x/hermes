@@ -120,9 +120,10 @@ struct NeedsYouCard: View {
             }
             if let card = feed.nativeClarifications[row.id] {
                 // Prototype: typed answers go from the Composer, as in the chat.
-                NeedsYouAnswerButton(ask: NeoAsk(id: "ledger/\(row.requestID)", title: String(localized: "Answering \(row.profile)"),
+                let bot = feed.localWorkspace(for: row, in: app).map { LibraryLine.botName(row.profileID ?? row.profile, workspace: $0) } ?? row.profile
+                NeedsYouAnswerButton(ask: NeoAsk(id: "ledger/\(row.requestID)", title: String(localized: "Answering \(bot)"),
                                                  subject: card.question.question, question: card.question.question,
-                                                 placeholder: String(localized: "Answer \(row.profile)"),
+                                                 placeholder: String(localized: "Answer \(bot)"),
                                                  answer: { [app, row] text in
                                                      await app.needsYou.answerClarification(row, text: text, workspaces: Array(app.workspaces.values))
                                                  }, compact: true))
