@@ -410,6 +410,8 @@ struct NeoAsk: Identifiable {
     var close: (() -> Void)?
     /// The whole card is on screen (Needs You), so the Composer shows only which one it answers.
     var compact = false
+    /// What the ask is about, to look at while answering: the files and pictures its run made.
+    var preview: AnyView?
 }
 
 struct NeoAskDock: View {
@@ -479,6 +481,9 @@ struct NeoAskDock: View {
                 .foregroundStyle(Theme.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let preview = ask.preview {
+                preview
+            }
             if !ask.choices.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(ask.choices, id: \.self) { choice in

@@ -23,6 +23,7 @@ struct NeoHome: View {
     /// Prototype: the waiting item docked above the Composer, answered by its Send.
     @State private var docked: NeoAsk?
     @State private var openedArtifact: LibraryEntry?
+    @State private var previewing: LibraryEntry?
     @Environment(\.calendar) private var calendar
 
     private var searching: Bool { docked?.acceptsText != true && NeoSearchOrAsk.message(query) != nil }
@@ -32,7 +33,7 @@ struct NeoHome: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if !searching {
                     NeoAttentionList(workspace: workspace, limit: 3, docked: $docked,
-                                     openArtifact: { openedArtifact = $0 }) { openedRun = $0 }
+                                     openArtifact: { openedArtifact = $0 }, openPreview: { previewing = $0 }) { openedRun = $0 }
                 }
                 runningNow
                 botsHeader
@@ -86,6 +87,9 @@ struct NeoHome: View {
         }
         .navigationDestination(item: $openedArtifact) { item in
             LibraryArtifactPage(workspace: workspace, library: app.library(for: workspace), item: item)
+        }
+        .sheet(item: $previewing) { item in
+            NeoMediaPreviewSheet(workspace: workspace, item: item, library: app.library(for: workspace))
         }
         .onAppear {
             app.taskFeed(for: workspace).start()
@@ -551,6 +555,7 @@ struct NeoAttentionList: View {
     var includesChatRequests = true
     @Binding var docked: NeoAsk?
     var openArtifact: (LibraryEntry) -> Void = { _ in }
+    var openPreview: (LibraryEntry) -> Void = { _ in }
     let openRun: (String) -> Void
 
     @Environment(AppModel.self) private var app
@@ -823,7 +828,8 @@ struct NeoAttentionList: View {
         switch entry.kind {
         case .artifact: openArtifact(entry)
         case .link: break
-        case .picture, .video, .file: library.openFile(entry)
+        // Looked at in place, over Home: opening its chat would leave Home and the ask behind.
+        case .picture, .video, .file: openPreview(entry)
         }
     }
 
@@ -883,6 +889,29 @@ struct NeoAttentionList: View {
     // MARK: The ask
 
     private func ask(for item: Item) -> NeoAsk {
+        var ask = baseAsk(for: item)
+        ask.preview = mediaPreview(made(by: item))
+        return ask
+    }
+
+    /// The run's files and pictures, side by side in the dock, each opening where Library opens it.
+    private func mediaPreview(_ entries: [LibraryEntry]) -> AnyView? {
+        guard !entries.isEmpty else { return nil }
+        return AnyView(
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(entries) { entry in
+                        LibraryGridCard(workspace: workspace, library: library, item: entry) { open(entry) }
+                            .frame(width: 136)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("askDock.media")
+        )
+    }
+
+    private func baseAsk(for item: Item) -> NeoAsk {
         let workspaces = Array(app.workspaces.values)
         let parts = describe(item)
         switch item {
@@ -934,5 +963,54 @@ struct NeoAttentionList: View {
                 app.taskFeed(for: workspace).openCard(.init(board: followUp.id.board, id: followUp.id.card, projectID: followUp.projectID))
             }
         }
+    }
+}
+
+
+/// A file or picture a run made, looked at over Home without leaving it (prototype).
+struct NeoMediaPreviewSheet: View {
+    let workspace: BotWorkspace
+    let item: LibraryEntry
+    let library: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let preview = library.previews.content(for: item)
+        NavigationStack {
+            Group {
+                switch preview {
+                case .image(let image, _)?:
+                    Image(platformImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(24)
+                case .text(let lines)?:
+                    ScrollView {
+                        Text(verbatim: lines.joined(separator: "\n"))
+                            .font(.callout.monospaced())
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(20)
+                    }
+                default:
+                    LibraryPreviewCanvas(item: item, preview: preview)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+                        .padding(24)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.canvas)
+            .navigationTitle(VisibleText.of(item.title))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .modifier(LibraryPreviewLoading(workspace: workspace, library: library, item: item))
     }
 }
