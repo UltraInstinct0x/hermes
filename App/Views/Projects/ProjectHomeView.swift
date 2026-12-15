@@ -15,6 +15,12 @@ struct ProjectHomeView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var composerFocused = false
+    #if HERMES_NEO && os(iOS)
+    @Environment(\.sidebarIsCompact) private var usesNeoComposer
+    @State private var globalDraft = ""
+    #else
+    private var usesNeoComposer: Bool { false }
+    #endif
     /// Where the top bar ends: the composer's menus stop there.
     @State private var ceiling: CGFloat?
     @State private var expandedLanes: Set<String> = []
@@ -86,7 +92,15 @@ struct ProjectHomeView: View {
             } else if node == nil, project == nil {
                 missing
             } else {
+                #if HERMES_NEO && os(iOS)
+                if usesNeoComposer {
+                    content.neoComposer(workspace: workspace, place: .projects, query: $globalDraft, projectID: projectID)
+                } else {
+                    content
+                }
+                #else
                 content
+                #endif
             }
         }
         .background(Theme.canvas.ignoresSafeArea())
@@ -101,7 +115,7 @@ struct ProjectHomeView: View {
         // Where the top bar ends: the composer's menus stop there.
         .overlay { CeilingMarker(ceiling: $ceiling) }
         .safeAreaBar(edge: .bottom) {
-            if node != nil || project != nil {
+            if hasProject, !usesNeoComposer {
                 ComposerView(conversation: workspace.projectDraft(for: projectID), workspace: workspace, focused: $composerFocused, onVoiceMode: voiceMode)
                     .environment(\.composerCeiling, ceiling)
                     .frame(maxWidth: Theme.readableWidth + 40)

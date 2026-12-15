@@ -127,7 +127,8 @@ from `complete.path {word, session_id}` (debounced, the first 12 items).
   (`session.compress`, or `session.mutate` `compress` on Hermes 1.0), and the card says
   "Compact Chat".
 - `/new <name>` starts a fresh chat with that name: its `session.create` carries `title`, which
-  Hermes stores, and the chat list shows the name before the first reply.
+  Hermes stores, and the chat list shows the name before the first reply. From a project's
+  new-chat draft, the named chat stays in that project.
 - `/update` and `/restart` don't go to the gateway's command runner: Hermes runs `/update` only
   from messaging platforms and marks both `terminal` on its desktop surface. The app starts them
   on the dashboard instead (`SetupCenter.updateHermes()`, `restartGateway()`), the same runs

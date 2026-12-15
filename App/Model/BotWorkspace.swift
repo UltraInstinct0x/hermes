@@ -1005,7 +1005,7 @@ final class BotWorkspace: Identifiable {
         let isManagementDraft = false
         #endif
         if !draft.isEmpty || draft.sessionID != nil || isManagementDraft
-            || (projectID != nil && draft.placement?.projectID != projectID) {
+            || draft.placement?.projectID != projectID {
             draft = ConversationModel(workspace: self)
         }
         // `/new <name>`: the chat is created with that name. A plain New Chat clears an earlier one.

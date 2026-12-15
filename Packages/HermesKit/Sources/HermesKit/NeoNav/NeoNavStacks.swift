@@ -6,6 +6,10 @@ public enum NeoNavPresentation: Equatable, Sendable {
     public init(isCollapsed: Bool, keyboardIsUp: Bool) {
         self = keyboardIsUp ? .hidden : (isCollapsed ? .collapsed : .expanded)
     }
+
+    public func showsComposerBackdrop(increaseContrast: Bool) -> Bool {
+        self != .collapsed || increaseContrast
+    }
 }
 
 /// Each slot's own navigation stack on iPhone (`docs/neo-interface.md`, Bottom navigation). A slot
@@ -46,7 +50,7 @@ public struct NeoNavStacks: Equatable, Sendable {
 
         public var showsGlobalComposer: Bool {
             switch selection {
-            case .board, .skills, .feed: true
+            case .board, .skills, .feed, .project: true
             default: false
             }
         }
@@ -224,7 +228,8 @@ public enum NeoSearchOrAsk {
             }
         }
 
-        public func attachmentTarget(hasDefaultBot: Bool) -> AttachmentTarget? {
+        public func composerTarget(hasDefaultBot: Bool, projectID: String? = nil) -> ComposerTarget? {
+            if self == .projects, let projectID { return .projectChat(projectID) }
             if self == .chats { return .newChat }
             if opensManagementChat { return hasDefaultBot ? .managementChat : nil }
             return hasDefaultBot ? .botChat : .newChat
@@ -235,8 +240,10 @@ public enum NeoSearchOrAsk {
         case chatCreation, newCard, newProject, newAutomation
     }
 
-    public enum AttachmentTarget: Equatable, Sendable {
-        case newChat, botChat, managementChat
+    public enum ComposerTarget: Equatable, Sendable {
+        case newChat, botChat, managementChat, projectChat(String)
+
+        public var supportsModelPicker: Bool { self != .botChat }
     }
 
     public static func matches(_ query: String, in fields: String?...) -> Bool {

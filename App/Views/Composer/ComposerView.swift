@@ -1597,7 +1597,7 @@ private struct FileChips: View {
 
 // MARK: - Reasoning effort
 
-private struct EffortMenu: View {
+struct EffortMenu: View {
     @Bindable var conversation: ConversationModel
     let workspace: BotWorkspace
 

@@ -96,6 +96,8 @@ The eight glyphs are `chevron.left.forwardslash.chevron.right` (Code), `server.r
     3 cards · Studio Mac" (branches only when there is more than one, cards only when there are
     card-run chats).
   - The Board row (§4.2), on gateways with Bot Mode.
+  - On Neo's compact layout, the global Composer starts a session in this project and lets you
+    choose its model before sending.
   - Lanes, in the gateway's order: main checkout first, then worktrees by recency, then "Card
     worktrees". Each lane (`laneHeader*`) shows its chats newest first (`laneChatRow`: title, first
     line, time, working dot, and a muted chat's slashed bell before the time, the chat list's
