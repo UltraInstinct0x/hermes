@@ -126,3 +126,6 @@ cd Tools/hermes-bot-harness && python -m pytest -q
 The route's tests (`tests/test_runs_route.py`) build a ledger, `state.db` and `jobs.json` in a temporary root in
 the shapes Hermes `eb729a56` writes; they never read `~/.hermes`. They run with pytest alone (a FastAPI stand-in
 goes in when FastAPI is missing); with FastAPI and httpx installed, one more test calls the route over HTTP.
+
+For the opt-in Neo autonomy manifest, native dispatcher tick export, off-box watcher, and Agent
+update contract, follow [Neo pilot acceptance](../../docs/neo-handoff.md#neo-autonomy-pr-1-pilot-acceptance-observation-only).
