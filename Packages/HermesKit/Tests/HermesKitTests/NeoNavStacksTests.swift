@@ -375,6 +375,20 @@ struct NeoListTests {
         #expect(!NeoSearchOrAsk.matches("cafe", in: "Fix backups", nil))
     }
 
+    @Test func emptyComposerWaitsForDictationToListenBeforeSending() {
+        #expect(!NeoSearchOrAsk.hasSendInput("  \n", dictationIsListening: false))
+        #expect(NeoSearchOrAsk.hasSendInput("", dictationIsListening: true))
+        #expect(NeoSearchOrAsk.hasSendInput("Check backups", dictationIsListening: false))
+    }
+
+    @Test func dictationKeepsTypedSearchTextAroundTheInsertion() {
+        let text = "find 👋, please"
+        let selected = text.range(of: "👋")!
+        #expect(NeoSearchOrAsk.insertingDictation("  Hermes  ", in: text, replacing: selected) == "find Hermes, please")
+        #expect(NeoSearchOrAsk.insertingDictation("  ", in: text, replacing: selected) == text)
+        #expect(NeoSearchOrAsk.insertingDictation("today", in: text, replacing: text.endIndex..<text.endIndex) == "find 👋, please today")
+    }
+
     @Test func onlyManagementPlacesOpenAutoArchivedChats() {
         #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
     }
@@ -480,9 +494,20 @@ struct NeoListTests {
 
     @Test func onePillAtATime() {
         #expect(NeoListPills.filters == [.unread, .needsYou, .running])
+        #expect(NeoListPills.chatFilters == [.unread, .running])
         #expect(NeoListPills.toggled(.all, tapping: .unread) == .unread)
         #expect(NeoListPills.toggled(.unread, tapping: .running) == .running)
         #expect(NeoListPills.toggled(.running, tapping: .running) == .all)
+    }
+
+    @Test func compactChatsIgnoreTheRegularNeedsYouFilter() {
+        let stored = InboxFilter.needsYou
+        #expect(NeoListPills.effectiveChatFilter(stored, compact: false) == .needsYou)
+        #expect(NeoListPills.effectiveChatFilter(stored, compact: true) == .all)
+        #expect(NeoListPills.effectiveChatFilter(stored, compact: false) == .needsYou)
+        #expect(NeoListPills.effectiveChatFilter(.all, compact: true) == .all)
+        #expect(NeoListPills.effectiveChatFilter(.unread, compact: true) == .unread)
+        #expect(NeoListPills.effectiveChatFilter(.running, compact: true) == .running)
     }
 
     @Test func defaultBotOverrideWinsWhileTheProfileExists() {

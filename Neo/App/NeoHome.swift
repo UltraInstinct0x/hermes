@@ -242,15 +242,15 @@ struct NeoHome: View {
 }
 
 #if os(iOS)
-struct NeoInlineHeader<Actions: View>: View {
-    let title: LocalizedStringKey
+struct NeoInlineHeader<Title: View, Actions: View>: View {
+    let title: Title
     let id: String
     let showsBack: Bool
     let actions: Actions
     @Environment(\.dismiss) private var dismiss
 
-    init(_ title: LocalizedStringKey, id: String, showsBack: Bool = false, @ViewBuilder actions: () -> Actions) {
-        self.title = title
+    init(id: String, showsBack: Bool = false, @ViewBuilder title: () -> Title, @ViewBuilder actions: () -> Actions) {
+        self.title = title()
         self.id = id
         self.showsBack = showsBack
         self.actions = actions()
@@ -263,7 +263,7 @@ struct NeoInlineHeader<Actions: View>: View {
                     .accessibilityLabel("Back")
                     .accessibilityIdentifier("\(id).back")
             }
-            Text(title)
+            title
                 .font(.title3.weight(.semibold))
                 .layoutPriority(1)
                 .accessibilityAddTraits(.isHeader)
@@ -276,8 +276,14 @@ struct NeoInlineHeader<Actions: View>: View {
     }
 }
 
-private struct NeoScreenHeader<Actions: View>: ViewModifier {
-    let header: NeoInlineHeader<Actions>
+extension NeoInlineHeader where Title == Text {
+    init(_ title: LocalizedStringKey, id: String, showsBack: Bool = false, @ViewBuilder actions: () -> Actions) {
+        self.init(id: id, showsBack: showsBack, title: { Text(title) }, actions: actions)
+    }
+}
+
+private struct NeoScreenHeader<Title: View, Actions: View>: ViewModifier {
+    let header: NeoInlineHeader<Title, Actions>
     let enabled: Bool
     let observesScroll: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -422,7 +428,14 @@ extension View {
     func neoScreenHeader<Actions: View>(_ title: LocalizedStringKey, id: String, enabled: Bool,
                                        showsBack: Bool = false, observesScroll: Bool = true,
                                        @ViewBuilder actions: () -> Actions) -> some View {
-        modifier(NeoScreenHeader(header: NeoInlineHeader(title, id: id, showsBack: showsBack, actions: actions),
+        neoScreenHeader(id: id, enabled: enabled, showsBack: showsBack, observesScroll: observesScroll,
+                        title: { Text(title) }, actions: actions)
+    }
+
+    func neoScreenHeader<Title: View, Actions: View>(id: String, enabled: Bool,
+                                                    showsBack: Bool = false, observesScroll: Bool = true,
+                                                    @ViewBuilder title: () -> Title, @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(NeoScreenHeader(header: NeoInlineHeader(id: id, showsBack: showsBack, title: title, actions: actions),
                                  enabled: enabled, observesScroll: observesScroll))
     }
 

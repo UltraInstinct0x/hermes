@@ -24,8 +24,10 @@ Everything happens in the scratch clone `~/sbx-sync` (created on the first run).
 4. Run the regression set (below) with the newest interpreter under
    `~/.hermes/installs/*/environments/*/venv/bin/python`, `PYTHONPATH=$HOME/pytest-site:.`, a
    throwaway `HERMES_HOME`, and a minimal environment (`env -i`: no live home, no secrets, no live
-   `hermes` wrapper). Failures that also fail on pristine upstream `main` are ignored (the pristine
-   run happens only when something fails, and is cached per upstream SHA). Then
+   `hermes` wrapper). The sibling harness's Neo autonomy contract is a hard gate on every rebased
+   update candidate. Other failures that also fail on
+   pristine upstream `main` are ignored (the pristine run happens only when something fails,
+   and is cached per upstream SHA). Then
    `scripts/gen_gateway_contracts.py` must not change any generated file.
 5. If green: `git push --force-with-lease=refs/heads/hermes-bot-next:<seen sha> origin
    refs/heads/hermes-bot-next:refs/heads/hermes-bot-next`, then print the notice. That push is the
@@ -61,8 +63,11 @@ script to change the set.
 
 On the box (as the Hermes user):
 
+From the Neo checkout root, install the contract alongside the existing cron script:
+
     mkdir -p ~/.hermes/profiles/hermesbot/scripts
-    cp hermes-fork-sync.sh ~/.hermes/profiles/hermesbot/scripts/hermes-fork-sync.sh
+    cp Tools/hermes-fork-sync/hermes-fork-sync.sh ~/.hermes/profiles/hermesbot/scripts/hermes-fork-sync.sh
+    cp Tools/hermes-bot-harness/tests/agent_autonomy_contract.py ~/.hermes/profiles/hermesbot/scripts/agent_autonomy_contract.py
     chmod +x ~/.hermes/profiles/hermesbot/scripts/hermes-fork-sync.sh
 
 Try it without pushing: `DRY_RUN=1 ~/.hermes/profiles/hermesbot/scripts/hermes-fork-sync.sh`.

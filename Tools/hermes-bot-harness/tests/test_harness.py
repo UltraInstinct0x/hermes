@@ -36,6 +36,119 @@ def test_receipts_deduplicate_and_expire(plugin, tmp_path):
         assert db.execute("SELECT count(*), min(created_at) FROM receipts").fetchone() == (1, 20)
 
 
+def test_autonomy_observer_joins_worker_session_and_redacts_payload(plugin, monkeypatch, tmp_path):
+    home = tmp_path / "profiles" / "hermesbot"
+    home.mkdir(parents=True)
+    monkeypatch.setitem(sys.modules, "hermes_constants", SimpleNamespace(
+        get_hermes_home=lambda: home, get_default_hermes_root=lambda **kw: tmp_path))
+    board = tmp_path / "kanban.db"
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "pilot-card")
+    monkeypatch.setenv("HERMES_KANBAN_BOARD", "default")
+    monkeypatch.setenv("HERMES_KANBAN_DB", str(board))
+    monkeypatch.setenv("HERMES_KANBAN_RUN_ID", "23")
+    monkeypatch.setenv("HERMES_KANBAN_CLAIM_LOCK", "private-claim-lock")
+    hooks, unload = {}, []
+    settings = {"autonomy_observation": True, "autonomy_inventory": {
+        "project": "/private-project", "skills": {"triage": "1.0"},
+        "read_only_sources": {"vault": {"status": "unavailable", "id": "private-vault"}},
+        "supersaiyan_tools": {"private-unoffered-tool": "write"},
+    }}
+    ctx = SimpleNamespace(profile_name="hermesbot", get_config=settings.get,
+                          register_hook=hooks.__setitem__, on_unload=unload.append,
+                          register_system_prompt_section=lambda *args: None)
+    writer = plugin.register(ctx)
+    try:
+        assert hooks["pre_llm_call"](session_id="private-session") is None
+        request = {"body": {"tools": [{"type": "function", "function": {
+            "name": "kanban_show", "parameters": {"description": "private-schema-text"}}}],
+            "messages": ["private-message"]}, "headers": {"Authorization": "private-key"}}
+        for _ in range(2):
+            assert hooks["pre_api_request"](session_id="private-session", provider="test-provider",
+                                            model="small-model", request=request) is None
+        ctx.profile_name = "another-bot"
+        hooks["pre_api_request"](session_id="other-session", provider="test-provider", request=request)
+        writer.queue.join()
+    finally:
+        unload[0]()
+        writer.thread.join(timeout=1)
+    receipt = importlib.import_module("harness_test.receipts")
+    autonomy = importlib.import_module("harness_test.autonomy")
+    with sqlite3.connect(board) as db:
+        db.execute("CREATE TABLE tasks (id, assignee, status, block_kind)")
+        db.execute("INSERT INTO tasks VALUES ('pilot-card', 'hermesbot', 'blocked', NULL)")
+        db.execute("CREATE TABLE task_runs (id, task_id, profile, status, outcome)")
+        db.execute("INSERT INTO task_runs VALUES (23, 'pilot-card', 'hermesbot', 'blocked', 'blocked')")
+        db.execute("CREATE TABLE task_events (id, task_id, run_id, kind, created_at, payload)")
+        for i, kind in enumerate(("claimed", "spawned", "blocked")):
+            db.execute("INSERT INTO task_events VALUES (?, 'pilot-card', 23, ?, 0, ?)", (
+                i, kind, json.dumps({"reason": "Goal-mode judge ruled the goal unachievable: private-why"})))
+    evidence = autonomy.kanban_evidence(board, "default", "pilot-card", "hermesbot")
+    assert evidence["claims"] == evidence["spawns"] == 1
+    run = evidence["runs"][0]["run"]
+    assert {event["run"] for event in evidence["events"]} == {run}
+    assert [event["goal_stop"] for event in evidence["events"]] == [None, None, "judge-blocked"]
+    assert "private-why" not in json.dumps(evidence)
+    with pytest.raises(ValueError, match="pilot card not found"):
+        autonomy.kanban_evidence(board, "default", "pilot-card", "other")
+    with sqlite3.connect(writer.store.path) as db:
+        rows = db.execute("SELECT source, account, cursor, provenance FROM receipts ORDER BY id").fetchall()
+    session = receipt.opaque("private-session")
+    assert len(rows) == 2
+    assert rows[0] == ("autonomy-run", session, run, "worker-turn")
+    assert rows[1][:2] == ("autonomy-manifest", session)
+    manifest = json.loads(rows[1][3])
+    assert list(manifest["tool_schemas"]) == ["kanban_show"]
+    assert manifest["provider"] == "test-provider" and manifest["model"] == "small-model"
+    assert manifest["reviewed_inventory"] == {
+        "project": receipt.opaque("/private-project"), "skills": {"triage": "1.0"},
+        "read_only_sources": {"vault": {"status": "unavailable", "profile": "hermesbot"}},
+        "supersaiyan_tools": {},
+    }
+    assert b"private-" not in writer.store.path.read_bytes()
+
+
+def test_manifest_reads_bedrock_converse_tool_specs(plugin):
+    autonomy = importlib.import_module("harness_test.autonomy")
+
+    def manifest(body):
+        return json.loads(autonomy.capability_manifest("hermesbot", "default", "bedrock", "model",
+                                                      {"body": body}, {}))["tool_schemas"]
+
+    schema = {"type": "object", "properties": {"query": {"type": "string"}}}
+    bedrock = manifest({"toolConfig": {"tools": [
+        {"toolSpec": {"name": "search", "inputSchema": {"json": schema}}},
+        {"cachePoint": {"type": "default"}},
+    ]}})
+    assert list(bedrock) == ["search"]
+    assert bedrock == manifest({"tools": [{"function": {"name": "search", "parameters": schema}}]})
+
+
+def test_dispatch_heartbeat_is_root_scoped_and_reports_successful_pilot_ticks(plugin, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "hermes_constants", SimpleNamespace(
+        get_hermes_home=lambda: tmp_path, get_default_hermes_root=lambda **kw: tmp_path))
+    hooks, unload = {}, []
+    ctx = SimpleNamespace(profile_name="default", get_config={"autonomy_dispatch_tick": True}.get,
+                          register_hook=hooks.__setitem__, on_unload=unload.append)
+    writer = plugin.register(ctx)
+    try:
+        assert list(hooks) == ["on_kanban_dispatch_tick"]
+        tick = hooks["on_kanban_dispatch_tick"]
+        valid = dict(board="default", profile_name="default", dry_run=False, outcome="idle")
+        for override in ({"board": "other"}, {"dry_run": True}, {"outcome": "skipped_locked"},
+                         {"profile_name": "other"}, {}):
+            tick(**(valid | override))
+        writer.queue.join()
+        with sqlite3.connect(writer.store.path) as db:
+            assert db.execute("SELECT source, account, provenance FROM receipts").fetchall() == [
+                ("dispatcher-tick", "default", "idle")]
+        autonomy = importlib.import_module("harness_test.autonomy")
+        assert autonomy.last_dispatch_tick(writer.store.path, "default") > 0
+        assert autonomy.last_dispatch_tick(writer.store.path, "other") is None
+    finally:
+        unload[0]()
+        writer.thread.join(timeout=1)
+
+
 def test_shadow_registration_and_payloads(plugin, monkeypatch, tmp_path):
     home = tmp_path / "profiles" / "hermesbot"
     home.mkdir(parents=True)

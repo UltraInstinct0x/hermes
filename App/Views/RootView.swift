@@ -876,6 +876,7 @@ struct MainView: View {
         splitView
             #if HERMES_NEO && os(iOS)
             .modifier(NeoNavShell(workspace: workspace, isCompact: horizontalSizeClass == .compact))
+            .focusedSceneValue(\.compactChatList, horizontalSizeClass == .compact)
             #endif
             // Replies' pictures from the gateway itself show by themselves (`WebLink.isOnGateway`).
             .environment(\.gatewayHosts, workspace.bot.hosts)

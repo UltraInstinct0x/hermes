@@ -254,6 +254,19 @@ public enum NeoSearchOrAsk {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? nil : message
     }
+
+    public static func hasSendInput(_ text: String, dictationIsListening: Bool) -> Bool {
+        dictationIsListening || message(text) != nil
+    }
+
+    public static func insertingDictation(_ words: String, in text: String, replacing selection: Range<String.Index>) -> String {
+        guard let words = message(words) else { return text }
+        let leading = text[..<selection.lowerBound]
+        let trailing = text[selection.upperBound...]
+        let spaceBefore = leading.last.map { !$0.isWhitespace } == true ? " " : ""
+        let spaceAfter = trailing.first.map { !$0.isWhitespace && !$0.isPunctuation } == true ? " " : ""
+        return String(leading) + spaceBefore + words + spaceAfter + trailing
+    }
 }
 
 public struct NeoScrollSample: Equatable, Sendable {
@@ -305,10 +318,14 @@ public struct NeoHeaderVisibility: Sendable {
     }
 }
 
-/// The filter pills at the top of the chat list on iPhone, in place of the filter menu.
+/// The Only choices for compact Neo's Chats menu and Bots pills.
 public enum NeoListPills {
-    /// The Only pills, in the menu's order. Chats lead with a Show pill (a menu) as well.
     public static let filters: [InboxFilter] = [.unread, .needsYou, .running]
+    public static let chatFilters: [InboxFilter] = [.unread, .running]
+
+    public static func effectiveChatFilter(_ stored: InboxFilter, compact: Bool) -> InboxFilter {
+        !compact || chatFilters.contains(stored) ? stored : .all
+    }
 
     /// One filter at a time: a tap turns a pill on, or the one that's on off.
     public static func toggled(_ current: InboxFilter, tapping filter: InboxFilter) -> InboxFilter {

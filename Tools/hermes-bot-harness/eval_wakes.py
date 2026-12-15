@@ -69,7 +69,8 @@ def evaluate(fixtures=ROOT / "eval" / "wake-cases.jsonl"):
     return {
         "cases": tp + tn + fp + fn, "precision": tp / max(1, tp + fp),
         "recall": tp / max(1, tp + fn), "restraint": tn / max(1, tn + fp),
-        "false_wakes": fp, "reason_mismatches": reason_errors,
+        "correct_interventions": tp, "false_wakes": fp, "missed_interventions": fn, "correct_silences": tn,
+        "reason_mismatches": reason_errors,
         "per_class": {key: {label: counts[label] for label in ("tp", "tn", "fp", "fn")}
                       for key, counts in sorted(grouped.items())},
     }

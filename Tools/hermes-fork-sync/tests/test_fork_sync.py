@@ -94,7 +94,7 @@ class World:
     def pushed(self) -> list[str]:
         return self.pushed_refs.read_text().split() if self.pushed_refs.exists() else []
 
-    def run(self, **overrides: str) -> subprocess.CompletedProcess[str]:
+    def run(self, script: Path = SCRIPT, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": os.environ["PATH"],
             "HOME": str(self.home),
@@ -108,7 +108,7 @@ class World:
             **({"LD_LIBRARY_PATH": os.environ["LD_LIBRARY_PATH"]} if os.environ.get("LD_LIBRARY_PATH") else {}),
             **overrides,
         }
-        return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=300)
+        return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=300)
 
 
 @pytest.fixture()
@@ -285,6 +285,28 @@ def test_only_the_last_seven_logs_are_kept(world: World) -> None:
 
 def _pytest_groups_env() -> dict[str, str]:
     return {"REGRESSION_CMD": "", "REGRESSION_GROUPS": "t|tests", "PYTHON": sys.executable}
+
+
+def test_neo_contract_drift_blocks_publishing_the_candidate(world: World, tmp_path: Path) -> None:
+    tools = tmp_path / "Tools"
+    script = tools / "hermes-fork-sync" / SCRIPT.name
+    contract = tools / "hermes-bot-harness/tests/agent_autonomy_contract.py"
+    script.parent.mkdir(parents=True)
+    contract.parent.mkdir(parents=True)
+    script.write_bytes(SCRIPT.read_bytes())
+    contract.write_text("import os\nfrom pathlib import Path\n"
+                        "assert Path.home() == Path(os.environ['HERMES_HOME'])\n"
+                        "assert Path('upstream-broke-contract').exists()\n"
+                        "raise AssertionError('fixture contract drift')\n")
+    world.upstream_commit("upstream-broke-contract", "drift\n", "upstream: break Neo contract")
+
+    result = world.run(script, REGRESSION_CMD="", PYTHON=sys.executable)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Neo autonomy contract failed" in result.stdout
+    assert any("AssertionError: fixture contract drift" in log.read_text()
+               for log in (world.sync_dir / "logs").glob("run-*.log"))
+    assert world.pushed() == []
 
 
 def test_known_upstream_failures_are_ignored_but_new_ones_are_not(world: World) -> None:

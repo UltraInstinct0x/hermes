@@ -205,6 +205,9 @@ extension WindowRouter {
 extension FocusedValues {
     /// The key window's router, for menu commands.
     @Entry var windowRouter: WindowRouter?
+    #if HERMES_NEO && os(iOS)
+    @Entry var compactChatList: Bool?
+    #endif
 }
 
 extension EnvironmentValues {

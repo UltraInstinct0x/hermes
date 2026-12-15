@@ -91,6 +91,8 @@ class Observer:
         self.wake_chats = wake_chats
         self.board = board
         self.board_db = board_db
+        self.observe_autonomy = ctx.get_config("autonomy_observation", False) is True
+        self.autonomy_inventory = ctx.get_config("autonomy_inventory", {}) if self.observe_autonomy else {}
 
     def guard(self, callback):
         def observe(**payload):
@@ -137,7 +139,25 @@ class Observer:
         from .native import turn_view
 
         if isinstance(session_id, str) and session_id:
-            return turn_view(self.home, self._permitted_board(), PILOT_PROFILE, session_id)
+            board_db = self._permitted_board()
+            if self.observe_autonomy and board_db is not None:
+                from .autonomy import worker_run
+                from .receipts import opaque
+
+                if (run := worker_run(self.board, board_db, os.environ)) is not None:
+                    self._receipt("autonomy-run", opaque(session_id), run, "worker-turn")
+            return turn_view(self.home, board_db, PILOT_PROFILE, session_id)
+
+    def before_api(self, *, session_id="", provider="", model="", request=None, **kwargs):
+        from .autonomy import capability_manifest
+        from .receipts import opaque
+
+        if not isinstance(session_id, str) or not session_id:
+            return
+        if self.board_db is not None and self._permitted_board() is None:
+            return
+        manifest = capability_manifest(PILOT_PROFILE, self.board, provider, model, request, self.autonomy_inventory)
+        self._receipt("autonomy-manifest", opaque(session_id), opaque(manifest), manifest)
 
     def _permitted_board(self):
         if self.board_db is None:
@@ -204,6 +224,12 @@ def register(ctx):
     from .email_source import EmailSource
 
     profile = ctx.profile_name
+    if profile == "default" and ctx.get_config("autonomy_dispatch_tick", False) is True:
+        from .autonomy import register_dispatch_ticks
+
+        home = get_hermes_home().absolute()
+        if home == get_default_hermes_root(home=home):
+            return register_dispatch_ticks(ctx, home, BufferedReceipts)
     if profile != PILOT_PROFILE:
         return
     home = get_hermes_home().absolute()
@@ -238,6 +264,8 @@ def register(ctx):
         ("post_compaction", observer.compaction),
     ):
         ctx.register_hook(name, observer.guard(callback))
+    if observer.observe_autonomy:
+        ctx.register_hook("pre_api_request", observer.guard(observer.before_api))
     ctx.on_unload(writer.close)
     writer.thread.start()
     LOGGER.info("shadow observation armed for %s; email=%s; rules=%s", profile,
