@@ -379,7 +379,7 @@ struct NeoSearchOrAskPill: View {
         dictation.locale = TalkPreferences.language
         dictationTask = Task {
             guard !Task.isCancelled else { return }
-            await dictation.start()
+            await dictation.start(onInterruption: { finishDictation() })
         }
     }
 

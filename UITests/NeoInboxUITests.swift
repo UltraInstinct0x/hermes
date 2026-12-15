@@ -498,7 +498,9 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(done.exists)
 
         app.buttons["neoNav.searchOrAsk.submit"].tap()
-        let sent = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Dictation test: Delete them, but keep the weekly ones.")).firstMatch
+        let sent = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@", "You: Dictation test: Delete them, but keep the weekly ones."
+        )).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 15))
     }
 
