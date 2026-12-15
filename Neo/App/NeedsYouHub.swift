@@ -23,7 +23,9 @@ struct NeedsYouHub: View {
     @State private var answering: NeoAsk?
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
+    #if os(iOS)
     @Environment(\.neoListScroll) private var listScroll
+    #endif
 
     #if os(iOS)
     /// The Bot that asked for a phone change, by its title.
@@ -175,7 +177,9 @@ struct NeedsYouHub: View {
         // While a card is being answered the Composer stays whole: scrolling doesn't shrink it.
         // (Workaround: the shrunk Composer's field doesn't take focus while an ask is docked;
         // root cause not found yet.)
+        #if os(iOS)
         .environment(\.neoListScroll, answering == nil ? listScroll : nil)
+        #endif
         .environment(\.neoComposerAsk, answering.map { ask in
             var ask = ask
             ask.close = { answering = nil }
