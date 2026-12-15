@@ -36,6 +36,88 @@ Start here when picking up Neo work in Fable, Codex, or Claude Code. Read the re
 
 ## 3. Ordered remaining work queue
 
+### Neo autonomy PR 1: pilot acceptance (observation only)
+
+The PR does not install, restart, dispatch, classify, recover, change permissions or retire
+anything on Oracle/Box. Complete these steps **after merge and separate approval** for the
+existing `hermesbot` pilot profile, its approved Board, and the exact test providers/models.
+Do not enroll another profile or change an approval mode to make the checks pass.
+
+1. **Baseline and cleanup inventory.** From the Neo checkout, run
+   `python Tools/hermes-bot-harness/baseline.py --agent "$AGENT_SRC" --profile-home "$PILOT_HOME" --json`
+   and retain its content-free output privately. Separately compare the *running* old bot-app,
+   BFF and call-hub service and hook registries, active cron jobs, push-sender and Needs You
+   ownership, and last successful ticks with the intended registry. Record unknown or unavailable
+   separately from inactive; list potential leftovers and owners without removing them. Check
+   session heartbeat separately from the cron ticker and Kanban dispatcher: an advancing cron
+   stamp proves neither the idle-session heartbeat nor the Board dispatcher.
+2. **Record the pilot manifest.** Under the existing harness's settings for the pilot only, set
+   `autonomy_observation: true` and `kanban_board: <approved-board>`. It records opaque session
+   and run joins and request tool names/schema digests, not tool args, prompts, claim locks or
+   responses. A null schema list means unavailable, not no tools. Compare the first usable
+   request on each of two approved providers and a small model. After reviewing the inventory,
+   the optional `autonomy_inventory` setting attaches it to each session manifest:
+   `project` and `mem0_route` (hashed), `skills` (name → version), `plugins`
+   (name → enabled/disabled/unavailable), `supersaiyan_tools` (offered MCP name → read/write),
+   and `neo_surfaces` (surface → available/unavailable/unverified). Its `read_only_sources`
+   entries (`ledger`, `board`, `open_decisions`, `vault`) take `status`
+   (available/unavailable/unverified); available entries may include `id`, `revision`
+   (both hashed), `checked_at` (epoch seconds) and `freshness` (fresh/stale/unknown).
+   The manifest tags them with the pilot profile and does not read these sources, grant rights,
+   or inject metadata into the model prompt. Never supply source content, connection details or
+   credentials. Do not treat a configured source or offered tool as handler access evidence.
+3. **Trace one synthetic card.** On the approved Board, use the native dispatcher for a single
+   harmless pilot card; expect one claim, one run and one spawn. Separately exercise a goal-mode
+   card with a controlled judge `BLOCKED` outcome. Run
+   `python -m Tools.hermes-bot-harness.autonomy --database "$BOARD_DB" --board "$BOARD_SLUG" --pilot-card "$CARD_ID"`.
+   Match its opaque run to the `autonomy-run` receipt cursor, then match the session account
+   to `autonomy-manifest`. Record the block kind, native notifier delivery, Neo Board/Tasks and
+   Needs You appearance, and count cards/dispatches/sends for the same occurrence. An untyped
+   block can appear in Neo today; record what happened, do not reclassify it or create a new notifier.
+4. **Permission evidence.** On each approved model, exercise a safe in-workspace terminal read
+   and a denied out-of-scope call, an authorized read-only MCP handler and a denied profile/source,
+   a harmless cron invocation under its existing unattended policy, and the matching Neo approval
+   prompt and handler. Verify the handler result or absence of side effects, not the model's claim.
+   Record the session/card/run and hook or handler outcome; permission escapes and double dispatch
+   must both be zero. If a live route cannot be safely tested, mark it unverified.
+5. **Off-box liveness.** In the root gateway profile, enable only the existing harness with
+   `autonomy_dispatch_tick: true` and the same `kanban_board`. This opt-in registers just a tick
+   observer there (no policy hooks). Export only the timestamp from successful non-dry-run
+   native dispatch to a remote host using an **existing approved private transport**:
+   `python -m Tools.hermes-bot-harness.autonomy --database "$DISPATCH_RECEIPTS_DB" --board "$BOARD_SLUG" --dispatch-tick`,
+   with `DISPATCH_RECEIPTS_DB` the root's
+   `plugin-data/hermes-bot-harness/dispatcher/receipts.sqlite3`. Transfer the JSON atomically and
+   keep its original timestamp; never refresh it with a cron heartbeat or file mtime. On a different
+   machine, schedule:
+
+   ```sh
+   python Tools/hermes-bot-harness/gateway_watch.py --health-url "$GATEWAY_HEALTH_URL" \
+     --tick-file "$TICK_JSON" --state "$WATCH_STATE" --max-tick-age 180
+   ```
+
+   Use the approved private gateway health URL and an independently hosted HTTPS alert receiver in
+   `NEO_WATCH_ALERT_URL` (optional bearer via `NEO_WATCH_ALERT_TOKEN`). Keep the local state under a
+   private writable directory, one state database per target. A healthy poll does not alert; missing
+   or stale tick JSON and unreachable gateway generate distinct down/recovered transitions. The
+   receiver must deduplicate by `Idempotency-Key` if a send succeeded just before a connection or
+   local crash. Verify both outages and recovery in a disposable setup, not by stopping the real
+   gateway. The watcher neither restarts anything nor uses Hermes to send alerts. If a private
+   route or independent receiver is not already available, stop before creating one. Rollback:
+   stop the watcher and turn off the two observer settings; native execution is unchanged.
+
+Run the synthetic baseline with `python Tools/hermes-bot-harness/eval_wakes.py`. The existing
+offline thresholds are ≥60 cases, ≥90% precision, ≥90% recall, ≥95% restraint, and no reason
+mismatches; the report includes correct/false/missed interventions and correct silences. These are
+synthetic thresholds, not a measured live acceptance rate. The fork-sync gate tests each rebased
+Agent candidate; any manual update path must run the same contract in an isolated home:
+
+```sh
+test_home=$(mktemp -d)
+env -i PATH="$PATH" HOME="$test_home" HERMES_HOME="$test_home" HERMES_RUNTIME_DIR="$test_home/runtime" \
+  HERMES_DISABLE_LAZY_INSTALLS=1 PYTHONPATH="$AGENT_SRC" \
+  "$AGENT_PYTHON" -B Tools/hermes-bot-harness/tests/agent_autonomy_contract.py
+```
+
 Last updated 2026-12-10.
 
 **Shipped**

@@ -27,6 +27,7 @@ set -u -o pipefail
 FORK_URL=${FORK_URL:-https://github.com/UltraInstinct0x/hermes-agent.git}
 UPSTREAM_URL=${UPSTREAM_URL:-https://github.com/NousResearch/hermes-agent.git}
 SYNC_DIR=${SYNC_DIR:-$HOME/sbx-sync}
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 PROD_BRANCH=${PROD_BRANCH:-hermes-bot}
 NEXT_BRANCH=${NEXT_BRANCH:-hermes-bot-next}
 UPSTREAM_BRANCH=${UPSTREAM_BRANCH:-main}
@@ -307,6 +308,19 @@ evaluate_regression() {
   [ -n "$PY" ] || die "no interpreter found under ~/.hermes/installs/*/environments/*/venv/bin/python"
   log "interpreter: $PY"
   require_pytest "$PY"
+  # This contract must hold even when upstream itself broke it. Do not subtract pristine failures.
+  if [ -z "${REGRESSION_GROUPS:-}" ]; then
+    local contract="$SCRIPT_DIR/agent_autonomy_contract.py" contract_home
+    [ -f "$contract" ] || contract="$SCRIPT_DIR/../hermes-bot-harness/tests/agent_autonomy_contract.py"
+    [ -f "$contract" ] || die "Neo autonomy contract missing; see fork-sync deploy instructions"
+    contract_home=$(mktemp -d "$WORK/neo-contract.XXXXXX") || die "cannot isolate Neo autonomy contract"
+    if ! (cd "$SYNC_DIR" && py_env "$contract_home" HOME="$contract_home" HERMES_HOME="$contract_home" \
+        HERMES_RUNTIME_DIR="$contract_home/runtime" HERMES_DISABLE_LAZY_INSTALLS=1 \
+        ${TIMEOUT_BIN:+$TIMEOUT_BIN "$GROUP_TIMEOUT"} "$PY" -B "$contract") 2>&1 | redact >>"$LOG"; then
+      echo "Neo autonomy contract failed (see log)" >"$NEW_FAILURES_FILE"
+      return 0
+    fi
+  fi
   run_all_groups "$fails"
   if [ ! -s "$fails" ]; then : >"$NEW_FAILURES_FILE"; return 0; fi
   local groups
