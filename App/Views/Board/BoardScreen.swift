@@ -102,7 +102,7 @@ struct BoardScreen: View {
                 .accessibilityLabel("New Card")
                 .accessibilityIdentifier("board.new")
         }
-        .neoComposer(workspace: workspace, place: .board, query: $composerDraft, observesScroll: false,
+        .neoComposer(workspace: workspace, place: .board, query: $composerDraft, context: model.info?.name, observesScroll: false,
                      create: model.isOnline && isReady ? { model.newCard = BoardModel.NewCardTarget() } : nil)
         #endif
         .background(background.ignoresSafeArea())

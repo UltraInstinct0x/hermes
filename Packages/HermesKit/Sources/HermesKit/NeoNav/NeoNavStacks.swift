@@ -228,12 +228,39 @@ public enum NeoSearchOrAsk {
             }
         }
 
+        /// The screen's name as the Bot sees it in front of a message; nil where the words go as typed.
+        /// Fixed English, since it is read by the Bot, not shown in the app.
+        public var contextLabel: String? {
+            switch self {
+            case .home, .chats: nil
+            case .tasks: "Tasks"
+            case .needsYou: "Needs You"
+            case .library: "Library"
+            case .board: "Board"
+            case .projects: "Projects"
+            case .skills: "Skills"
+            case .routines: "Routines"
+            }
+        }
+
         public func composerTarget(hasDefaultBot: Bool, projectID: String? = nil) -> ComposerTarget? {
             if self == .projects, let projectID { return .projectChat(projectID) }
             if self == .chats { return .newChat }
             if opensManagementChat { return hasDefaultBot ? .managementChat : nil }
             return hasDefaultBot ? .botChat : .newChat
         }
+    }
+
+    /// What a message sent to the default Bot from a screen says about where it came from, so the
+    /// Bot reads "[Board · Neo] add a card for…" in its Bot Chat. A new chat (Chats, an open
+    /// project, no default Bot) and Home send the words as typed.
+    public static func message(_ text: String, from place: Place, detail: String? = nil,
+                               to target: ComposerTarget) -> String? {
+        guard let message = message(text) else { return nil }
+        guard target == .botChat || target == .managementChat, let label = place.contextLabel else { return message }
+        let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let context = detail.map { $0.isEmpty ? label : "\(label) · \($0)" } ?? label
+        return "[\(context)] \(message)"
     }
 
     public enum Shortcut: Equatable, Sendable {

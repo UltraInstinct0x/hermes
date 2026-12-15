@@ -137,12 +137,17 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   Composer. The other three icons shrink and fade as the Composer widens; tap the active icon
   or scroll up to reverse it. With Reduce Motion, the controls switch immediately. Typing filters Home,
   Tasks, Library, Needs You and Skills. Compact Skills has no separate search input.
-  Sending asks the default Bot (or opens a new Hermes chat without
+  Sending asks the default Bot in its Bot Chat (or opens a new Hermes chat without
   Bot Mode where available). Tasks and Needs You start a new chat in the
   default Bot's profile and archive it once the first turn ends, without closing the transcript.
+  A message to the default Bot starts with the screen it came from, such as `[Board · Neo]`,
+  `[Tasks]` or `[Library]` (`NeoSearchOrAsk.message(_:from:detail:to:)`); Home, Chats, an open
+  project and a new chat send the words as typed.
   Chats keeps its existing search handoff and new-chat Send and Talk.
   An open project starts a new session in that project and Back returns to the project.
-  A Composer targeting a new session offers the chat model picker; a Bot Chat keeps its Bot's model.
+  When the Composer targets a new session, **+** names its model ("Model: …", opening the model
+  picker) and, in an open project, its reasoning effort; a Bot Chat keeps its Bot's model. The
+  picker is not shown above the field.
   In compact iOS, the inset glass Composer floats over the scrolling page, with the four
   expanded tabs in their own row below it. One seamless fade starts transparent at the top and
   reaches the canvas at the bottom, with a
