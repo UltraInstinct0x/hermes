@@ -7,10 +7,10 @@ final class NeoGatewaySwitcherUITests: XCTestCase {
         let app = launch()
         let settings = app.buttons["sidebar.settings"].firstMatch
         let gateway = app.buttons["sidebar.gatewayMenu"].firstMatch
-        let heading = app.staticTexts["sidebar.header"].firstMatch
+        let heading = app.buttons["sidebar.header"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 15), "no Settings button in the compact header")
         XCTAssertTrue(heading.waitForExistence(timeout: 5), "no Chats heading")
-        XCTAssertEqual(heading.label, "Chats")
+        XCTAssertEqual(heading.label, "Filter chats")
         XCTAssertEqual(heading.frame.midY, settings.frame.midY, accuracy: 2)
         XCTAssertTrue(gateway.isHittable, "the compact heading lost its gateway switcher")
         XCTAssertFalse(app.navigationBars.buttons["sidebar.gatewayMenu"].exists)

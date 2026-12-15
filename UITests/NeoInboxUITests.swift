@@ -54,12 +54,12 @@ final class NeoInboxUITests: XCTestCase {
     func testBotsFiltersStayIndependentOfChats() async throws {
         let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        XCTAssertTrue(pill("unread", in: app).waitForExistence(timeout: 30), "the list's pills did not show")
-        XCTAssertTrue(app.buttons["inbox.pills.show"].exists, "Chats lead with Show")
+        let filter = app.buttons["sidebar.header"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 30), "the Chats title menu did not show")
         pin("bots", in: app)
         let researcher = row("Research Buddy", in: app)
         XCTAssertTrue(researcher.waitForExistence(timeout: 30))
-        XCTAssertFalse(app.buttons["inbox.pills.show"].exists, "Bots must not inherit the Chats source filter")
+        XCTAssertFalse(filter.exists, "Bots must not inherit the Chats title menu")
 
         app.buttons["inbox.pills.markRead"].tap()
         try await eventually(timeout: 15) { !researcher.label.contains("unread") }
@@ -74,10 +74,10 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertFalse(row("Scout", in: app).exists, "Hidden Bots stay out of filtered results")
 
         pin("chats", in: app)
-        XCTAssertTrue(app.buttons["inbox.pills.show"].waitForExistence(timeout: 10))
-        XCTAssertFalse(pill("unread", in: app).isSelected, "The Bots filter must not narrow Chats")
-        pill("running", in: app).tap()
-        XCTAssertTrue(pill("running", in: app).isSelected)
+        XCTAssertEqual(filter.value as? String, "All", "The Bots filter must not narrow Chats")
+        filter.tap()
+        app.buttons["Running"].tap()
+        XCTAssertEqual(filter.value as? String, "Running")
         pin("bots", in: app)
         XCTAssertTrue(researcher.waitForExistence(timeout: 10))
         XCTAssertTrue(pill("unread", in: app).isSelected, "Bots kept their own choice")
@@ -92,8 +92,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(pill("running", in: app).isSelected, "one pill at a time")
         XCTAssertFalse(pill("needsYou", in: app).isSelected)
         pin("chats", in: app)
-        XCTAssertTrue(pill("running", in: app).waitForExistence(timeout: 10))
-        XCTAssertTrue(pill("running", in: app).isSelected, "Chats kept theirs")
+        XCTAssertEqual(filter.value as? String, "Running", "Chats kept their filter")
     }
 
     @MainActor
@@ -129,7 +128,7 @@ final class NeoInboxUITests: XCTestCase {
     func testChatsHeaderTogglesAboveTheListAndReturnsOnPullDown() {
         let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let header = app.staticTexts["sidebar.header"]
+        let header = app.buttons["sidebar.header"]
         let connection = app.descendants(matching: .any)["sidebar.connection"].firstMatch
         let chat = row("Swift 6 migration plan", in: app)
         XCTAssertTrue(chat.waitForExistence(timeout: 30))
@@ -146,9 +145,9 @@ final class NeoInboxUITests: XCTestCase {
         blankConnectionArea().tap()
         XCTAssertTrue(header.waitForExistence(timeout: 5))
 
-        let running = pill("running", in: app)
-        running.tap()
-        XCTAssertTrue(running.isSelected)
+        header.tap()
+        app.buttons["Running"].tap()
+        XCTAssertEqual(header.value as? String, "Running")
         XCTAssertTrue(header.exists)
 
         blankConnectionArea().tap()
@@ -158,12 +157,45 @@ final class NeoInboxUITests: XCTestCase {
                     withVelocity: .slow, thenHoldForDuration: 0)
         XCTAssertTrue(header.waitForExistence(timeout: 5))
 
-        running.tap()
-        XCTAssertFalse(running.isSelected)
+        header.tap()
+        app.buttons["Running"].tap()
+        XCTAssertEqual(header.value as? String, "All")
         XCTAssertTrue(chat.waitForExistence(timeout: 10))
         chat.tap()
-        XCTAssertTrue(app.staticTexts["Help me migrate my app to Swift 6 concurrency. What changed recently?"]
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model:'")).firstMatch
             .waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    func testChatsTitleFiltersBySourceAndActivityWithoutPills() {
+        let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let filter = app.buttons["sidebar.header"]
+        let briefing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Morning briefing' AND label CONTAINS 'You have 3 events today'")).firstMatch
+        XCTAssertTrue(briefing.waitForExistence(timeout: 30))
+        XCTAssertEqual(filter.label, "Filter chats")
+        XCTAssertFalse(app.buttons["inbox.pills.unread"].exists)
+
+        filter.tap()
+        XCTAssertFalse(app.buttons["Needs You"].exists)
+        app.buttons["This App"].tap()
+        XCTAssertEqual(filter.value as? String, "This App")
+        XCTAssertTrue(briefing.waitForNonExistence(timeout: 10))
+
+        filter.tap()
+        app.buttons["Unread"].tap()
+        XCTAssertEqual(filter.value as? String, "This App, Unread")
+        filter.tap()
+        app.buttons["Running"].tap()
+        XCTAssertEqual(filter.value as? String, "This App, Running")
+        filter.tap()
+        app.buttons["Running"].tap()
+        XCTAssertEqual(filter.value as? String, "This App")
+
+        filter.tap()
+        app.buttons["All"].tap()
+        XCTAssertEqual(filter.value as? String, "All")
+        XCTAssertTrue(briefing.waitForExistence(timeout: 10))
     }
 
     @MainActor
@@ -542,7 +574,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
         option.tap()
         if expectsFilters {
-            XCTAssertTrue(app.buttons[side == "bots" ? "inbox.pills.markRead" : "inbox.pills.show"].waitForExistence(timeout: 15),
+            XCTAssertTrue(app.buttons[side == "bots" ? "inbox.pills.markRead" : "sidebar.header"].waitForExistence(timeout: 15),
                           "the list did not turn to \(side)")
         }
     }

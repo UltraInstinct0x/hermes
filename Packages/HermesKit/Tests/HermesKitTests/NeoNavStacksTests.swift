@@ -480,6 +480,7 @@ struct NeoListTests {
 
     @Test func onePillAtATime() {
         #expect(NeoListPills.filters == [.unread, .needsYou, .running])
+        #expect(NeoListPills.chatFilters == [.unread, .running])
         #expect(NeoListPills.toggled(.all, tapping: .unread) == .unread)
         #expect(NeoListPills.toggled(.unread, tapping: .running) == .running)
         #expect(NeoListPills.toggled(.running, tapping: .running) == .all)

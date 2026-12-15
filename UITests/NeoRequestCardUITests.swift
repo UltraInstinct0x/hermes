@@ -243,9 +243,8 @@ final class NeoRequestCardUITests: XCTestCase {
     func testSettledRequestLinkStillOpensOwningChatAfterRelaunch() async throws {
         _ = try await seedNeedsYouRequests([("writer", "Release draft", "approve")])
         let app = try await showNeedsYou()
-        let card = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
-        XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 25))
-        card.buttons["needsYou.expand"].tap()
+        let card = requestCard("Release draft", in: app)
+        expandRequest(card)
         let deny = card.buttons["needsYou.deny"]
         XCTAssertTrue(deny.waitForExistence(timeout: 25))
         deny.tap()
@@ -287,11 +286,10 @@ final class NeoRequestCardUITests: XCTestCase {
                     "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)",
                     "-appearance", appearance,
                 ])
-                let empty = app.descendants(matching: .any)["needsYou.empty"].firstMatch
+                let empty = app.descendants(matching: .any)["needsYou.caughtUp"].firstMatch
                 XCTAssertTrue(empty.waitForExistence(timeout: 20))
-                XCTAssertTrue(empty.label.contains("Nothing needs you"))
-                XCTAssertTrue(empty.label.contains("Hermes isn’t waiting on you in any chat."))
-                let history = app.buttons["Load Earlier"]
+                XCTAssertTrue(empty.label.contains("All caught up"))
+                let history = app.buttons["Load earlier"]
                 for _ in 0..<8 where !history.isHittable { app.swipeUp() }
                 XCTAssertTrue(history.isHittable, "History must remain reachable at \(size)")
                 XCTAssertLessThanOrEqual(empty.frame.maxY, history.frame.minY,
@@ -314,14 +312,15 @@ final class NeoRequestCardUITests: XCTestCase {
         for appearance in ["light", "dark"] {
             let app = try await showNeedsYou(["-appearance", appearance])
             for (bot, chat) in [("Ops", "Build log"), ("Ada", "Release draft")] {
-                let card = app.cells.containing(.staticText, identifier: chat).firstMatch
+                let card = requestCard(chat, in: app)
                 let expand = card.buttons["needsYou.expand"]
                 XCTAssertTrue(expand.waitForExistence(timeout: 25))
+                if expand.value as? String == "Expanded" { expand.tap() }
                 XCTAssertFalse(card.buttons["needsYou.allow"].exists, "Collapsed cards must not offer an answer")
-                expand.tap()
+                expandRequest(card)
                 XCTAssertTrue(card.buttons["needsYou.deny"].waitForExistence(timeout: 25))
                 XCTAssertTrue(card.buttons["needsYou.allow"].exists)
-                XCTAssertTrue(card.staticTexts[bot].exists)
+                XCTAssertTrue(card.buttons["needsYou.source"].label.contains(bot))
             }
             let approvals = app.staticTexts.matching(identifier: "needsYou.request")
                 .matching(NSPredicate(format: "label == 'Approval'"))
@@ -331,7 +330,7 @@ final class NeoRequestCardUITests: XCTestCase {
             for expand in app.buttons.matching(identifier: "needsYou.expand").allElementsBoundByIndex {
                 expand.tap()
             }
-            let loadEarlier = app.buttons["Load Earlier"]
+            let loadEarlier = app.buttons["Load earlier"]
             for _ in 0..<8 where !loadEarlier.isHittable { app.swipeUp() }
             XCTAssertTrue(loadEarlier.waitForExistence(timeout: 10))
             loadEarlier.tap()
@@ -356,14 +355,13 @@ final class NeoRequestCardUITests: XCTestCase {
     func testNeedsYouFlaggedApprovalKeepsItsWarningAndExplicitOverride() async throws {
         _ = try await seedNeedsYouApprovals(flagged: true)
         let app = try await showNeedsYou()
-        let safe = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
-        let flagged = app.cells.containing(.staticText, identifier: "Release review").firstMatch
-        XCTAssertTrue(safe.buttons["needsYou.expand"].waitForExistence(timeout: 25))
-        safe.buttons["needsYou.expand"].tap()
+        let safe = requestCard("Release draft", in: app)
+        let flagged = requestCard("Release review", in: app)
+        expandRequest(safe)
         XCTAssertTrue(safe.buttons["needsYou.allow"].waitForExistence(timeout: 25))
-        flagged.buttons["needsYou.expand"].tap()
-        XCTAssertTrue(flagged.buttons["Open Chat"].waitForExistence(timeout: 25))
-        XCTAssertTrue(flagged.staticTexts["Ada"].exists)
+        expandRequest(flagged)
+        XCTAssertTrue(flagged.buttons["needsYou.source"].waitForExistence(timeout: 25))
+        XCTAssertTrue(flagged.buttons["needsYou.source"].label.contains("Ada"))
         XCTAssertTrue(flagged.buttons["needsYou.allow"].exists)
         XCTAssertTrue(flagged.buttons["needsYou.allow"].label.contains("Run Once Anyway"))
         XCTAssertTrue(flagged.buttons["needsYou.deny"].exists)
@@ -376,12 +374,10 @@ final class NeoRequestCardUITests: XCTestCase {
     private func answerOnlySelectedApproval(action: String, screenshot: String) async throws {
         let sessions = try await seedNeedsYouApprovals()
         let app = try await showNeedsYou()
-        let selectedCard = app.cells.containing(.staticText, identifier: "Release draft").firstMatch
-        let otherCard = app.cells.containing(.staticText, identifier: "Build log").firstMatch
-        XCTAssertTrue(selectedCard.buttons["needsYou.expand"].waitForExistence(timeout: 25))
-        selectedCard.buttons["needsYou.expand"].tap()
-        XCTAssertTrue(otherCard.buttons["needsYou.expand"].waitForExistence(timeout: 25))
-        otherCard.buttons["needsYou.expand"].tap()
+        let selectedCard = requestCard("Release draft", in: app)
+        let otherCard = requestCard("Build log", in: app)
+        expandRequest(selectedCard)
+        expandRequest(otherCard)
         let selected = selectedCard.buttons["needsYou.\(action)"]
         let other = otherCard.buttons["needsYou.\(action)"]
         XCTAssertTrue(selected.waitForExistence(timeout: 25))
@@ -416,17 +412,20 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
-    func testNeedsYouClarifyChoiceAnswersOnlySelectedProfileInBothTabs() async throws {
+    func testNeedsYouClarifyChoiceAnswersOnlySelectedProfileInHubAndBots() async throws {
         for bots in [false, true] {
             let sessions = try await seedNeedsYouRequests([
                 ("ops", "Build question", "clarify dose"), ("writer", "Release question", "clarify dose"),
             ])
             let app = try await showNeedsYou(bots: bots)
-            let selected = app.cells.containing(.staticText, identifier: "Release question").firstMatch
-            let other = app.cells.containing(.staticText, identifier: "Build question").firstMatch
+            let selected = bots ? app.cells.containing(.staticText, identifier: "Release question").firstMatch
+                : requestCard("Release question", in: app)
+            let other = bots ? app.cells.containing(.staticText, identifier: "Build question").firstMatch
+                : requestCard("Build question", in: app)
             XCTAssertTrue(selected.buttons["needsYou.expand"].waitForExistence(timeout: 25))
+            if selected.buttons["needsYou.expand"].value as? String == "Expanded" { selected.buttons["needsYou.expand"].tap() }
             XCTAssertFalse(selected.buttons["needsYou.choice"].exists)
-            selected.buttons["needsYou.expand"].tap()
+            expandRequest(selected)
             let pick = selected.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 with breakfast'")).firstMatch
             XCTAssertTrue(pick.waitForExistence(timeout: 25))
             XCTAssertTrue(selected.buttons["needsYou.typeAnswer"].exists)
@@ -493,10 +492,10 @@ final class NeoRequestCardUITests: XCTestCase {
         for appearance in ["light", "dark"] {
             _ = try await seedNeedsYouRequests([("writer", "Long script review", "native approve script")], native: true)
             let app = try await showNeedsYou(["-appearance", appearance])
-            let card = app.cells.containing(.staticText, identifier: "Long script review").firstMatch
+            let card = requestCard("Long script review", in: app)
             XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 30), "Native request must appear without opening chat")
-            card.buttons["needsYou.expand"].tap()
-            let command = card.staticTexts["needsYou.command"]
+            expandRequest(card)
+            let command = card.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "hermes -p fitness config set command_allowlist '[]'")).firstMatch
             XCTAssertTrue(command.waitForExistence(timeout: 25))
             XCTAssertTrue(command.label.hasSuffix("hermes -p fitness config set command_allowlist '[]'"), "The heredoc's end must not be clipped")
             XCTAssertGreaterThan(command.label.count, 240)
@@ -582,21 +581,34 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
-    /// The chat list's Needs You pill, in Chats or Bots (docs/neo-interface.md, Bottom navigation): the
-    /// list starts on Chats, slot 1's pin; Bots is pinned from slot 1's long-press row, as a person does.
+    private func requestCard(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "needsYou.pending")
+            .containing(NSPredicate(format: "identifier == 'needsYou.source' AND label CONTAINS %@", title)).firstMatch
+    }
+
+    @MainActor
+    private func expandRequest(_ card: XCUIElement) {
+        let expand = card.buttons["needsYou.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 25))
+        if expand.value as? String != "Expanded" { expand.tap() }
+    }
+
+    @MainActor
     private func showNeedsYou(_ arguments: [String] = [], bots: Bool = false) async throws -> XCUIApplication {
         let app = try await launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO"] + arguments)
-        let pill = app.buttons["inbox.pills.needsYou"].firstMatch
-        XCTAssertTrue(pill.waitForExistence(timeout: 30), "the list's pills did not show")
-        if bots {
-            let slot = app.buttons["neoNav.slot1"].firstMatch
-            XCTAssertTrue(slot.waitForExistence(timeout: 10))
-            slot.press(forDuration: 1.2)
-            let option = app.buttons["neoNav.option.bots"].firstMatch
-            XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
-            option.tap()
-            XCTAssertTrue(app.buttons["inbox.pills.markRead"].waitForExistence(timeout: 15), "the list did not turn to Bots")
+        if !bots {
+            app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
+            XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
+            return app
         }
+        let pill = app.buttons["inbox.pills.needsYou"].firstMatch
+        let slot = app.buttons["neoNav.slot1"].firstMatch
+        XCTAssertTrue(slot.waitForExistence(timeout: 10))
+        slot.press(forDuration: 1.2)
+        let option = app.buttons["neoNav.option.bots"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
+        option.tap()
+        XCTAssertTrue(app.buttons["inbox.pills.markRead"].waitForExistence(timeout: 15), "the list did not turn to Bots")
         XCTAssertTrue(pill.waitForExistence(timeout: 15))
         if !pill.isSelected { pill.tap() }
         XCTAssertTrue(pill.isSelected, "Needs You is not on")

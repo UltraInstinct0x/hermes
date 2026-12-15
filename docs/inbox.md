@@ -393,6 +393,9 @@ The design also gives ⌥⌘↓ to "next mention"; in group chats the mention pi
 
 ## 5. Lists: filters, menus, swipes, counts
 
+Compact Neo Chats uses its title menu for Show, Unread and Running; pending requests are in the
+[Needs You screen](neo-interface.md#bottom-navigation-iphone).
+
 - **Filters** (Chats and Bots): one filter button (`inboxFilterMenu`; `InboxFilterButton`) with a
   menu: a Show section, then Only Unread n, Only Needs You n, Only Running n (one at a time;
   turning the one that's on off shows everything again), then Clear Filter while one is on, then

@@ -42,7 +42,15 @@ struct SidebarView: View {
         #endif
     }
     private var showsNeedsYou: Bool {
-        botRoster == nil && !isSearching && workspace.inboxFilter == .needsYou
+        !usesChatsTitleFilter && botRoster == nil && !isSearching && workspace.inboxFilter == .needsYou
+    }
+
+    private var usesChatsTitleFilter: Bool {
+        #if HERMES_NEO && os(iOS)
+        isCompact && botRoster == nil
+        #else
+        false
+        #endif
     }
 
     /// iPhone's connection status: the subtitle under the inline title, or from AX1 up the list's
@@ -152,8 +160,13 @@ struct SidebarView: View {
             }
             .toolbar { toolbar }
             #if HERMES_NEO && os(iOS)
-            .neoScreenHeader(botRoster == nil ? "Chats" : "Bots", id: "sidebar.header", enabled: isCompact) {
+            .neoScreenHeader(id: "sidebar.header", enabled: isCompact) {
+                if usesChatsTitleFilter { NeoChatsFilterTitle(workspace: workspace) } else { Text("Bots") }
+            } actions: {
                 NeoInlineGatewayActions(workspace: workspace, identifier: "sidebar")
+            }
+            .onChange(of: usesChatsTitleFilter, initial: true) {
+                if usesChatsTitleFilter, workspace.inboxFilter == .needsYou { workspace.inboxFilter = .all }
             }
             #endif
             #if os(iOS)
@@ -272,8 +285,7 @@ struct SidebarView: View {
         }
         #endif
         #if HERMES_NEO && os(iOS)
-        // The filters as pills; slot 1's pin is the Chats | Bots switch (`NeoListPillsRow`).
-        if isCompact, !isSearching { NeoListPillsRow(workspace: workspace) }
+        if isCompact, !isSearching, botRoster != nil { NeoListPillsRow(workspace: workspace) }
         #else
         if isCompact, !isSearching, workspace.roster != nil {
             // Chats | Bots under the large title, scrolling with the list.
@@ -544,7 +556,7 @@ struct SidebarView: View {
     /// pin or archive on Hermes yet, so Delete is all it offers.
     @ViewBuilder
     private func waitingRow(_ session: HermesSession, below: String?) -> some View {
-        SessionRow(session: session, below: below, workspace: workspace)
+        SessionRow(session: session, below: below, workspace: workspace, usesPlainRows: usesChatsTitleFilter)
             .contextMenu {
                 Button("Delete…", systemImage: "trash", role: .destructive) { deleting = session }
             }
@@ -562,7 +574,7 @@ struct SidebarView: View {
         let key = session.stableID
         let isUnread = workspace.unread.badge(for: key).isUnread || workspace.unread.readMark(for: key) == .markedUnread
         let muted = workspace.unread.isMuted(key)
-        SessionRow(session: session, below: below, workspace: workspace)
+        SessionRow(session: session, below: below, workspace: workspace, usesPlainRows: usesChatsTitleFilter)
             .contextMenu { contextMenu(for: session) }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button(isUnread ? "Read" : "Unread", systemImage: isUnread ? "envelope.open" : "envelope.badge") { toggleRead(key, isUnread: isUnread) }
@@ -826,19 +838,21 @@ private struct SessionRow: View {
     /// The key of the chat under this one; nil for the last row.
     let below: String?
     let workspace: BotWorkspace
+    let usesPlainRows: Bool
 
     @Environment(\.sidebarShowsSelection) private var showsSelection
 
     var body: some View {
         let item = SidebarItem.session(session.stableID)
         let isSelected = workspace.selection == item
+        let rowFilter = usesPlainRows ? .all : workspace.inboxFilter
         let separates = InboxRowChrome.showsSeparator(
             isLit: isSelected && showsSelection,
             rowBelowIsLit: showsSelection && below.map { workspace.selection == .session($0) } == true,
             isLast: below == nil
         )
         Group {
-            if workspace.inboxFilter == .needsYou {
+            if rowFilter == .needsYou {
                 // Under Needs You a row opens what Hermes is asking (`docs/inbox.md` §5a).
                 InboxRequestRow(key: session.stableID, conversation: workspace.loadedConversation(forKey: session.stableID),
                                 workspace: workspace, asker: String(localized: "Hermes"), isSelected: isSelected,
@@ -846,7 +860,7 @@ private struct SessionRow: View {
                     ChatInboxRow(session: session, workspace: workspace)
                 }
             } else {
-                SidebarRow(isSelected: isSelected, height: InboxMetrics.rowHeight, filter: workspace.inboxFilter) {
+                SidebarRow(isSelected: isSelected, height: InboxMetrics.rowHeight, filter: rowFilter) {
                     workspace.pick(item)
                 } label: {
                     ChatInboxRow(session: session, workspace: workspace)
@@ -855,7 +869,7 @@ private struct SessionRow: View {
         }
         // On the row's content, which the list insets to the text on both sides (`chatRow.rule`).
         .overlay(alignment: .bottom) {
-            if separates && workspace.inboxFilter == .all { RowSeparator() }
+            if separates && rowFilter == .all { RowSeparator() }
         }
         #if DEBUG
         .onAppear { LaunchTrace.mark("first chat row on screen (\(workspace.sessions.count) chats)", id: "first chat row") }

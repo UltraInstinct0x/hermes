@@ -305,10 +305,10 @@ public struct NeoHeaderVisibility: Sendable {
     }
 }
 
-/// The filter pills at the top of the chat list on iPhone, in place of the filter menu.
+/// The Only choices for compact Neo's Chats menu and Bots pills.
 public enum NeoListPills {
-    /// The Only pills, in the menu's order. Chats lead with a Show pill (a menu) as well.
     public static let filters: [InboxFilter] = [.unread, .needsYou, .running]
+    public static let chatFilters: [InboxFilter] = [.unread, .running]
 
     /// One filter at a time: a tap turns a pill on, or the one that's on off.
     public static func toggled(_ current: InboxFilter, tapping filter: InboxFilter) -> InboxFilter {
