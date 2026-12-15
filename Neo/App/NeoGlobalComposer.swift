@@ -1,5 +1,9 @@
 import HermesKit
 import SwiftUI
+#if os(iOS)
+import Combine
+import UIKit
+#endif
 
 extension View {
     func neoComposer(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, query: Binding<String>,
@@ -19,6 +23,7 @@ private struct NeoComposerChrome: ViewModifier {
     #if os(iOS)
     @Environment(\.sidebarIsCompact) private var isCompact
     @Environment(\.neoNavChrome) private var chrome
+    @State private var keyboardIsUp = false
     #else
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var collapsed = false
@@ -31,7 +36,7 @@ private struct NeoComposerChrome: ViewModifier {
             Group {
                 if observesScroll { content.modifier(NeoListComposerScroll()) } else { content }
             }
-            .scrollDismissesKeyboard(.immediately)
+            .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(TapGesture().onEnded { focused = false }, isEnabled: focused)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let chrome {
@@ -54,7 +59,7 @@ private struct NeoComposerChrome: ViewModifier {
 
     private func regularComposer(content: Content) -> some View {
         content
-            .scrollDismissesKeyboard(.immediately)
+            .scrollDismissesKeyboard(.interactively)
             #if os(macOS)
             .onScrollGeometryChange(for: CGFloat.self, of: position) { _, value in
                 guard abs(value - reference) > 18 || (value <= 1 && value < reference) else { return }
@@ -94,11 +99,26 @@ private struct NeoComposerChrome: ViewModifier {
                 .animation(reduceMotion ? nil : Theme.snappy, value: collapsed)
                 #endif
             }
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+                let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+                keyboardIsUp = frame.height > 120
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardIsUp = false
+            }
+            #endif
     }
 
     private var pill: some View {
+        #if os(iOS)
+        NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused,
+                           keyboardIsUp: keyboardIsUp)
+            .frame(maxWidth: 660)
+        #else
         NeoSearchOrAskPill(workspace: workspace, place: place, text: $query, focused: $focused)
             .frame(maxWidth: 660)
+        #endif
     }
 
     #if os(macOS)
@@ -111,7 +131,6 @@ private struct NeoComposerChrome: ViewModifier {
 #if os(iOS)
 struct NeoNavChrome {
     let presentation: NeoNavPresentation
-    let isCollapsed: Bool
     let activeButton: NeoCollapsedNavButton?
     let setCollapsed: (Bool) -> Void
 }
@@ -143,10 +162,9 @@ struct NeoBottomSurface: View {
 }
 
 struct NeoCompactComposer: View {
-    static let iconSize: CGFloat = 44
     static let horizontalPadding: CGFloat = 14
     static let verticalPadding: CGFloat = 6
-    private static let expandedHorizontalPadding: CGFloat = 46
+    private static let spacing: CGFloat = 8
 
     let workspace: BotWorkspace
     let place: NeoSearchOrAsk.Place
@@ -156,27 +174,38 @@ struct NeoCompactComposer: View {
     var create: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var metrics = NeoCompactComposerMetrics()
 
     var body: some View {
         if chrome.presentation != .hidden || focused.wrappedValue {
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: Self.spacing) {
                 if let button = chrome.activeButton {
                     button
                         .transition(.identity)
                 }
                 NeoSearchOrAskPill(workspace: workspace, place: place, text: $text, focused: focused,
-                                   isCompact: true, create: create)
+                                   isCompact: true, keyboardIsUp: chrome.presentation == .hidden, create: create)
             }
-            .padding(.horizontal, chrome.presentation == .expanded ? Self.expandedHorizontalPadding : Self.horizontalPadding)
+            .padding(.horizontal, chrome.presentation == .expanded
+                     ? Self.horizontalPadding + (metrics.rowHeight + Self.spacing) / 2 + ComposerSizing.compactControlInset
+                     : Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
             .background {
                 NeoBottomSurface()
                     .ignoresSafeArea(.container, edges: chrome.presentation == .collapsed ? .bottom : [])
             }
-            .animation(reduceMotion ? nil : Theme.snappy, value: chrome.isCollapsed)
+            .animation(reduceMotion ? nil : Theme.snappy, value: chrome.presentation)
             .transition(.identity)
         }
     }
+}
+
+struct NeoCompactComposerMetrics: DynamicProperty {
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 24
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var sizing: ComposerSizing { ComposerSizing(dynamicTypeSize) }
+    var rowHeight: CGFloat { sizing.compactRowHeight(lineHeight: lineHeight) }
 }
 #endif
 
@@ -186,7 +215,32 @@ struct NeoSearchOrAskPill: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     var isCompact = false
+    var keyboardIsUp = false
     var create: (() -> Void)? = nil
+    #if os(iOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selection: TextSelection?
+    @State private var dictation = DictationController()
+    @State private var dictationTask: Task<Void, Never>?
+    @State private var showsMicrophoneDenied = false
+    private var metrics = NeoCompactComposerMetrics()
+    private var showsDictate: Bool { focused.wrappedValue && keyboardIsUp }
+    private var sizing: ComposerSizing { metrics.sizing }
+    #else
+    private var sizing: ComposerSizing { .large }
+    #endif
+
+    init(workspace: BotWorkspace, place: NeoSearchOrAsk.Place, text: Binding<String>,
+         focused: FocusState<Bool>.Binding, isCompact: Bool = false, keyboardIsUp: Bool = false,
+         create: (() -> Void)? = nil) {
+        self.workspace = workspace
+        self.place = place
+        _text = text
+        self.focused = focused
+        self.isCompact = isCompact
+        self.keyboardIsUp = keyboardIsUp
+        self.create = create
+    }
 
     private var defaultBot: BotProfile? {
         place == .chats ? nil : workspace.roster?.defaultBot
@@ -200,6 +254,35 @@ struct NeoSearchOrAskPill: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        VStack(spacing: 6) {
+            if dictation.isActive {
+                DictationRow(dictation: dictation, onCancel: cancelDictation,
+                             onDone: { finishDictation() }, onLanguage: { finishDictation(restart: true) })
+                    .padding(10)
+                    .composerSurface(sizing: sizing)
+            } else if let problem = dictation.failure {
+                DictationFailureRow(problem: problem, onRetry: startDictation, onDismiss: dictation.dismissFailure)
+                    .padding(10)
+                    .composerSurface(sizing: sizing)
+            }
+            controls
+        }
+        .animation(reduceMotion ? nil : Theme.snappy, value: showsDictate)
+        .animation(reduceMotion ? nil : Theme.snappy, value: dictation.isActive)
+        .onChange(of: dictation.state) { _, state in
+            if state == .denied { showsMicrophoneDenied = true }
+        }
+        .modifier(PermissionOffAlert(pane: .microphone, isPresented: $showsMicrophoneDenied,
+                                     fallback: String(localized: "You can keep typing.")))
+        .onChange(of: workspace.id) { cancelDictation() }
+        .onDisappear(perform: cancelDictation)
+        #else
+        controls
+        #endif
+    }
+
+    private var controls: some View {
         HStack(spacing: 4) {
             #if os(iOS)
             if isCompact {
@@ -212,20 +295,20 @@ struct NeoSearchOrAskPill: View {
                 creationMenu(roster)
             }
             #endif
-            TextField(prompt, text: $text)
+            searchField
                 .textFieldStyle(.plain)
                 .focused(focused)
                 .submitLabel(.send)
                 .onSubmit(send)
                 .padding(.leading, isCompact || (showsNew && workspace.roster != nil) ? 0 : 16)
-                .frame(minHeight: 44)
+                .frame(minHeight: sizing.hitTarget)
                 .accessibilityIdentifier("neoNav.searchOrAsk")
                 .accessibilityHint(sendHint)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Theme.tertiaryText)
-                        .frame(width: 36, height: 44)
+                        .frame(width: sizing.buttonDiameter, height: sizing.hitTarget)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -233,39 +316,85 @@ struct NeoSearchOrAskPill: View {
                 .accessibilityIdentifier("neoNav.searchOrAsk.clear")
             }
             #if os(iOS)
-            if focused.wrappedValue {
-                Button { focused.wrappedValue = false } label: {
-                    Image(systemName: "keyboard.chevron.compact.down")
-                        .foregroundStyle(Theme.secondaryText)
-                        .frame(width: 36, height: 44)
+            if showsDictate {
+                Button(action: startDictation) {
+                    ComposerMicGlyph()
+                        .frame(width: sizing.hitTarget, height: sizing.hitTarget)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Hide Keyboard")
-                .accessibilityIdentifier("neoNav.searchOrAsk.hideKeyboard")
+                .disabled(dictation.isActive)
+                .accessibilityLabel("Dictate")
+                .accessibilityIdentifier("neoNav.searchOrAsk.dictate")
             }
             #endif
             Button {
                 if hasText { send() } else { talk() }
             } label: {
                 Image(systemName: showsTalk ? "waveform" : "arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
+                    .composerGlyph(16, weight: .semibold)
                     .foregroundStyle(Theme.inkForeground)
-                    .frame(width: 36, height: 36)
+                    .composerButtonFrame()
                     .background(Circle().fill(Theme.ink))
-                    .frame(width: 44, height: 44)
+                    .frame(width: sizing.hitTarget, height: sizing.hitTarget)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .disabled(!canSend && !(isCompact && showsTalk && workspace.roster == nil)
                       || (!showsTalk && !hasText))
             .accessibilityLabel(showsTalk ? "Talk" : "Send")
-            .padding(.trailing, 4)
+            .padding(.trailing, isCompact ? 0 : 4)
         }
-        .padding(.vertical, isCompact ? 3 : 0)
-        .padding(.horizontal, isCompact ? 3 : 0)
-        .glassEffect(.regular, in: Capsule())
+        #if os(iOS)
+        .frame(minHeight: isCompact ? metrics.rowHeight - 2 * ComposerSizing.compactControlInset : nil)
+        #endif
+        .padding(isCompact ? ComposerSizing.compactControlInset : 0)
+        .composerSurface(sizing: sizing)
     }
+
+    private var searchField: some View {
+        #if os(iOS)
+        TextField(prompt, text: $text, selection: $selection)
+        #else
+        TextField(prompt, text: $text)
+        #endif
+    }
+
+    #if os(iOS)
+    private func startDictation() {
+        guard !dictation.isActive else { return }
+        dictationTask?.cancel()
+        dictation.contextualStrings = SpeechVocabulary.words(workspace: workspace, conversation: nil)
+        dictation.locale = TalkPreferences.language
+        dictationTask = Task {
+            guard !Task.isCancelled else { return }
+            await dictation.start()
+        }
+    }
+
+    private func finishDictation(restart: Bool = false) {
+        dictationTask?.cancel()
+        dictationTask = Task {
+            let words = await dictation.finish()
+            guard !Task.isCancelled else { return }
+            let range: Range<String.Index>
+            if let selection, case .selection(let selected) = selection.indices, !words.isEmpty {
+                range = selected
+            } else {
+                range = text.endIndex..<text.endIndex
+            }
+            text = NeoSearchOrAsk.insertingDictation(words, in: text, replacing: range)
+            selection = nil
+            if restart { startDictation() }
+        }
+    }
+
+    private func cancelDictation() {
+        dictationTask?.cancel()
+        dictationTask = nil
+        if dictation.state != .idle { dictation.cancel() }
+    }
+    #endif
 
     private var canSend: Bool {
         if place == .chats { return true }
@@ -406,11 +535,11 @@ struct NeoSearchOrAskPill: View {
 
     private var newIcon: some View {
         Image(systemName: "plus")
-            .font(.system(size: 16, weight: .semibold))
+            .composerGlyph(16, weight: .semibold)
             .foregroundStyle(Theme.secondaryText)
-            .frame(width: 36, height: 36)
+            .composerButtonFrame()
             .background(Theme.controlFill.opacity(isCompact ? 1 : 0), in: Circle())
-            .frame(width: 44, height: 44)
+            .frame(width: sizing.hitTarget, height: sizing.hitTarget)
             .contentShape(Rectangle())
     }
 

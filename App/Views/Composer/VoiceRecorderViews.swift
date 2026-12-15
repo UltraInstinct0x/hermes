@@ -1,6 +1,15 @@
 import HermesKit
 import SwiftUI
 
+struct ComposerMicGlyph: View {
+    var body: some View {
+        Image(systemName: "mic")
+            .composerGlyph(16)
+            .foregroundStyle(Theme.secondaryText)
+            .composerButtonFrame()
+    }
+}
+
 /// Where the finger is while it holds the microphone (`docs/voice.md` §2).
 @MainActor
 @Observable
@@ -51,10 +60,7 @@ struct MicButton: View {
     private var isRecordingHeld: Bool { hold.isHolding && recorder.isActive }
 
     var body: some View {
-        Image(systemName: "mic")
-            .composerGlyph(16)
-            .foregroundStyle(Theme.secondaryText)
-            .composerButtonFrame()
+        ComposerMicGlyph()
             .opacity(isRecordingHeld ? 0 : 1)
             .overlay {
                 if isRecordingHeld {

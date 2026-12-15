@@ -375,6 +375,14 @@ struct NeoListTests {
         #expect(!NeoSearchOrAsk.matches("cafe", in: "Fix backups", nil))
     }
 
+    @Test func dictationKeepsTypedSearchTextAroundTheInsertion() {
+        let text = "find 👋, please"
+        let selected = text.range(of: "👋")!
+        #expect(NeoSearchOrAsk.insertingDictation("  Hermes  ", in: text, replacing: selected) == "find Hermes, please")
+        #expect(NeoSearchOrAsk.insertingDictation("  ", in: text, replacing: selected) == text)
+        #expect(NeoSearchOrAsk.insertingDictation("today", in: text, replacing: text.endIndex..<text.endIndex) == "find 👋, please today")
+    }
+
     @Test func onlyManagementPlacesOpenAutoArchivedChats() {
         #expect(NeoSearchOrAsk.Place.allCases.filter(\.opensManagementChat) == [.tasks, .needsYou])
     }

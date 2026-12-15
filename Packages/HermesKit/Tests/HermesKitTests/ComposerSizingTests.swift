@@ -67,6 +67,12 @@ struct ComposerSizingTests {
         #expect(ComposerSizing(step: 8).hitMargin(around: 48) == 0)
     }
 
+    @Test func theCompactPillAndItsNeighborAllowForTextAndButtons() {
+        #expect(ComposerSizing.large.compactRowHeight(lineHeight: 22) == 50)
+        #expect(ComposerSizing(step: 8).compactRowHeight(lineHeight: 48) == 58)
+        #expect(ComposerSizing(step: 8).compactRowHeight(lineHeight: 60) == 66)
+    }
+
     @Test func theButtonsStopAtAX5() {
         #expect(ComposerSizing(step: 12).buttonDiameter == ComposerSizing.maxDiameter)
     }

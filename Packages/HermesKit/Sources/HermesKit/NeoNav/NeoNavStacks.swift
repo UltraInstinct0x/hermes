@@ -254,6 +254,15 @@ public enum NeoSearchOrAsk {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? nil : message
     }
+
+    public static func insertingDictation(_ words: String, in text: String, replacing selection: Range<String.Index>) -> String {
+        guard let words = message(words) else { return text }
+        let leading = text[..<selection.lowerBound]
+        let trailing = text[selection.upperBound...]
+        let spaceBefore = leading.last.map { !$0.isWhitespace } == true ? " " : ""
+        let spaceAfter = trailing.first.map { !$0.isWhitespace && !$0.isPunctuation } == true ? " " : ""
+        return String(leading) + spaceBefore + words + spaceAfter + trailing
+    }
 }
 
 public struct NeoScrollSample: Equatable, Sendable {

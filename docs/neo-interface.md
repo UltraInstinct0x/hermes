@@ -116,9 +116,8 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   The others have none.
 - **Keyboard:** while a software keyboard is up the nav goes away and only the composer sits on
   the keyboard; it comes back with the keyboard's going. A hardware keyboard's shortcut bar
-  doesn't count. On either side of the list the keyboard goes away with the pill's keyboard-down button
-  (Hide Keyboard, shown only while it's up), a tap anywhere above the pill (the tap still opens what
-  it landed on), or a drag of the list or its search results; the text stays.
+  doesn't count. Drag the page down to dismiss the keyboard interactively, or tap above the
+  Composer; the text stays. While the keyboard is up, the mic lets you dictate into the field.
 - **The chat list** has no Needs You, Routines or Tasks rows and no Chats | Bots switch: the nav
   holds them, and slot 1's pin is the list's side (`NeoNavPins.listMode`). Whenever the list is in
   front with nothing over it, it shows the pinned side, so a chat opened in Bots (a Bot's search
@@ -144,7 +143,8 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   expanded tabs in their own row below it. One seamless fade starts transparent at the top and
   reaches the canvas at the bottom, with a
   stronger fade under Increase Contrast. Bottom clearance lets the last row scroll above the
-  controls. **+** uses the same attachment
+  controls. Chat sessions share the same glass surface, control sizing and dictation controls,
+  with their own message editor and send or queue actions. **+** uses the same attachment
   menu as the receiving chat: Photos, Camera, Files and Paste, plus gateway files and
   Skills/Commands when that chat supports them. Picking an option opens that chat to finish
   composing; it does not send anything. Chats opens a new chat; Tasks and Needs You open
@@ -203,7 +203,7 @@ Deviations from the navigation rules board (drawn → this build → what unlock
 | AX sizes: the row opens when the finger lifts | The hold shows the Large Content Viewer and lifting opens the place; the row is the Show options action | A press recogniser that works beside the viewer |
 | ~~The list shows no Needs You, Routines or Tasks rows~~ | Fixed: the rows are gone on iPhone | — |
 | Bots' grid and + in the top bar | Bots keep search and New in the bottom bar; All Bots is in the gateway menu | PR 3 (Bots) |
-| The list's composer: mic and Talk | One line with Send or Talk; dictation is the keyboard's | Reusing `ComposerView` on a draft that opens on send |
+| The list's composer: mic and Talk | One line with Send or Talk, plus the in-app dictation mic while typing | — |
 | Routines row with its count | The row without a count | A count of every Bot's and the gateway's jobs |
 | A Board pin with no board used yet | Opens the gateway's default board (`board:default`, `BoardAddress`), never made from here; the last board used once there is one | — |
 

@@ -191,7 +191,7 @@ struct NeoNavStacksView: View {
                 NeoHome(workspace: workspace, roster: roster)
             } else {
                 SidebarView(workspace: workspace)
-                    .scrollDismissesKeyboard(.immediately)
+                    .scrollDismissesKeyboard(.interactively)
             }
         } else {
             NeoPlaceRoot(workspace: workspace, selection: model.root(slot, in: workspace)) { selection in

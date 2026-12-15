@@ -125,14 +125,13 @@ struct NeoNavShell: ViewModifier {
             ? NeoCollapsedNavButton(destination: destination, slot: stacks.stacks.current, morph: navMorph,
                                     expand: { setCollapsed(false) })
             : nil
-        return NeoNavChrome(presentation: navPresentation, isCollapsed: navCollapsed, activeButton: activeButton) { collapsed in
-            guard frontDestination == destination, stacks.stacks.page == page else { return }
+        return NeoNavChrome(presentation: navPresentation, activeButton: activeButton) { collapsed in
+            guard frontDestination == destination, stacks.stacks.page == page, !keyboardIsUp else { return }
             setCollapsed(collapsed)
         }
     }
 
     private func setCollapsed(_ collapsed: Bool) {
-        if pillFocused { pillFocused = false }
         if holding != nil { holding = nil }
         guard navCollapsed != collapsed else { return }
         withAnimation(reduceMotion ? nil : Theme.snappy) { navCollapsed = collapsed }
@@ -567,6 +566,7 @@ struct NeoCollapsedNavButton: View {
     let morph: Namespace.ID
     let expand: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var metrics = NeoCompactComposerMetrics()
 
     var body: some View {
         Button(action: expand) {
@@ -575,7 +575,7 @@ struct NeoCollapsedNavButton: View {
                 .contentShape(Circle())
                 .glassEffect(.regular, in: Circle())
                 .modifier(NeoNavIconMorph(slot: slot, namespace: morph, isEnabled: !reduceMotion))
-                .frame(width: NeoCompactComposer.iconSize, height: NeoCompactComposer.iconSize)
+                .frame(width: metrics.rowHeight, height: metrics.rowHeight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("\(destination.title), Show Navigation"))

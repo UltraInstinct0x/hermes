@@ -542,9 +542,7 @@ struct ComposerView: View {
                 .padding(.bottom, 10)
             }
         }
-        .environment(\.composerSizing, sizing)
-        .glassEffect(.regular, in: .rect(cornerRadius: sizing.cornerRadius))
-        .contentShape(RoundedRectangle(cornerRadius: sizing.cornerRadius, style: .continuous))
+        .composerSurface(sizing: sizing)
         .onTapGesture { if !recorder.isActive { focused.wrappedValue = true } }
         // Only the microphone's slide-to-cancel distance reads it, so 48 pt steps do: the exact
         // width redrew the composer on every frame of a resize (`docs/chat.md` §3c).
@@ -1188,6 +1186,12 @@ extension EnvironmentValues {
 }
 
 extension View {
+    func composerSurface(sizing: ComposerSizing) -> some View {
+        environment(\.composerSizing, sizing)
+            .glassEffect(.regular, in: .rect(cornerRadius: sizing.cornerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: sizing.cornerRadius, style: .continuous))
+    }
+
     /// The composer's chips stop growing at the first accessibility text size, so +, Dictate and
     /// the trailing button keep their room at every size; a long press shows a chip large
     /// (docs/composer.md §1).
@@ -1382,7 +1386,7 @@ private struct TrailingButton: View {
 // MARK: - Dictation row
 
 /// While dictating, the controls row becomes Cancel, a live level meter, the elapsed time and Done.
-private struct DictationRow: View {
+struct DictationRow: View {
     let dictation: DictationController
     let onCancel: () -> Void
     let onDone: () -> Void
@@ -1483,7 +1487,7 @@ private struct VoiceMessageAlert: ViewModifier {
 
 /// Dictation couldn't start or stopped with an error: what happened and why (`docs/errors.md`
 /// §9.3), Try Again when trying again can help, and close.
-private struct DictationFailureRow: View {
+struct DictationFailureRow: View {
     let problem: Problem
     let onRetry: () -> Void
     let onDismiss: () -> Void
