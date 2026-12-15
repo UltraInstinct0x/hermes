@@ -65,15 +65,19 @@ struct NeedsYouBoardFollowUpCard: View {
     private var summary: some View {
         NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, since: followUp.since) {
             if let entry {
-                TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: 2)
+                NeedsYouFocusDetail { open in
+                    TaskFeedOutcomeLine(outcome: entry.outcome, status: entry.status, lineLimit: expanded && open ? nil : 2)
+                }
             }
             if let detail = followUp.detail {
-                Text(VisibleText.of(detail))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryText)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(expanded ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: expanded)
+                NeedsYouFocusDetail(outside: true) { open in
+                    Text(VisibleText.of(detail))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(expanded && open ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: expanded && open)
+                }
             }
             if let error = feed.errors[followUp.id] {
                 Text(error)
@@ -176,6 +180,7 @@ struct NeedsYouCardTree: View {
                 overflowCount: max(0, children.count - shown),
                 trunkX: 11,
                 branchWidth: 34,
+                followsFocus: true,
                 openChild: { child in
                     taskFeed.openChild(child, sessionID: card.sessionID, profile: chatOwner ?? card.assignee,
                                        title: card.title, app: app, windowID: windowID) { openURL($0) }

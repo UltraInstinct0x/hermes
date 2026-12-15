@@ -98,13 +98,17 @@ there is no second inbox and nothing about them is kept on the device.
   one on an iPhone, two or three on an iPad or a Mac window, up to 1080 points. Headers, waiting
   chats and Earlier keep the 660-point reading width. Each waiting card shrinks a little and
   fades as it scrolls toward an edge, so the ones in view stand out; Reduce Motion keeps the size.
-- **Focus band.** Once scrolling slows or stops, the card a band across the middle of the view
-  (30–55% of its height) passes through opens its details, with the cards beside it in its grid
-  row; the others close to their title, outcome and buttons (`FocusBand`). Nothing opens or
-  closes during a fast scroll, and a card keeps focus until another covers twice as much of the
-  band. A tap still opens or closes any card until the focus moves again; a card with an answer
-  being typed or a move being sent stays open. Only Needs You does this; Home's cards and search
-  results keep their own state.
+- **Focus line.** A line 40% of the way down the visible area, between the header and the
+  Composer, opens what scrolls up past it: a card opens once its top crosses the line, and inside
+  it each detail (the outcome, the question, every row of the tree) opens on its own the same way,
+  showing all its text and, for a file or link, where it lives (`FocusLine`). What's behind the
+  line stays open; what's ahead stays compact, and only closes again below the line as you scroll
+  back up, so opening and closing never move what you're reading. The line moves only once
+  scrolling slows below 400 points a second or stops, never during a fast scroll. At the end of the
+  list the line drops to the bottom of the visible area so the last cards open too. A tap still
+  opens or closes any card; a card closed by hand stays closed until it goes below the line and
+  comes back, and a card with an answer being typed or a move being sent stays open. Only Needs
+  You does this; Home's cards and search results keep their own state.
 - **Open Chat.** Expanded, a card that came from a chat offers it, opened in the profile that made
   the card (`docs/board.md` §1).
 - **Phone changes.** A phone change waiting for Approve or Decline shows here as its own card

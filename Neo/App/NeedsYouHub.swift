@@ -11,12 +11,10 @@ struct NeedsYouHub: View {
     var pendingQuery: String? = nil
 
     @State private var query = ""
-    /// The cards in the focus band, whose details are open (docs/neo-requests.md, Focus band).
-    @State private var focus: Set<Item.ID> = []
-    /// Counts the focus's moves, so a card opened or closed by hand goes back to the band's state
-    /// when the focus moves anywhere, not only to or from it.
-    @State private var focusMoves = 0
-    @State private var focusTracker = NeedsYouFocusTracker<Item.ID>()
+    /// Where the focus line settled last (docs/neo-requests.md, Focus line); nil until the hub
+    /// has measured itself.
+    @State private var focus: NeedsYouFocus?
+    @State private var focusTracker = NeedsYouFocusTracker()
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -133,15 +131,15 @@ struct NeedsYouHub: View {
             NeoHeaderTapSurface().frame(height: 44)
             #endif
         }
-        // A resized window reflows the grid without scrolling, so it moves the focus too.
-        .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, size in
-            focusTracker.height = size.height
-            settleFocus()
+        // Scrolling, a resized window and a Composer or header coming and going all move the line.
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in
+            focusTracker.observe(geometry)
+            if focus == nil { applyFocus() } else { settleFocus() }
         }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in
-            settleFocus()
+        .onScrollPhaseChange { _, phase in
+            if phase == .idle { settleFocus(after: .zero) }
         }
-        .onChange(of: openCards.map(\.id), initial: true) { settleFocus(after: .milliseconds(300)) }
+        .onChange(of: openCards.map(\.id)) { settleFocus(after: .milliseconds(300)) }
         .onDisappear { focusTracker.settle?.cancel() }
         #if os(iOS)
         .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
@@ -300,16 +298,12 @@ struct NeedsYouHub: View {
         switch item {
         case .openCards(let open):
             // One column on a phone, two or three on an iPad or a Mac window; each card shrinks and
-            // fades a little as it scrolls off, and the ones in the focus band open their details.
+            // fades a little as it scrolls off, and opens its details as it reaches the focus line.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth), spacing: 12, alignment: .top)],
                       alignment: .leading, spacing: 12) {
                 ForEach(open) { card in
                     openContent(for: card)
-                        .environment(\.needsYouFocus, NeedsYouFocus(inBand: focus.contains(card.id), move: focusMoves))
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
-                            focusTracker.frames[card.id] = frame
-                        }
-                        .onDisappear { focusTracker.frames[card.id] = nil }
+                        .environment(\.needsYouFocus, focus)
                         .needsYouScrollCompacting(reduceMotion: reduceMotion)
                 }
             }
@@ -322,21 +316,35 @@ struct NeedsYouHub: View {
         }
     }
 
-    /// Moves the focus band's cards once scrolling slows or stops, never during a fast scroll, so
-    /// cards don't open and close under the person's finger.
-    private func settleFocus(after delay: Duration = .milliseconds(180)) {
+    /// Moves the focus line once scrolling slows or stops, never during a fast scroll, so cards
+    /// don't open and close under the person's finger.
+    private func settleFocus(after delay: Duration? = nil) {
         let tracker = focusTracker
         tracker.settle?.cancel()
+        let wait = delay ?? (FocusLine.isSlow(speed: tracker.speed) ? .milliseconds(80) : .milliseconds(220))
         tracker.settle = Task {
-            try? await Task.sleep(for: delay)
+            if wait > .zero { try? await Task.sleep(for: wait) }
             guard !Task.isCancelled else { return }
-            let next = FocusBand.focused(frames: tracker.frames, visibleHeight: tracker.height, current: focus)
-            guard next != focus else { return }
-            withAnimation(reduceMotion ? nil : Theme.cardMotion) {
-                focus = next
-                focusMoves += 1
-            }
+            applyFocus()
         }
+    }
+
+    private func applyFocus() {
+        guard let geometry = focusTracker.geometry else { return }
+        let offset = geometry.contentOffset.y
+        let insets = geometry.contentInsets
+        let line = FocusLine.line(
+            containerHeight: geometry.containerSize.height,
+            topInset: insets.top,
+            bottomInset: insets.bottom,
+            distanceToEnd: geometry.contentSize.height + insets.bottom - geometry.containerSize.height - offset
+        )
+        let settled = focusTracker.settledOffset
+        guard settled != offset || focus?.line != line else { return }
+        focusTracker.settledOffset = offset
+        let next = NeedsYouFocus(line: line, collapseBelow: settled.map { offset < $0 - 1 } ?? true,
+                                 tick: (focus?.tick ?? 0) + 1)
+        withAnimation(reduceMotion ? nil : Theme.cardMotion) { focus = next }
     }
 
     /// A card waiting now.
@@ -501,33 +509,60 @@ struct NeedsYouHub: View {
     }
 }
 
-/// Where the grid's cards are, kept out of SwiftUI's state so scrolling doesn't redraw the hub.
+/// How the hub is scrolling, kept out of SwiftUI's state so scrolling doesn't redraw it.
 @MainActor
-private final class NeedsYouFocusTracker<ID: Hashable> {
-    var frames: [ID: CGRect] = [:]
-    var height: CGFloat = 0
+private final class NeedsYouFocusTracker {
+    var geometry: ScrollGeometry?
+    /// Points a second, smoothed over the last few frames.
+    var speed: CGFloat = 0
+    var settledOffset: CGFloat?
     var settle: Task<Void, Never>?
+    private var lastOffset: CGFloat?
+    private var lastTime: ContinuousClock.Instant?
+
+    func observe(_ geometry: ScrollGeometry) {
+        self.geometry = geometry
+        let now = ContinuousClock.now
+        let offset = geometry.contentOffset.y
+        if let lastOffset, let lastTime {
+            let elapsed = (now - lastTime) / .seconds(1)
+            if elapsed > 0 {
+                let instant = (offset - lastOffset) / elapsed
+                speed = elapsed > 0.1 ? instant : (speed + instant) / 2
+            }
+        }
+        lastOffset = offset
+        lastTime = now
+    }
 }
 
-/// A card in Needs You's grid: whether it's in the focus band, and which move of the focus put it
-/// there or left it out.
+/// Where Needs You's focus line settled: in the scroll view's coordinates, whether the person
+/// scrolled back up since the last settle, and a count that changes on every settle.
 struct NeedsYouFocus: Equatable {
-    var inBand: Bool
-    var move: Int
+    var line: CGFloat
+    var collapseBelow: Bool
+    var tick: Int
 }
 
 extension EnvironmentValues {
-    /// Where a card in Needs You's grid stands with the focus band; nil anywhere else, where a card
-    /// keeps its own open or closed state.
+    /// Needs You's focus line; nil anywhere else, where a card keeps its own open or closed state.
     @Entry var needsYouFocus: NeedsYouFocus? = nil
 }
 
 extension View {
-    /// Opens a card's details when it comes into the focus band and closes them when it leaves; a
+    /// Opens a card or detail when its top scrolls up past the focus line, and closes it when it's
+    /// below the line as the person scrolls back up, so nothing above what they read ever moves. A
     /// tap still opens or closes it in between. `keepOpen` holds it open while the person is using it.
     func needsYouFollowsFocus(_ expanded: Binding<Bool>, keepOpen: Bool = false) -> some View {
         modifier(NeedsYouFollowsFocus(expanded: expanded, keepOpen: keepOpen))
     }
+}
+
+/// Where a card or detail last stood with the focus line, kept out of SwiftUI's state.
+@MainActor
+private final class NeedsYouFocusPlace {
+    var top: CGFloat?
+    var reached: Bool?
 }
 
 private struct NeedsYouFollowsFocus: ViewModifier {
@@ -536,12 +571,42 @@ private struct NeedsYouFollowsFocus: ViewModifier {
 
     @Environment(\.needsYouFocus) private var focus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var place = NeedsYouFocusPlace()
 
     func body(content: Content) -> some View {
-        content.onChange(of: focus, initial: true) { _, focus in
-            guard let inBand = focus?.inBand, inBand != expanded, inBand || !keepOpen else { return }
-            withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded = inBand }
-        }
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { top in
+                let first = place.top == nil
+                place.top = top
+                // A card that appears mid-scroll takes its place right away; after that it waits for the focus to settle.
+                if first, let focus { follow(focus, top: top) }
+            }
+            .onChange(of: focus) { _, focus in
+                if let focus, let top = place.top { follow(focus, top: top) }
+            }
+    }
+
+    private func follow(_ focus: NeedsYouFocus, top: CGFloat) {
+        let open = FocusLine.isOpen(expanded, wasReached: place.reached, top: top, line: focus.line,
+                                    collapseBelow: focus.collapseBelow)
+        place.reached = top <= focus.line
+        guard open != expanded, open || !keepOpen else { return }
+        withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded = open }
+    }
+}
+
+/// One detail inside a Needs You card (its outcome, question or a row of its tree) that opens as it
+/// reaches the focus line, on its own, the way the card does. Anywhere else it shows as `outside`.
+struct NeedsYouFocusDetail<Content: View>: View {
+    var outside = false
+    @ViewBuilder let content: (Bool) -> Content
+
+    @Environment(\.needsYouFocus) private var focus
+    @State private var open = true
+
+    var body: some View {
+        content(focus == nil ? outside : open)
+            .needsYouFollowsFocus($open)
     }
 }
 

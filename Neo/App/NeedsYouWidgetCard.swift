@@ -54,12 +54,14 @@ struct NeedsYouWidgetCard: View {
                 .multilineTextAlignment(.leading)
                 .accessibilityIdentifier("needsYou.widget")
             if let question = request.question {
-                Text(VisibleText.of(question))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryText)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(expanded ? nil : 3)
-                    .fixedSize(horizontal: false, vertical: expanded)
+                NeedsYouFocusDetail(outside: true) { open in
+                    Text(VisibleText.of(question))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(expanded && open ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: expanded && open)
+                }
             }
             if let error = feed.errors[request.id] {
                 Text(error)
