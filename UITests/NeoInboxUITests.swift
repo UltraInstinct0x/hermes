@@ -387,6 +387,40 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testGlobalComposerStartsAChatInsideTheOpenProject() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let projects = app.buttons["neoNav.slot3"]
+        XCTAssertTrue(projects.waitForExistence(timeout: 30))
+        projects.tap()
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let model = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model: '")).firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Reasoning effort"].exists)
+        model.tap()
+        let gatewayDefault = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Gateway default'")).firstMatch
+        XCTAssertTrue(gatewayDefault.waitForExistence(timeout: 10))
+        gatewayDefault.tap()
+
+        let message = "Project Composer routing check"
+        field.tap()
+        field.typeText(message)
+        app.buttons["neoNav.searchOrAsk.submit"].tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: \(message)")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 20))
+        let back = app.navigationBars.buttons["Hermes App"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(row("Board", in: app).exists)
+    }
+
+    @MainActor
     func testComposerOnUnpinnedSkillsAndAProjectsBoard() {
         let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
