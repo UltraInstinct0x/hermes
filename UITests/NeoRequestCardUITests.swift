@@ -601,17 +601,21 @@ final class NeoRequestCardUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
             return app
         }
-        let pill = app.buttons["inbox.pills.needsYou"].firstMatch
         let slot = app.buttons["neoNav.slot1"].firstMatch
         XCTAssertTrue(slot.waitForExistence(timeout: 10))
         slot.press(forDuration: 1.2)
         let option = app.buttons["neoNav.option.bots"].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
         option.tap()
-        XCTAssertTrue(app.buttons["inbox.pills.markRead"].waitForExistence(timeout: 15), "the list did not turn to Bots")
-        XCTAssertTrue(pill.waitForExistence(timeout: 15))
-        if !pill.isSelected { pill.tap() }
-        XCTAssertTrue(pill.isSelected, "Needs You is not on")
+        let title = app.buttons["sidebar.header"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "the list did not turn to Bots")
+        if title.value as? String != "Needs You" {
+            title.tap()
+            let item = app.buttons["inbox.filter.needsYou"].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+        }
+        XCTAssertEqual(title.value as? String, "Needs You", "Needs You is not on")
         return app
     }
 

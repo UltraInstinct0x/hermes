@@ -11,16 +11,17 @@ under Tasks. Hermes Neo only (`Neo/App/Library*.swift`, the logic in HermesKit `
 The design is Library-Home, Library-Search and Library-Sources in the Neo design project.
 
 - **The root on iPhone** (Library-Home): the gateway menu (`GatewayMenuContent`, as the chat
-  list's) and Settings beside **Library** in the shared compact header, then the pills **All, Media,
-  Artifacts, Files, Links** (the one on filled with ink), then **Any Bot ▾** and **Any chat ▾**
-  (`LibraryFilter`: a Bot, then one of its chats, newest first; each narrows everything below and
-  the search). The shared "Search or ask" Composer at the bottom filters the Library index as
+  list's) and Settings and the list/grid button beside **Library** in the shared compact header. Tapping **Library**
+  opens its filters (`LibraryBrowseFilter`; a toolbar filter button on iPad and Mac): **Show** All,
+  Media, Artifacts, Files or Links, then **Any Bot** or one Bot, then **Any chat** or one of its
+  chats, newest first (`LibraryFilter`; each narrows everything below and the search). The title
+  names what is on ("Library · Files, Ada"). The shared "Search or ask" Composer at the bottom filters the Library index as
   you type on iPhone, iPad and Mac. Send asks the default Bot.
 - **Browse** (no query, All): **Media** (three tiles across), **Artifacts**, **Files**, then
   **Links**, newest first, a section only when it has something. Media shows one row of three tiles,
   the rest two rows of two preview cards by default, or three rows in list view. The layout button
-  beside the Bot and chat menus remembers the choice without changing Media. Each section has
-  **See All**; another pill shows that section whole.
+  in the header (the toolbar on iPad and Mac) remembers the choice without changing Media. Each
+  section has **See All**; picking a kind under Show shows that section whole.
 - **Previews** show HTML and SVG snapshots, the first PDF page, the first lines of text, code
   and tables, and rich web link metadata (OpenGraph image, page title, and site icon via
   `LinkPresentation`) when content is available. If LinkPresentation yields no image or icon,

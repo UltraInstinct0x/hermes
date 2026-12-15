@@ -59,16 +59,17 @@ final class NeoInboxUITests: XCTestCase {
         pin("bots", in: app)
         let researcher = row("Research Buddy", in: app)
         XCTAssertTrue(researcher.waitForExistence(timeout: 30))
-        XCTAssertFalse(filter.exists, "Bots must not inherit the Chats title menu")
+        XCTAssertEqual(filter.label, "Filter Bots", "Bots must not inherit the Chats title menu")
 
-        app.buttons["inbox.pills.markRead"].tap()
+        filter.tap()
+        app.buttons["inbox.filter.markRead"].tap()
         try await eventually(timeout: 15) { !researcher.label.contains("unread") }
         researcher.swipeRight()
         // The row's swipe action, not the pill of the same name.
-        app.buttons.matching(NSPredicate(format: "label == 'Unread' AND identifier != 'inbox.pills.unread'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Unread'")).firstMatch.tap()
         try await eventually(timeout: 15) { researcher.label.contains("marked unread") }
-        pill("unread", in: app).tap()
-        XCTAssertTrue(pill("unread", in: app).isSelected)
+        chooseBots("unread", in: app)
+        XCTAssertEqual(filter.value as? String, "Unread")
         XCTAssertTrue(researcher.waitForExistence(timeout: 10))
         XCTAssertFalse(row("Ada", in: app).exists)
         XCTAssertFalse(row("Scout", in: app).exists, "Hidden Bots stay out of filtered results")
@@ -80,17 +81,15 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertEqual(filter.value as? String, "Running")
         pin("bots", in: app)
         XCTAssertTrue(researcher.waitForExistence(timeout: 10))
-        XCTAssertTrue(pill("unread", in: app).isSelected, "Bots kept their own choice")
-        XCTAssertFalse(pill("running", in: app).isSelected)
-        // A tap on the pill that's on shows everything again.
-        pill("unread", in: app).tap()
-        XCTAssertFalse(pill("unread", in: app).isSelected)
+        XCTAssertEqual(filter.value as? String, "Unread", "Bots kept their own choice")
+        // Picking the one that's on shows everything again.
+        chooseBots("unread", in: app)
+        XCTAssertEqual(filter.value as? String, "All")
         XCTAssertTrue(row("Ada", in: app).waitForExistence(timeout: 10))
-        pill("needsYou", in: app).tap()
-        XCTAssertTrue(pill("needsYou", in: app).isSelected)
-        pill("running", in: app).tap()
-        XCTAssertTrue(pill("running", in: app).isSelected, "one pill at a time")
-        XCTAssertFalse(pill("needsYou", in: app).isSelected)
+        chooseBots("needsYou", in: app)
+        XCTAssertEqual(filter.value as? String, "Needs You")
+        chooseBots("running", in: app)
+        XCTAssertEqual(filter.value as? String, "Running", "one filter at a time")
         pin("chats", in: app)
         XCTAssertEqual(filter.value as? String, "Running", "Chats kept their filter")
     }
@@ -178,7 +177,7 @@ final class NeoInboxUITests: XCTestCase {
         let briefing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Morning briefing' AND label CONTAINS 'You have 3 events today'")).firstMatch
         XCTAssertTrue(briefing.waitForExistence(timeout: 30))
         XCTAssertEqual(filter.label, "Filter chats")
-        XCTAssertFalse(app.buttons["inbox.pills.unread"].exists)
+        XCTAssertFalse(app.buttons["inbox.filter.unread"].exists)
 
         filter.tap()
         XCTAssertFalse(app.buttons["Needs You"].exists)
@@ -759,8 +758,13 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
-    private func pill(_ filter: String, in app: XCUIApplication) -> XCUIElement {
-        app.buttons["inbox.pills.\(filter)"].firstMatch
+    /// Opens the Bots title menu and picks one Only filter in it.
+    @MainActor
+    private func chooseBots(_ filter: String, in app: XCUIApplication) {
+        app.buttons["sidebar.header"].tap()
+        let item = app.buttons["inbox.filter.\(filter)"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "the Bots menu has no \(filter)")
+        item.tap()
     }
 
     /// Pins a side to slot 1 from its long-press row, which also brings the list to that side.
@@ -773,7 +777,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
         option.tap()
         if expectsFilters {
-            XCTAssertTrue(app.buttons[side == "bots" ? "inbox.pills.markRead" : "sidebar.header"].waitForExistence(timeout: 15),
+            XCTAssertTrue(app.buttons["sidebar.header"].waitForExistence(timeout: 15),
                           "the list did not turn to \(side)")
         }
     }

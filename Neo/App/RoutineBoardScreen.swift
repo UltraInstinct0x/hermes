@@ -2,9 +2,9 @@ import HermesKit
 import HermesPush
 import SwiftUI
 
-/// Routines with Bot Mode (`docs/neo-tasks.md` §10): every scheduled job the gateway has, with
-/// pills for Automations (the gateway's jobs no Bot owns), All and each Bot, each row labelled with
-/// its owner. The gateway's own jobs open, pause, run and delete as in Routines without Bot Mode
+/// Routines with Bot Mode (`docs/neo-tasks.md` §10): every scheduled job the gateway has, filtered
+/// from the title (iPhone) or the toolbar (iPad, Mac) to Automations (the gateway's jobs no Bot
+/// owns), All or one Bot, each row labelled with its owner. The gateway's own jobs open, pause, run and delete as in Routines without Bot Mode
 /// (`TasksView`); a Bot's as in that Bot's Routines sheet.
 struct RoutineBoardScreen: View {
     let workspace: BotWorkspace
@@ -35,12 +35,11 @@ struct RoutineBoardScreen: View {
         let model = model
         let rows = model.rows
         List {
-            Section {
-                pills(model)
-                if !model.shownGaps.isEmpty { coverage(model) }
+            if !model.shownGaps.isEmpty {
+                Section { coverage(model) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
             if !model.hasLoaded, rows.isEmpty {
                 Section { SkeletonRows(count: 4) }
                     .listRowBackground(Color.clear)
@@ -99,7 +98,10 @@ struct RoutineBoardScreen: View {
         .listStyle(.inset)
         #else
         .listStyle(.insetGrouped)
-        .neoScreenHeader("Routines", id: "routines.header", enabled: sizeClass == .compact, showsBack: showsBack) {
+        .neoScreenHeader(id: "routines.header", enabled: sizeClass == .compact, showsBack: showsBack) {
+            NeoFilterTitle(title: String(localized: "Routines"), active: model.shownPill == .all ? nil : pillTitle(model.shownPill),
+                           label: String(localized: "Filter routines")) { pillPicker(model) }
+        } actions: {
             newButton(model).labelStyle(NeoHeaderIconLabelStyle())
                 .accessibilityIdentifier("routines.new")
         }
@@ -112,9 +114,11 @@ struct RoutineBoardScreen: View {
         .accessibilityIdentifier("routines.content")
         .toolbar {
             #if os(macOS)
+            ToolbarItem(placement: .primaryAction) { filterMenu(model) }
             ToolbarItem(placement: .primaryAction) { newButton(model) }
             #else
             if sizeClass != .compact {
+                ToolbarItem(placement: .primaryAction) { filterMenu(model) }
                 ToolbarItem(placement: .primaryAction) { newButton(model) }
             }
             #endif
@@ -332,34 +336,23 @@ struct RoutineBoardScreen: View {
         Button("Delete…", systemImage: "trash", role: .destructive) { removing = row }
     }
 
-    // MARK: Pills, coverage, empty
+    // MARK: Filter, coverage, empty
 
-    private func pills(_ model: RoutineBoardModel) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(model.pills) { pill in
-                    let selected = model.shownPill == pill
-                    Button {
-                        model.pill = pill
-                    } label: {
-                        Text(pillTitle(pill))
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(selected ? Theme.canvas : Theme.primaryText)
-                            .background(selected ? Theme.primaryText : Theme.secondaryText.opacity(0.12), in: Capsule())
-                    }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
+    /// Whose routines show: All, Automations (the gateway's own), or one Bot. In the title on
+    /// iPhone, a toolbar button on iPad and Mac.
+    private func pillPicker(_ model: RoutineBoardModel) -> some View {
+        Picker("Show routines of", selection: Binding(get: { model.shownPill }, set: { model.pill = $0 })) {
+            ForEach(model.pills) { pill in
+                Text(pillTitle(pill)).tag(pill)
             }
-            .padding(.vertical, 2)
         }
-        .scrollIndicators(.hidden)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Show routines of")
-        .accessibilityIdentifier("routines.pills")
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    private func filterMenu(_ model: RoutineBoardModel) -> some View {
+        NeoFilterToolbarMenu(isFiltered: model.shownPill != .all, label: String(localized: "Filter routines"),
+                             identifier: "routines.filter") { pillPicker(model) }
     }
 
     private func coverage(_ model: RoutineBoardModel) -> some View {
