@@ -289,6 +289,7 @@ private struct NeoScreenHeader<Actions: View>: ViewModifier {
                 if observesScroll { content.modifier(NeoHeaderScroll()) } else { content }
             }
             .environment(\.neoHeaderInteraction, NeoHeaderInteraction(begin: { visibility.begin(at: $0) },
+                         rebase: { visibility.rebase(at: $0) },
                          scroll: { visibility.scroll(to: $0) }, end: { visibility.end() }, toggle: { visibility.toggle() }))
             .background {
                 NeoHeaderTapSurface(toggle: { visibility.toggle() })
@@ -315,6 +316,7 @@ extension EnvironmentValues {
 
 struct NeoHeaderInteraction {
     let begin: (Double) -> Void
+    let rebase: (Double) -> Void
     let scroll: (Double) -> Void
     let end: () -> Void
     let toggle: () -> Void
@@ -328,22 +330,22 @@ struct NeoHeaderScroll: ViewModifier {
         content
             .onScrollPhaseChange { previous, phase, context in
                 guard enabled else { return }
-                let position = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                let position = NeoScrollSample(context.geometry).position
                 switch phase {
-                case .tracking: interaction?.begin(Double(position))
+                case .tracking: interaction?.begin(position)
                 case .interacting:
-                    if previous != .tracking { interaction?.begin(Double(position)) }
+                    if previous != .tracking { interaction?.begin(position) }
                 case .decelerating: break
-                case .idle:
-                    interaction?.scroll(Double(position))
-                    interaction?.end()
                 default: interaction?.end()
                 }
             }
-            .onScrollGeometryChange(for: CGFloat.self) {
-                $0.contentOffset.y + $0.contentInsets.top
-            } action: { _, position in
-                if enabled { interaction?.scroll(Double(position)) }
+            .onScrollGeometryChange(for: NeoScrollSample.self, of: NeoScrollSample.init) { old, new in
+                guard enabled else { return }
+                if new.hasSameLayout(as: old) {
+                    interaction?.scroll(new.position)
+                } else {
+                    interaction?.rebase(new.position)
+                }
             }
             .onChange(of: enabled) {
                 if !enabled { interaction?.end() }

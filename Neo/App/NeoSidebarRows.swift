@@ -246,13 +246,13 @@ struct NeoListScroll {
 
 struct NeoListComposerScroll: ViewModifier {
     @Environment(\.neoListScroll) private var scroll
-    @State private var reference: CGFloat?
+    @State private var reference: Double?
 
     func body(content: Content) -> some View {
         content
             .onScrollPhaseChange { oldPhase, phase, context in
                 guard scroll != nil else { return }
-                let position = max(0, context.geometry.contentOffset.y + context.geometry.contentInsets.top)
+                let position = max(0, NeoScrollSample(context.geometry).position)
                 switch phase {
                 case .tracking:
                     reference = position
@@ -260,26 +260,35 @@ struct NeoListComposerScroll: ViewModifier {
                     if oldPhase != .tracking { reference = position }
                 case .decelerating:
                     break
-                case .idle:
-                    updateChrome(at: position)
-                    reference = nil
                 default:
                     reference = nil
                 }
             }
-            .onScrollGeometryChange(for: CGFloat.self) {
-                max(0, $0.contentOffset.y + $0.contentInsets.top)
-            } action: { _, position in
-                updateChrome(at: position)
+            .onScrollGeometryChange(for: NeoScrollSample.self, of: NeoScrollSample.init) { old, new in
+                guard scroll != nil, reference != nil else { return }
+                let position = max(0, new.position)
+                // The header, keyboard and tabs can move the list without a change in scroll direction.
+                if new.hasSameLayout(as: old) {
+                    updateChrome(at: position)
+                } else {
+                    reference = position
+                }
             }
     }
 
-    private func updateChrome(at position: CGFloat) {
+    private func updateChrome(at position: Double) {
         guard let reference else { return }
         let delta = position - reference
         guard abs(delta) > 16 || (position <= 1 && delta < 0) else { return }
         self.reference = position
         scroll?.setCollapsed(delta > 0)
+    }
+}
+
+extension NeoScrollSample {
+    nonisolated init(_ geometry: ScrollGeometry) {
+        self.init(offset: Double(geometry.contentOffset.y), topInset: Double(geometry.contentInsets.top),
+                  bottomInset: Double(geometry.contentInsets.bottom), viewportHeight: Double(geometry.containerSize.height))
     }
 }
 #endif

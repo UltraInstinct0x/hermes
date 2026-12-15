@@ -397,6 +397,32 @@ struct NeoListTests {
         #expect(header.isVisible)
     }
 
+    @Test func compactChromeDistinguishesScrollingFromChangesToTheViewport() {
+        let initial = NeoScrollSample(offset: 150, topInset: 44, bottomInset: 110, viewportHeight: 800)
+        let scrolled = NeoScrollSample(offset: 180, topInset: 44, bottomInset: 110, viewportHeight: 800)
+        let tabsCollapsed = NeoScrollSample(offset: 130, topInset: 44, bottomInset: 60, viewportHeight: 800)
+        let headerHidden = NeoScrollSample(offset: 130, topInset: 0, bottomInset: 60, viewportHeight: 800)
+        let viewportResized = NeoScrollSample(offset: 130, topInset: 0, bottomInset: 60, viewportHeight: 750)
+        #expect(scrolled.hasSameLayout(as: initial))
+        #expect(!tabsCollapsed.hasSameLayout(as: scrolled))
+        #expect(!headerHidden.hasSameLayout(as: tabsCollapsed))
+        #expect(!viewportResized.hasSameLayout(as: headerHidden))
+
+        var header = NeoHeaderVisibility()
+        header.begin(at: initial.position)
+        header.scroll(to: scrolled.position)
+        #expect(!header.isVisible)
+        header.rebase(at: headerHidden.position)
+        header.scroll(to: headerHidden.position - 8)
+        #expect(!header.isVisible)
+        header.scroll(to: headerHidden.position - 20)
+        #expect(header.isVisible)
+        header.end()
+        header.rebase(at: 100)
+        header.scroll(to: 150)
+        #expect(header.isVisible)
+    }
+
     @Test func headerTogglesWithoutScrollingAndRevealsAtTheTop() {
         var header = NeoHeaderVisibility()
         header.toggle()
