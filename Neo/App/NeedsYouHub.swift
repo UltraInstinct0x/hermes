@@ -15,6 +15,7 @@ struct NeedsYouHub: View {
     /// has measured itself.
     @State private var focus: NeedsYouFocus?
     @State private var focusTracker = NeedsYouFocusTracker()
+    @State private var position = ScrollPosition(edge: .top)
     @Environment(AppModel.self) private var app
     @Environment(WindowRouter.self) private var router: WindowRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -133,16 +134,26 @@ struct NeedsYouHub: View {
             NeoHeaderTapSurface().frame(height: 44)
             #endif
         }
+        .scrollPosition($position)
         // Scrolling, a resized window and a Composer or header coming and going all move the line.
         .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in
             focusTracker.observe(geometry)
+            if keepPlaceAfterClosingAbove(geometry) { return }
             if focus == nil { applyFocus() } else { settleFocus() }
         }
         .onScrollPhaseChange { _, phase in
-            if phase == .idle { settleFocus() }
+            if phase == .idle {
+                settleFocus()
+                closeAbove()
+            } else {
+                focusTracker.closeAbove?.cancel()
+            }
         }
         .onChange(of: openCards.map(\.id)) { settleFocus(after: .milliseconds(300)) }
-        .onDisappear { focusTracker.settle?.cancel() }
+        .onDisappear {
+            focusTracker.settle?.cancel()
+            focusTracker.closeAbove?.cancel()
+        }
         #if os(iOS)
         .neoScreenHeader("Needs You", id: "needsYou.header", enabled: sizeClass == .compact, showsBack: showsBack)
         #endif
@@ -351,10 +362,49 @@ struct NeedsYouHub: View {
         else { return }
         focusTracker.settledOffset = offset
         focusTracker.settledHeight = geometry.contentSize.height
-        let next = NeedsYouFocus(line: line, visibleBottom: geometry.containerSize.height,
+        let next = NeedsYouFocus(line: line, visibleTop: insets.top, visibleBottom: geometry.containerSize.height,
                                  scrolledUp: FocusLine.scrolledUp(from: settled, to: offset, distanceToEnd: distanceToEnd),
                                  tick: (focus?.tick ?? 0) + 1)
         withAnimation(reduceMotion ? nil : Theme.cardMotion) { focus = next }
+    }
+
+    /// Once the scroll has stopped and what the focus opened has finished moving, closes what
+    /// scrolled out of sight above the visible area. It closes without animation, and the next
+    /// geometry change moves the scroll up by the height that closed (`keepPlaceAfterClosingAbove`).
+    private func closeAbove() {
+        let tracker = focusTracker
+        tracker.closeAbove?.cancel()
+        tracker.closeAbove = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, let geometry = tracker.geometry, var next = focus else { return }
+            tracker.closeAbove = nil
+            tracker.closingAbove = (height: geometry.contentSize.height, offset: geometry.contentOffset.y)
+            next.visibleTop = geometry.contentInsets.top
+            next.scrolledUp = false
+            next.closesAbove = true
+            next.tick += 1
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { focus = next }
+            // Nothing closed (or it didn't change the height): stop waiting for it.
+            try? await Task.sleep(for: .milliseconds(300))
+            tracker.closingAbove = nil
+        }
+    }
+
+    /// Moves the scroll up by what closed above the visible area, so what's visible stays put.
+    private func keepPlaceAfterClosingAbove(_ geometry: ScrollGeometry) -> Bool {
+        guard let closing = focusTracker.closingAbove, geometry.contentSize.height != closing.height else { return false }
+        focusTracker.closingAbove = nil
+        let offset = FocusLine.offsetAfterClosingAbove(offset: closing.offset, heightBefore: closing.height,
+                                                       heightAfter: geometry.contentSize.height)
+        // The focus already stands where it is; the move isn't the person scrolling back up.
+        focusTracker.settledOffset = offset
+        focusTracker.settledHeight = geometry.contentSize.height
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { position.scrollTo(y: offset + geometry.contentInsets.top) }
+        return true
     }
 
     /// A card waiting now.
@@ -528,6 +578,9 @@ private final class NeedsYouFocusTracker {
     var settledOffset: CGFloat?
     var settledHeight: CGFloat?
     var settle: Task<Void, Never>?
+    var closeAbove: Task<Void, Never>?
+    /// The content's height and the offset just before what's above the visible area closed.
+    var closingAbove: (height: CGFloat, offset: CGFloat)?
     /// The pending settle is a slow scroll's, which later frames leave to run rather than restart.
     var settlesWhileScrolling = false
     private var lastOffset: CGFloat?
@@ -549,13 +602,15 @@ private final class NeedsYouFocusTracker {
     }
 }
 
-/// Where Needs You's focus line settled, in the scroll view's coordinates: the line, the bottom of
-/// the visible area, whether the person scrolled back up since the last settle, and a count that
-/// changes on every settle.
+/// Where Needs You's focus line settled, in the scroll view's coordinates: the line, the top and
+/// bottom of the visible area, whether the person scrolled back up since the last settle, whether
+/// this settle closes what's out of sight above, and a count that changes on every settle.
 struct NeedsYouFocus: Equatable {
     var line: CGFloat
+    var visibleTop: CGFloat
     var visibleBottom: CGFloat
     var scrolledUp: Bool
+    var closesAbove = false
     var tick: Int
 }
 
@@ -567,11 +622,13 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Opens a card or detail when its top scrolls up past the focus line, and closes it when it's
-    /// below the line as the person scrolls back up, so nothing above what they read ever moves. A
-    /// tap still opens or closes it in between. `keepOpen` holds it open while the person is using it.
-    func needsYouFollowsFocus(_ expanded: Binding<Bool>, keepOpen: Bool = false) -> some View {
-        modifier(NeedsYouFollowsFocus(expanded: expanded, keepOpen: keepOpen))
+    /// Opens a card or detail when its top scrolls up past the focus line, and closes it once it's
+    /// out of sight: below the visible area as the person scrolls back up, or above it once the
+    /// scroll stops. A tap still opens or closes it in between. A detail passes `closesAbove: false`:
+    /// next to a taller card in its row, closing it would move the rest of its card without
+    /// changing the list's height, so the scroll couldn't make up for it. `keepOpen` holds it open while the person is using it.
+    func needsYouFollowsFocus(_ expanded: Binding<Bool>, keepOpen: Bool = false, closesAbove: Bool = true) -> some View {
+        modifier(NeedsYouFollowsFocus(expanded: expanded, keepOpen: keepOpen, closesAbove: closesAbove))
     }
 }
 
@@ -579,12 +636,14 @@ extension View {
 @MainActor
 private final class NeedsYouFocusPlace {
     var top: CGFloat?
+    var bottom: CGFloat?
     var reached: Bool?
 }
 
 private struct NeedsYouFollowsFocus: ViewModifier {
     @Binding var expanded: Bool
     let keepOpen: Bool
+    let closesAbove: Bool
 
     @Environment(\.needsYouFocus) private var focus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -592,11 +651,15 @@ private struct NeedsYouFollowsFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { top in
+            .onGeometryChange(for: ClosedRange<CGFloat>.self) {
+                let frame = $0.frame(in: .scrollView)
+                return frame.minY...max(frame.minY, frame.maxY)
+            } action: { span in
                 let first = place.top == nil
-                place.top = top
+                place.top = span.lowerBound
+                place.bottom = span.upperBound
                 // A card that appears mid-scroll takes its place right away; after that it waits for the focus to settle.
-                if first, let focus { follow(focus, top: top) }
+                if first, let focus { follow(focus, top: span.lowerBound) }
             }
             .onChange(of: focus) { _, focus in
                 if let focus, let top = place.top { follow(focus, top: top) }
@@ -604,6 +667,13 @@ private struct NeedsYouFollowsFocus: ViewModifier {
     }
 
     private func follow(_ focus: NeedsYouFocus, top: CGFloat) {
+        if focus.closesAbove {
+            // Out of sight, so it closes at once; the hub moves the scroll by what closed.
+            guard closesAbove, expanded, !keepOpen, let bottom = place.bottom,
+                  FocusLine.collapsesAbove(bottom: bottom, visibleTop: focus.visibleTop) else { return }
+            expanded = false
+            return
+        }
         let collapse = FocusLine.collapses(top: top, visibleBottom: focus.visibleBottom, scrolledUp: focus.scrolledUp)
         let open = FocusLine.isOpen(expanded, wasReached: place.reached, top: top, line: focus.line,
                                     collapseBelow: collapse)
@@ -625,7 +695,7 @@ struct NeedsYouFocusDetail<Content: View>: View {
 
     var body: some View {
         content(focus == nil ? outside : open || openedByHand)
-            .needsYouFollowsFocus($open)
+            .needsYouFollowsFocus($open, closesAbove: false)
     }
 }
 
