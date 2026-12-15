@@ -425,7 +425,7 @@ struct LibrarySectionItems: View {
             .modifier(SidebarRowInsets())
         } else {
             ForEach(items) { item in
-                LibraryEntryRow(workspace: workspace, item: item) { open(item) }
+                LibraryEntryRow(workspace: workspace, library: library, item: item) { open(item) }
             }
         }
     }
@@ -519,6 +519,7 @@ enum LibraryLine {
 /// An artifact, a file or a link: its thumbnail, its name, where it came from and when.
 struct LibraryEntryRow: View {
     let workspace: BotWorkspace
+    let library: LibraryModel
     let item: LibraryEntry
     let action: () -> Void
 
@@ -527,7 +528,7 @@ struct LibraryEntryRow: View {
         let detail = LibraryLine.detail(item, workspace: workspace)
         SidebarRow(isSelected: false, height: 56, action: action) {
             HStack(spacing: 12) {
-                LibraryRowThumbnail(item: item)
+                LibraryRowThumbnail(item: item, preview: library.previews.content(for: item))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(title)
@@ -553,6 +554,7 @@ struct LibraryEntryRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(LibraryLine.openHint(item))
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
+        .modifier(LibraryPreviewLoading(workspace: workspace, library: library, item: item, imagesOnly: true))
     }
 }
 
@@ -669,12 +671,12 @@ final class LibraryPreviewCache {
     private struct Revision: Equatable {
         let date: Date?
         let versions: Int
-        let isFile: Bool
+        let kind: LibraryEntry.Kind
 
         init(_ item: LibraryEntry) {
             date = item.at
             versions = item.versions
-            isFile = item.kind == .file
+            kind = item.kind
         }
     }
 
@@ -691,6 +693,7 @@ final class LibraryPreviewCache {
 
     private var cached: [String: Cached] = [:]
     private(set) var fileGeneration = 0
+    private(set) var linkGeneration = 0
     @ObservationIgnored private var oldestFirst: [String] = []
     @ObservationIgnored private var inFlight: [String: Load] = [:]
     @ObservationIgnored private var lanes: [Task<Void, Never>?] = [nil, nil, nil]
@@ -738,13 +741,27 @@ final class LibraryPreviewCache {
     }
 
     func invalidateFiles() {
-        for (id, load) in inFlight where load.revision.isFile {
+        cancelLoads(for: .file)
+        oldestFirst.removeAll { cached[$0]?.revision.kind == .file }
+        cached = cached.filter { $0.value.revision.kind != .file }
+        fileGeneration &+= 1
+    }
+
+    func retryLinks() {
+        cancelLoads(for: .link)
+        oldestFirst.removeAll { id in
+            guard case .link(let link) = cached[id]?.content, link.image == nil, link.icon == nil else { return false }
+            cached[id] = nil
+            return true
+        }
+        linkGeneration &+= 1
+    }
+
+    private func cancelLoads(for kind: LibraryEntry.Kind) {
+        for (id, load) in inFlight where load.revision.kind == kind {
             load.task.cancel()
             inFlight[id] = nil
         }
-        oldestFirst.removeAll { cached[$0]?.revision.isFile == true }
-        cached = cached.filter { !$0.value.revision.isFile }
-        fileGeneration &+= 1
     }
 
     func clear() {
@@ -897,7 +914,7 @@ private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
             Task { @MainActor in self.finish(false) }
         }
         guard ready else { return nil }
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(150))
         try Task.checkCancellation()
         let config = WKSnapshotConfiguration()
         config.rect = webView.bounds
@@ -910,13 +927,13 @@ private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
     /// On iOS, WebKit's compositor only paints a WKWebView reliably when it is in a UIWindow hierarchy.
     private func attachOffscreen() {
         guard let window = Self.activeWindow() else { return }
-        let host = UIView(frame: CGRect(x: -10_000, y: -10_000, width: webView.frame.width, height: webView.frame.height))
+        let host = UIView(frame: CGRect(origin: .zero, size: webView.frame.size))
         host.alpha = 0.01
         host.isUserInteractionEnabled = false
         host.accessibilityElementsHidden = true
         host.clipsToBounds = true
         host.addSubview(webView)
-        window.addSubview(host)
+        window.insertSubview(host, at: 0)
         host.layoutIfNeeded()
         hostView = host
     }
@@ -963,28 +980,56 @@ private final class LibraryWebThumbnail: NSObject, WKNavigationDelegate {
 }
 
 private final class LibraryLinkThumbnail {
+    private static let imageLimit = 4 * 1024 * 1024
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 8
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration, delegate: LibraryLinkRedirects(), delegateQueue: nil)
+    }()
+
     private var provider: LPMetadataProvider?
 
     func load(_ url: URL) async throws -> LibraryCardContent.LinkPreview? {
+        guard url.user == nil, url.password == nil else { return nil }
         try Task.checkCancellation()
+        let metadata = try? await systemMetadata(for: url)
+        try Task.checkCancellation()
+        let title = metadata?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleanTitle = title.flatMap { $0.isEmpty ? nil : VisibleText.of($0) }
+        var image = await Self.loadImage(from: metadata?.imageProvider, maxPixelSize: 512)
+        try Task.checkCancellation()
+        var icon = await Self.loadImage(from: metadata?.iconProvider, maxPixelSize: 96)
+        try Task.checkCancellation()
+
+        if image == nil, icon == nil,
+           let (data, pageURL) = try? await Self.download(url, limit: 128 * 1024, prefix: true) {
+            let page = LibraryLinkMetadata(html: String(decoding: data, as: UTF8.self), pageURL: pageURL)
+            cleanTitle = cleanTitle ?? page.title.map { VisibleText.of($0) }
+            image = await Self.loadImage(at: page.imageURL, maxPixelSize: 512)
+            try Task.checkCancellation()
+            icon = await Self.loadImage(at: page.iconURL, maxPixelSize: 96)
+        }
+        try Task.checkCancellation()
+        guard image != nil || icon != nil || cleanTitle != nil else { return nil }
+        return LibraryCardContent.LinkPreview(title: cleanTitle, image: image, icon: icon)
+    }
+
+    private func systemMetadata(for url: URL) async throws -> LPLinkMetadata {
         let provider = LPMetadataProvider()
         provider.timeout = 8
         provider.shouldFetchSubresources = true
         self.provider = provider
         defer { self.provider = nil }
-        let metadata = try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             try await provider.startFetchingMetadata(for: url)
         } onCancel: {
             Task { @MainActor in self.cancel() }
         }
-        try Task.checkCancellation()
-        let title = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanTitle = title.flatMap { $0.isEmpty ? nil : VisibleText.of($0) }
-        let image = await Self.loadImage(from: metadata.imageProvider, maxPixelSize: 512)
-        try Task.checkCancellation()
-        let icon = await Self.loadImage(from: metadata.iconProvider, maxPixelSize: 96)
-        guard image != nil || icon != nil || cleanTitle != nil else { return nil }
-        return LibraryCardContent.LinkPreview(title: cleanTitle, image: image, icon: icon)
     }
 
     private func cancel() {
@@ -993,13 +1038,52 @@ private final class LibraryLinkThumbnail {
     }
 
     private static func loadImage(from provider: NSItemProvider?, maxPixelSize: Int) async -> PlatformImage? {
-        guard let provider, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) else { return nil }
-        let data: Data? = await withCheckedContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                continuation.resume(returning: data)
+        guard let provider, !Task.isCancelled else { return nil }
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            let data: Data? = await withCheckedContinuation { continuation in
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    continuation.resume(returning: data)
+                }
+            }
+            if let data {
+                guard data.count <= imageLimit else { return nil }
+                return thumbnail(data, maxPixelSize: maxPixelSize)
             }
         }
-        guard let data, !data.isEmpty, data.count <= 4 * 1024 * 1024 else { return nil }
+        guard !Task.isCancelled, provider.canLoadObject(ofClass: PlatformImage.self) else { return nil }
+        let data: Data? = await withCheckedContinuation { continuation in
+            provider.loadObject(ofClass: PlatformImage.self) { @Sendable image, _ in
+                #if os(macOS)
+                continuation.resume(returning: image?.tiffRepresentation)
+                #else
+                continuation.resume(returning: image?.pngData())
+                #endif
+            }
+        }
+        return data.flatMap { thumbnail($0, maxPixelSize: maxPixelSize) }
+    }
+
+    private static func loadImage(at url: URL?, maxPixelSize: Int) async -> PlatformImage? {
+        guard let url, !Task.isCancelled, let (data, _) = try? await download(url, limit: imageLimit) else { return nil }
+        return thumbnail(data, maxPixelSize: maxPixelSize)
+    }
+
+    private static func download(_ url: URL, limit: Int, prefix: Bool = false) async throws -> (Data, URL)? {
+        guard WebLink.isWeb(url), url.user == nil, url.password == nil else { return nil }
+        let (bytes, response) = try await session.bytes(for: URLRequest(url: url))
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let finalURL = http.url, prefix || http.expectedContentLength <= limit else { return nil }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { return nil }
+            data.append(byte)
+            if prefix, data.count == limit { break }
+        }
+        return data.isEmpty ? nil : (data, finalURL)
+    }
+
+    private static func thumbnail(_ data: Data, maxPixelSize: Int) -> PlatformImage? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else { return nil }
         let thumbnailOptions: [CFString: Any] = [
@@ -1014,6 +1098,21 @@ private final class LibraryLinkThumbnail {
         #else
         return UIImage(cgImage: thumbnail)
         #endif
+    }
+}
+
+private final class LibraryLinkRedirects: NSObject, URLSessionTaskDelegate {
+    nonisolated func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        guard let from = task.originalRequest?.url, let to = request.url,
+              WebLink.isWeb(to), to.user == nil, to.password == nil,
+              SameOriginRedirects.allows(from: from, to: to) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 }
 
@@ -1056,14 +1155,7 @@ private struct LibraryGridCard: View {
         .accessibilityLabel(LibraryLine.itemLabel(item, workspace: workspace))
         .accessibilityHint(LibraryLine.openHint(item))
         .accessibilityIdentifier("library.item.\(item.kind.rawValue)")
-        .task(id: PreviewRequest(item: item, online: item.kind == .link
-                                ? true
-                                : item.kind == .file
-                                ? workspace.roster?.isConnected == true
-                                : workspace.connection.isOnline || workspace.roster?.isConnected == true,
-                                fileGeneration: item.kind == .file ? library.previews.fileGeneration : 0)) {
-            await library.previews.load(item, library: library)
-        }
+        .modifier(LibraryPreviewLoading(workspace: workspace, library: library, item: item))
     }
 
     private var title: some View {
@@ -1077,11 +1169,33 @@ private struct LibraryGridCard: View {
             ? VisibleText.of(item.format) : LibraryLine.place(item, workspace: workspace)
         return [item.at.map { LibraryFormat.stamp($0) }, source].compactMap { $0 }.joined(separator: " · ")
     }
+}
+
+private struct LibraryPreviewLoading: ViewModifier {
+    let workspace: BotWorkspace
+    let library: LibraryModel
+    let item: LibraryEntry
+    var imagesOnly = false
+
+    func body(content: Content) -> some View {
+        let request = switch item.kind {
+        case .link:
+            PreviewRequest(item: item, online: true, generation: library.previews.linkGeneration)
+        case .file:
+            PreviewRequest(item: item, online: workspace.roster?.isConnected == true, generation: library.previews.fileGeneration)
+        default:
+            PreviewRequest(item: item, online: workspace.connection.isOnline || workspace.roster?.isConnected == true, generation: 0)
+        }
+        content.task(id: request) {
+            if imagesOnly, case .text? = LibraryPreviewSource(item: item) { return }
+            await library.previews.load(item, library: library)
+        }
+    }
 
     private struct PreviewRequest: Equatable {
         let item: LibraryEntry
         let online: Bool
-        let fileGeneration: Int
+        let generation: Int
     }
 }
 
@@ -1321,23 +1435,41 @@ private struct LibraryPreviewCanvas: View {
 
 private struct LibraryRowThumbnail: View {
     let item: LibraryEntry
+    let preview: LibraryCardContent?
 
     var body: some View {
         let style = LibraryPreviewStyle(item)
-        VStack(spacing: 2) {
-            Image(systemName: style.symbol)
-                .font(.system(size: 14, weight: .semibold))
-            if item.kind == .file, !item.format.isEmpty {
-                Text(VisibleText.of(item.format.uppercased()))
-                    .font(.system(size: 7, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 2)
+        Group {
+            if let picture {
+                Image(platformImage: picture)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                VStack(spacing: 2) {
+                    Image(systemName: style.symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                    if item.kind == .file, !item.format.isEmpty {
+                        Text(VisibleText.of(item.format.uppercased()))
+                            .font(.system(size: 7, weight: .semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 2)
+                    }
+                }
+                .foregroundStyle(Theme.primaryText)
             }
         }
-        .foregroundStyle(Theme.primaryText)
         .frame(width: 40, height: 40)
-        .background(style.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
+        .background(style.tint.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 9))
         .accessibilityHidden(true)
+    }
+
+    private var picture: PlatformImage? {
+        switch preview {
+        case .image(let image, _): image
+        case .link(let link): link.icon ?? link.image
+        default: nil
+        }
     }
 }
 

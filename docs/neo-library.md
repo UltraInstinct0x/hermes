@@ -23,15 +23,18 @@ The design is Library-Home, Library-Search and Library-Sources in the Neo design
   **See All**; another pill shows that section whole.
 - **Previews** show HTML and SVG snapshots, the first PDF page, the first lines of text, code
   and tables, and rich web link metadata (OpenGraph image, page title, and site icon via
-  `LinkPresentation`) when content is available. On iOS, offscreen HTML/SVG `WKWebView` snapshots
-  attach to an offscreen host view in the active window and serialize so cold starts paint reliably;
+  `LinkPresentation`) when content is available. If LinkPresentation yields no image or icon,
+  Library reads up to 128 KiB of page HTML for metadata without gateway credentials; image and
+  icon downloads are capped at 4 MiB each. Pull to refresh retries missing link previews.
+  On iOS, serial HTML/SVG `WKWebView` snapshots are rendered behind the app in the active window;
   gateway file previews fall back to a bounded streaming `GET` when `HEAD /api/fs/download` is
   refused or omits `Content-Length`. Artifact cards show a badge when there are multiple versions.
   Cards fall back to type illustrations (and host/path for links) while loading or when content
-  can't be previewed. List rows use small type-specific thumbnails.
+  can't be previewed. List rows show small link, HTML, SVG and PDF thumbnails when available.
 - **See All** keeps the grid or list choice, with a layout button in the toolbar except on Media.
   Files have type filters with counts; with All selected in grid view, multiple types get their
-  own labeled grids. Links have site filters with counts. Items within each group are newest first.
+  own labeled grids, with Code first. Links have site filters with counts. Items within each group
+  are newest first.
 - **Rows** say where a thing came from: an artifact "HTML · v2 · Weekly summary · Hermes" (format
   by what it is: HTML, SVG, Table for CSV, Markdown, Python…; the chat left out for a Bot's own Bot
   Chat); a file "Research Buddy · Reading list"; one the person attached "From you · Trip"; a link
@@ -115,7 +118,7 @@ the chat shows:
   a response header, no network, links only through `WebLink`), code as read-only text. Open chat
   goes to the chat.
 - **Grid previews** read artifacts from that same chat and files from the gateway download route
-  (up to 512 KiB, or 2 MiB for a PDF). HTML and SVG snapshots run offscreen without scripts or
+  (up to 2 MiB for HTML, SVG and PDFs, or 512 KiB for text). HTML and SVG snapshots run without scripts or
   network access. Only a limited number of thumbnails and excerpts are kept in memory; the index
   still contains metadata only.
 - **A picture, video or file** with a full gateway path opens its chat with the file in that

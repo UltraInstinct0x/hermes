@@ -6,7 +6,7 @@ public enum LibraryViewLayout: String, CaseIterable, Sendable {
 }
 
 public enum LibraryFileCategory: String, CaseIterable, Sendable {
-    case documents, markdown, code, data, archives, other
+    case code, documents, markdown, data, archives, other
 
     public static func category(for format: String) -> LibraryFileCategory {
         switch format.lowercased() {
@@ -54,7 +54,10 @@ public enum LibraryPreviewSource: Equatable, Sendable {
     }
 
     public var maxBytes: Int {
-        self == .pdf ? 2 * 1024 * 1024 : 512 * 1024
+        switch self {
+        case .web, .pdf: 2 * 1024 * 1024
+        case .text, .link: 512 * 1024
+        }
     }
 
     public static func excerpt(_ text: String) -> [String] {
