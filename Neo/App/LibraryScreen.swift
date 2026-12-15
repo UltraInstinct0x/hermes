@@ -1049,9 +1049,11 @@ private final class LibraryLinkThumbnail {
                 return thumbnail(data, maxPixelSize: maxPixelSize)
             }
         }
-        guard !Task.isCancelled, provider.canLoadObject(ofClass: PlatformImage.self) else { return nil }
+        let imageClass: any NSItemProviderReading.Type = PlatformImage.self
+        guard !Task.isCancelled, provider.canLoadObject(ofClass: imageClass) else { return nil }
         let data: Data? = await withCheckedContinuation { continuation in
-            provider.loadObject(ofClass: PlatformImage.self) { @Sendable image, _ in
+            _ = provider.loadObject(ofClass: imageClass) { object, _ in
+                let image = object as? PlatformImage
                 #if os(macOS)
                 continuation.resume(returning: image?.tiffRepresentation)
                 #else
