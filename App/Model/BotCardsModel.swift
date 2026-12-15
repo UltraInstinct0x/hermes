@@ -407,7 +407,8 @@ final class BotCardsModel {
         savingTo[item.id] = column
         defer { savingTo[item.id] = nil }
         do {
-            let answered = try await client.updateBoardCard(item.card.id, board: item.board, column: column)
+            let summary = column == "done" ? BackendClient.markedDoneSummary : nil
+            let answered = try await client.updateBoardCard(item.card.id, board: item.board, column: column, summary: summary)
             var card = answered ?? item.card
             card.column = column
             if column == "done", card.completedAt == nil { card.completedAt = .now }

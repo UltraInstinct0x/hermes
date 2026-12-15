@@ -510,7 +510,7 @@ def end_current_run(card, outcome, summary=None, error=None):
     return None
 
 
-def move(card, target, reason=None):
+def move(card, target, reason=None, summary=None):
     """The PATCH status verbs; returns (status, detail) on a refusal, None when it moved."""
     current = card["status"]
     if target == current:
@@ -528,6 +528,9 @@ def move(card, target, reason=None):
         names = ", ".join(f"{p['title']!r} ({p['id']}, status={p['status']})" for p in parents_open(card))
         return 409, f"Cannot move to 'ready': blocked by parent(s) not done — {names}" if target == "ready" else \
             f"cannot move {card['id']} to {target!r}: unsatisfied parent dependencies"
+    if target == "done" and current != "review" and not (summary or "").strip() and not (card["result"] or "").strip():
+        # complete_task's EmptyCompletionError: outside Review a card needs a result or a summary to finish.
+        return 400, f"completion blocked: {card['id']} has no result or summary evidence"
     if target == "done":
         latest = next((e for e in reversed(EVENTS.get(card["_board"], [])) if e["task_id"] == card["id"] and e["kind"] == "pr_acceptance"), None)
         if latest and not latest["payload"]["ok"]:
@@ -573,7 +576,7 @@ def patch_card(match, query, body):
             card["assignee"] = body["assignee"] or None
             emit(card, "assigned", {"assignee": card["assignee"]})
         if body.get("status") is not None:
-            refusal = move(card, body["status"], body.get("block_reason"))
+            refusal = move(card, body["status"], body.get("block_reason"), body.get("summary"))
             if refusal:
                 return refusal[0], {"detail": refusal[1]}
         if body.get("priority") is not None:
@@ -667,7 +670,7 @@ def post_bulk(query, body):
                 if body.get("archive"):
                     move(card, "archived")
                 elif body.get("status") is not None:
-                    refusal = move(card, body["status"])
+                    refusal = move(card, body["status"], summary=body.get("summary"))
                     if refusal:
                         entry.update(ok=False, error=refusal[1])
                 if body.get("assignee") is not None:

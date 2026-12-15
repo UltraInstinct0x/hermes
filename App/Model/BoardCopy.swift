@@ -230,6 +230,7 @@ enum BoardCopy {
         if lower.contains("not valid from current state") { return String(localized: "The board doesn't allow that move.") }
         if lower.contains("not in a claimable state") { return String(localized: "It isn't running any more.") }
         if lower.contains("still running") { return String(localized: "It's running. Stop it first.") }
+        if lower.contains("no result or summary") { return String(localized: "Hermes won't finish a card with no result. Open it and add one.") }
         if lower.contains("title cannot be empty") || lower.contains("title is required") { return String(localized: "A card needs a title.") }
         if lower.contains("board") && (lower.contains("does not exist") || lower.contains("is archived")) {
             return String(localized: "This board isn't on the gateway any more.")

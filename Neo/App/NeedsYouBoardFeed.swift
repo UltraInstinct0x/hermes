@@ -218,7 +218,8 @@ final class NeedsYouBoardFeed {
                 followUps.removeAll { $0.id == followUp.id }
                 return
             }
-            try await client.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column)
+            let summary = column == "done" ? BackendClient.markedDoneSummary : nil
+            try await client.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column, summary: summary)
             followUps.removeAll { $0.id == followUp.id }
         } catch BackendClient.Failure.http(404, _) {
             followUps.removeAll { $0.id == followUp.id }
@@ -250,7 +251,7 @@ final class NeedsYouBoardFeed {
     }
 
     private static func refusal(_ error: any Error) -> String? {
-        guard case BackendClient.Failure.http(409, let detail?) = error, !detail.isEmpty else { return nil }
+        guard case BackendClient.Failure.http(let status, let detail?) = error, [400, 409].contains(status), !detail.isEmpty else { return nil }
         return BoardCopy.refusal(detail)
     }
 

@@ -88,14 +88,21 @@ extension BackendClient {
 
     /// Changes a card (`PATCH /tasks/{id}`): `status` moves it (by the workflow's matrix; leaving
     /// Running stops the run; `done` from Review approves it, refused while required checks fail),
-    /// and `assignee`, `priority`, `title`, `body` edit it. A refusal throws the gateway's reason.
+    /// and `assignee`, `priority`, `title`, `body` edit it. `summary` goes with a move to Done: Hermes
+    /// refuses to finish a card outside Review that has no result or summary (`complete_task`'s
+    /// `EmptyCompletionError`, a 400), which is every card that stopped without one. A refusal
+    /// throws the gateway's reason.
+    /// The summary a person's Mark Done sends, so Hermes has a word to finish the card with.
+    public static let markedDoneSummary = "Marked done by hand."
+
     @discardableResult
     public func updateBoardCard(
         _ id: String, board: String, column: String? = nil, assignee: String? = nil, priority: Int? = nil,
-        title: String? = nil, body: String? = nil
+        title: String? = nil, body: String? = nil, summary: String? = nil
     ) async throws -> BoardCard? {
         var payload: [String: JSONValue] = [:]
         if let column { payload["status"] = .string(column) }
+        if let summary { payload["summary"] = .string(summary) }
         if let assignee { payload["assignee"] = .string(assignee) }
         if let priority { payload["priority"] = .number(Double(priority)) }
         if let title { payload["title"] = .string(title) }

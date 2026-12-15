@@ -56,7 +56,7 @@ Paths are under `/api/plugins/kanban/`. Every card call takes `?board=<slug>`: t
 | Who new cards go to | `GET /orchestration` | `default_assignee`, else `resolved_default_assignee` |
 | Who can be assigned | `GET /assignees` | Profiles (Hermes and the Bots), shown with their faces, Hermes first |
 | How many run at once | `GET /api/config` → `kanban.max_in_progress` | The Running column's footnote |
-| Edit, move, assign, priority | `PATCH /tasks/{id}` | `status` follows the move matrix; moving a running card away stops its run. `title`, `body`, `priority`, `assignee` |
+| Edit, move, assign, priority | `PATCH /tasks/{id}` | `status` follows the move matrix; moving a running card away stops its run. A move to Done from anywhere but Review sends `summary: "Marked done by hand."`: Hermes refuses to finish a card with no result or summary (400, "completion blocked: … has no result or summary evidence"), which every stopped card is. `title`, `body`, `priority`, `assignee` |
 | Approve a review | `PATCH /tasks/{id} {status: "done"}` | Refused while required PR checks fail (§3) |
 | Reopen with a note | `POST /tasks/{id}/comments`, then `PATCH {status: "ready"}` | The gateway has no request-changes call for people; the comment carries the note |
 | Answer a blocked card | `POST /tasks/{id}/comments {body, author: "dashboard"}`, then `PATCH {status: "ready"}` | The question is the latest `blocked` (or `block_loop_detected`) event's `reason`, else `latest_summary` |

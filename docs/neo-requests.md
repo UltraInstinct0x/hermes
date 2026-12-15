@@ -81,8 +81,8 @@ there is no second inbox and nothing about them is kept on the device.
   stopped and App Dev's Triage cards only in their Bot Chat's card list (2026-12-15). Each shows
   the Bot Chat's badge ("Stopped", "Stopped after 3 tries", "Triage"), the title, the failure or
   latest summary, and the Bot, board and gateway. A stopped card offers the Board's **Retry**
-  (`PATCH {status: "ready"}`) and **Mark Done** (`PATCH {status: "done"}`) where the workflow
-  allows them; every card opens on its Board from its tree and in its chat from the chat icon
+  (`PATCH {status: "ready"}`) and **Mark Done** (`PATCH {status: "done", summary}`, `docs/board.md` §1) where the workflow
+  allows them; a 400 or 409 refusal shows in Hermes's words on the card; every card opens on its Board from its tree and in its chat from the chat icon
   when it came from one. They count in "Waiting for you" and the nav badge, and leave once moved,
   here or on the Board. Without the workflow they still show, with no buttons.
 - **Drawn like their Tasks row.** A Board card here is the same record as its row in Tasks
