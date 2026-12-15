@@ -424,6 +424,46 @@ def test_stop_has_no_automatic_continuation(router, env, monkeypatch):
     assert exc.value.code == "stopped"
 
 
+
+def test_only_an_operator_stop_counts_as_stopped(router, env):
+    """Expired claims and reassignment also end a run as reclaimed; neither is a Stop."""
+    r, _, _ = router
+    kb = env.wr._kanban()
+
+    # An expired claim the dispatcher released: the card goes on.
+    stale_id, _ = promote_and_claim(r, env, "op-stale")
+    conn = db(env)
+    try:
+        conn.execute("UPDATE tasks SET claim_expires = 1, worker_pid = NULL WHERE id = ?", (stale_id,))
+        conn.commit()
+        assert kb.release_stale_claims(conn) == 1
+    finally:
+        conn.close()
+    assert promote(r, env, operation_key="op-stale")["stopped"] is False
+    assert r.continue_card(caller(env), task_id=stale_id, operation_key="op-stale-go")["continued"] is True
+
+    # Reassigned to another worker: reclaimed first, then assigned, still not stopped.
+    moved_id, _ = promote_and_claim(r, env, "op-moved")
+    conn = db(env)
+    try:
+        assert kb.reassign_task(conn, moved_id, "hermesbot", reclaim_first=True, reason="model broken") is True
+    finally:
+        conn.close()
+    assert promote(r, env, operation_key="op-moved")["stopped"] is False
+    assert r.continue_card(caller(env), task_id=moved_id, operation_key="op-moved-go")["continued"] is True
+
+    # The operator's Stop (a manual reclaim) is.
+    stop_id, _ = promote_and_claim(r, env, "op-stopped")
+    conn = db(env)
+    try:
+        assert kb.reclaim_task(conn, stop_id, reason="operator stop") is True
+    finally:
+        conn.close()
+    assert promote(r, env, operation_key="op-stopped")["stopped"] is True
+    with pytest.raises(env.wr.Refused) as exc:
+        r.continue_card(caller(env), task_id=stop_id, operation_key="op-stopped-go")
+    assert exc.value.code == "stopped"
+
 # -- permission denial (zero writes), parents and children -----------------------------------
 
 def test_permission_and_scope_denials_write_nothing(router, env, tmp_path):

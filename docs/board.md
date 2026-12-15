@@ -307,7 +307,9 @@ scope before any write and refuses out-of-scope calls.
   event records the runs and the completion. Missing values are written as `unknown` and
   counted; a failed lineage write never blocks promotion. No second store exists, and the card
   holds only the task the person asked for, with secrets redacted.
-- **Stop.** A stopped card's latest run is reclaimed. A repeated promotion returns the card
+- **Stop.** A stopped card's latest run ended in the operator's manual reclaim (`reclaim_task`), not
+  superseded by a later assignment; an expired claim, a reassignment or an archive also end a run
+  as reclaimed and are not a Stop. A repeated promotion returns the card
   untouched and marked stopped, `work_continue` refuses it, and the goal loop starts no further
   turn.
 

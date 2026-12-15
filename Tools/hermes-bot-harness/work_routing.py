@@ -492,6 +492,35 @@ def linked_children_events(conn: sqlite3.Connection, parent_id: str) -> list[dic
     return [_json_payload(row["payload"]) for row in rows]
 
 
+def stopped_by_operator(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True when the card's latest run ended in an operator Stop.
+
+    A run's ``reclaimed`` outcome is not enough: the dispatcher also reclaims an expired claim,
+    an archive mid-run and an ancestor reopened, and ``reassign`` reclaims before handing the card
+    on. Stop is the manual reclaim (``reclaim_task``: the ``reclaimed`` event's ``manual`` flag)
+    of the latest run that no later assignment superseded.
+    """
+    run = conn.execute(
+        "SELECT id, outcome FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1", (task_id,)
+    ).fetchone()
+    if run is None or run["outcome"] != "reclaimed":
+        return False
+    event = conn.execute(
+        "SELECT id, payload FROM task_events WHERE task_id = ? AND kind = 'reclaimed' AND run_id = ? "
+        "ORDER BY id DESC LIMIT 1", (task_id, run["id"]),
+    ).fetchone()
+    if event is None:
+        return False
+    payload = _json_payload(event["payload"])
+    if payload.get("manual") is not True or payload.get("reason") == "reassign":
+        return False
+    reassigned = conn.execute(
+        "SELECT 1 FROM task_events WHERE task_id = ? AND kind = 'assigned' AND id > ? LIMIT 1",
+        (task_id, event["id"]),
+    ).fetchone()
+    return reassigned is None
+
+
 class WorkRouter:
     def __init__(self, policy: Policy, *, gap_sink: Callable[[str, str, str], None] | None = None,
                  clock: Callable[[], float] = time.time):
@@ -517,10 +546,7 @@ class WorkRouter:
         return board
 
     def _check_decision(self, conn: sqlite3.Connection, task_id: str) -> None:
-        row = conn.execute(
-            "SELECT outcome FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1", (task_id,)
-        ).fetchone()
-        if row is not None and row["outcome"] == "reclaimed":
+        if stopped_by_operator(conn, task_id):
             raise Refused("stopped", "the card was stopped; there is no automatic continuation after Stop")
 
     # -- promotion ----------------------------------------------------------------------------
@@ -707,9 +733,7 @@ class WorkRouter:
             record["child_ids"] = linked_children(conn, task_id)
         stopped = False
         try:
-            latest = conn.execute("SELECT outcome FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1",
-                                  (task_id,)).fetchone()
-            stopped = latest is not None and latest["outcome"] == "reclaimed"
+            stopped = stopped_by_operator(conn, task_id)
         except sqlite3.Error:
             pass
         return {
