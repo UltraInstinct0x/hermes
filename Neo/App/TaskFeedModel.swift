@@ -400,7 +400,10 @@ final class TaskFeedModel {
     func openFile(path: String, sessionID: String, profile: String, title: String?) {
         openChat(sessionID, profile: profile, title: title)
         let file = ReplyFile(path: path)
-        guard file.isAbsolute || file.kind == .page, let conversation = selectedConversation else { return }
+        // A relative path is in the chat's working folder, as Hermes resolves it.
+        guard let conversation = selectedConversation, conversation.inspector.gatewayPath(of: file) != nil else { return }
+        // Opened from a list, the file is what the person came for, so the iPhone sheet opens at full height.
+        if !conversation.inspector.isPresented { conversation.inspector.sheetHeight = .large }
         conversation.inspector.openReplyFile(file)
     }
 

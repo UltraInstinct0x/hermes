@@ -227,21 +227,25 @@ private struct InspectorSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var isForm: Bool { placement == .formSheet }
-    /// Full height with a title bar; the form sheet keeps the card and has no title bar.
+    /// Full height, Close and + on the tab row; the form sheet keeps the card and has neither.
     private var isLarge: Bool { !isForm && detent == .large }
 
     var body: some View {
         VStack(spacing: 0) {
-            if isLarge || inspector.showsOpenGrid || inspector.tabs.isEmpty {
-                header
-            }
             if inspector.showsOpenGrid || inspector.tabs.isEmpty {
+                header
                 InspectorOpenGrid(inspector: inspector)
             } else {
-                InspectorTabStrip(inspector: inspector, style: .sheet)
-                    .padding(.horizontal, 12)
-                    .padding(.top, isLarge ? 0 : 14)
-                    .padding(.bottom, 8)
+                // Full height puts Close and + on the tab row rather than a title bar above it, so
+                // the tab's content keeps the height.
+                HStack(spacing: 8) {
+                    if isLarge { closeButton }
+                    InspectorTabStrip(inspector: inspector, style: .sheet)
+                    if isLarge { addButton }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
                 if let tab = inspector.selected {
                     if isLarge {
                         // Full height: the sheet's own solid fill, down to the bottom edge.
@@ -288,37 +292,45 @@ private struct InspectorSheet: View {
 
     private var header: some View {
         HStack {
-            Button {
-                if inspector.showsOpenGrid, !inspector.tabs.isEmpty {
-                    inspector.showsOpenGrid = false
-                } else {
-                    inspector.isPresented = false
-                }
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .accessibilityLabel(inspector.showsOpenGrid && !inspector.tabs.isEmpty ? "Back" : "Close")
+            closeButton
             Spacer()
             Text(inspector.showsOpenGrid || inspector.tabs.isEmpty ? "Open in Inspector" : "Inspector")
                 .font(.headline)
                 .foregroundStyle(Theme.primaryText)
             Spacer()
-            Button {
-                inspector.showsOpenGrid.toggle()
-            } label: {
-                Image(systemName: "plus")
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .accessibilityLabel("Open in Inspector")
+            addButton
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 10)
+    }
+
+    private var closeButton: some View {
+        Button {
+            if inspector.showsOpenGrid, !inspector.tabs.isEmpty {
+                inspector.showsOpenGrid = false
+            } else {
+                inspector.isPresented = false
+            }
+        } label: {
+            Image(systemName: "xmark")
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .accessibilityLabel(inspector.showsOpenGrid && !inspector.tabs.isEmpty ? "Back" : "Close")
+    }
+
+    private var addButton: some View {
+        Button {
+            inspector.showsOpenGrid.toggle()
+        } label: {
+            Image(systemName: "plus")
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .accessibilityLabel("Open in Inspector")
     }
 }
 
