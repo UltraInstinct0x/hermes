@@ -274,6 +274,51 @@ an id it doesn't know opens nothing.
   ("Added 3 to the Hermes App board"), listing the cards with where they are now ("Ready · Ada",
   "After 2 cards"), and Open Board.
 
+### 4.1 Persistent work from a chat
+
+A Bot turns work that must outlive the chat into one card with the `hermes-bot-harness` plugin's
+`work_promote` tool (enabled with `work_routing.enabled` under
+`plugins.entries.hermes-bot-harness.settings` in the pilot profile `hermesbot`). The `work-routing`
+skill teaches the choice; the handler checks profile, Board, workspace, run, tenant and permission
+scope before any write and refuses out-of-scope calls.
+
+- **One record.** The card is an ordinary Board card; its identity is `tasks.id` on its Board.
+  Any authorised chat, Bot Chat or a normal chat, continues the same card with
+  `work_continue(task_id=…)`: it adds a `work_continued` event and an optional comment and never
+  creates a second card or a run. Cards are never looked up by title or `session_id`;
+  `session_id` only names the chat that created the card.
+- **Duplicate-safe create.** Every request carries an operation key (the same request reuses the
+  key). A repeated call returns the existing card, archived cards included. Creates run under one
+  harness lock per Board because the gateway's own `idempotency_key` check sits outside its write
+  transaction and two concurrent creates could both insert.
+- **Fields.** `work_promote` takes title, body, acceptance criteria, assignee, trigger, optional
+  prerequisites (`parents`), workspace, branch, `goal_mode` with `goal_max_turns`, model and
+  provider overrides and `completion_contract`. The body always ends with the acceptance
+  criteria: the goal loop's judge compares the worker's reply with the card title and body, and
+  a goal-mode card ends through `kanban_complete`.
+- **Real edges only.** `parents` become native prerequisite links: a card stays in To Do until
+  every card in `parents` is done. Goal cards wait for Subgoal cards, Subgoal cards for their To
+  Do cards. Independent siblings are never linked to group them.
+- **Lineage on native records.** At promotion the handler writes one `work_promoted` task event:
+  opaque source session ref, trigger, SHA-256 of the card body, prerequisite ids, worker profile,
+  model and provider overrides, goal mode and turn limit, the PR 1 capability manifest ref, and
+  placeholders for the native retry and completion outcome. Each prerequisite card gets a
+  `work_child_linked` event naming the dependent card. On completion a `work_promotion_outcome`
+  event records the runs and the completion. Missing values are written as `unknown` and
+  counted; a failed lineage write never blocks promotion. No second store exists, and the card
+  holds only the task the person asked for, with secrets redacted.
+- **Stop.** A stopped card's latest run ended in the operator's manual reclaim (`reclaim_task`), not
+  superseded by a later assignment; an expired claim, a reassignment or an archive also end a run
+  as reclaimed and are not a Stop. A repeated promotion returns the card
+  untouched and marked stopped, `work_continue` refuses it, and the goal loop starts no further
+  turn.
+
+**Rollback:** set `work_routing.enabled: false` under
+`plugins.entries.hermes-bot-harness.settings` (or remove that setting) and restart the gateway.
+The `work_promote` and `work_continue` tools, the `work-routing` skill and the completion hook
+are not registered; the PR 1 observation hooks and receipts stay as they were, and promoted
+cards remain ordinary Board cards.
+
 ## 5. Notifications
 
 Through the push plugin (`docs/notifications.md`, `Tools/hermes-app-push`). Hermes fires lifecycle

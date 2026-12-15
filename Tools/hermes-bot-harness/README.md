@@ -117,11 +117,41 @@ is running.
 Rollback: remove it from `plugins.enabled`, restart `hermes-serve-desktop`. Neo then gets a 404 and its Tasks
 feed reads exactly as before (the reply's first line, the client-side `[SILENT]` check).
 
+## Work routing
+
+`work_routing` (off unless enabled) adds the `work-routing` skill and two tools, `work_promote` and
+`work_continue`, to the pilot profile `hermesbot`. They turn work that must outlive the chat into
+one Kanban card on the Board named in the setting, continue it from any authorised chat by its
+`tasks.id`, and record promotion lineage in the card's own task events (`work_promoted`,
+`work_child_linked`, `work_promotion_outcome`). See `docs/board.md` §4.1 and
+`skills/work-routing/SKILL.md`.
+
+Settings live under `plugins.entries.hermes-bot-harness.settings.work_routing`:
+
+| Key | Meaning |
+|---|---|
+| `enabled` | `true` arms the tools, the skill and the completion hook. Anything else arms none of them |
+| `board` | Board slug new cards go to; `boards` may list several allowed slugs |
+| `profiles`, `workers` | Profiles allowed to call the tools, and worker profiles a card may be assigned to |
+| `tenants` | Allowed tenants; empty means tenant scope is not enforced |
+| `workspace_roots` | Absolute directories a `dir` or `worktree` workspace path must sit under; without any, a workspace path is refused |
+| `goal_max_turns` | Upper bound for `goal_mode` cards (at most 20) |
+
+Creates serialize under one harness lock per Board (`<kanban home>/plugin-data/hermes-bot-harness/
+work-routing/locks/`) because the gateway checks `idempotency_key` outside its write transaction.
+
+Rollback: set `work_routing.enabled: false` (or remove the setting) and restart the gateway. The
+tools, skill and hook are not registered; PR 1's observation hooks and receipts are untouched,
+and promoted cards stay on the Board.
+
 ## Tests
 
 ```sh
 cd Tools/hermes-bot-harness && python -m pytest -q
 ```
+
+The work-routing tests (`tests/test_work_routing.py`) use the Hermes Agent Kanban database and goal
+loop, so the Agent checkout must be importable (`PYTHONPATH=<hermes-agent>`); CI sets it.
 
 The route's tests (`tests/test_runs_route.py`) build a ledger, `state.db` and `jobs.json` in a temporary root in
 the shapes Hermes `eb729a56` writes; they never read `~/.hermes`. They run with pytest alone (a FastAPI stand-in

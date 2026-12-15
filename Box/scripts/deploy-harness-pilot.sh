@@ -91,9 +91,10 @@ trap cleanup EXIT
 
 mkdir -p "$stage/plugins/$plugin_name"
 source=$repo/Tools/$plugin_name
-for file in __init__.py autonomy.py email_source.py native.py receipts.py rules.py wake.py plugin.yaml; do
+for file in __init__.py autonomy.py email_source.py native.py receipts.py rules.py wake.py work_routing.py plugin.yaml; do
   cp -- "$source/$file" "$stage/plugins/$plugin_name/"
 done
+cp -a -- "$source/skills" "$stage/plugins/$plugin_name/skills"
 cp -a -- "$config" "$stage/config.original"
 "$python" -B "$source/pilot_config.py" "$agent" "$stage/config.original" "$stage/config.staged"
 mv -- "$stage/config.staged" "$stage/config.yaml"
@@ -118,7 +119,7 @@ mkdir "$backup"
 cp -a -- "$stage/config.original" "$backup/config.yaml"
 if (( had_harness )); then cp -a -- "$harness" "$backup/"; fi
 printf '%s\n' "$before" > "$backup/start-before"
-(cd "$stage" && sha256sum config.yaml plugins/"$plugin_name"/* > "$backup/deployed.sha256")
+(cd "$stage" && { printf '%s\n' config.yaml; find "plugins/$plugin_name" -type f | LC_ALL=C sort; } | xargs sha256sum > "$backup/deployed.sha256")
 [[ $(started) == "$before" ]] || die "Gateway restarted during staging; rerun the preflight."
 cmp -s -- "$config" "$backup/config.yaml" || die "Pilot config changed during staging; rerun the preflight."
 promoted=1

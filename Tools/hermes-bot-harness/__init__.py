@@ -29,6 +29,20 @@ OPEN_ITEMS = (
 )
 
 
+def skill_frontmatter(path: Path) -> dict:
+    meta: dict[str, str] = {}
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return meta
+    for line in text.splitlines()[1:]:
+        if line.strip() == "---":
+            break
+        key, _, value = line.partition(":")
+        if key.strip() and value.strip():
+            meta[key.strip()] = value.strip()
+    return meta
+
+
 def side_effect(tool: str) -> str:
     if tool in {"terminal", "process", "execute_code"}:
         return "exec"
@@ -266,6 +280,36 @@ def register(ctx):
         ctx.register_hook(name, observer.guard(callback))
     if observer.observe_autonomy:
         ctx.register_hook("pre_api_request", observer.guard(observer.before_api))
+    from .work_routing import WorkRouter, make_handlers, policy_from_settings, record_completion
+    from .work_routing import _CONTINUE_SCHEMA, _PROMOTE_SCHEMA
+
+    policy = policy_from_settings(ctx.get_config, PILOT_PROFILE)
+    if policy.enabled:
+        # Promotion lineage gaps are counted next to the observations without a new store.
+        def gap_sink(field, task_id, operation_key):
+            from .receipts import opaque
+
+            observer._receipt("promotion-gap", opaque(task_id), field, "work-routing:" + field, importance=1)
+
+        router = WorkRouter(policy, gap_sink=gap_sink)
+        work_promote, work_continue = make_handlers(router)
+        ctx.register_tool("work_promote", "work-routing", _PROMOTE_SCHEMA, work_promote,
+                          description=_PROMOTE_SCHEMA["description"])
+        ctx.register_tool("work_continue", "work-routing", _CONTINUE_SCHEMA, work_continue,
+                          description=_CONTINUE_SCHEMA["description"])
+        skill = Path(__file__).resolve().parent / "skills" / "work-routing" / "SKILL.md"
+        try:
+            meta = skill_frontmatter(skill)
+            ctx.register_skill("work-routing", skill, description=str(meta.get("description") or ""),
+                               frontmatter=meta)
+        except Exception:  # noqa: BLE001
+            LOGGER.warning("work-routing skill not registered", exc_info=True)
+
+        def completed(**payload):
+            record_completion(board=payload.get("board"), task_id=payload.get("task_id"),
+                              run_id=payload.get("run_id"), summary=payload.get("summary"))
+
+        ctx.register_hook("kanban_task_completed", observer.guard(completed))
     ctx.on_unload(writer.close)
     writer.thread.start()
     LOGGER.info("shadow observation armed for %s; email=%s; rules=%s", profile,
