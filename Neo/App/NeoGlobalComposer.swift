@@ -626,9 +626,7 @@ struct NeoSearchOrAskPill: View {
         switch target {
         case .botChat, .managementChat:
             chat.sendComposerText(message)
-        case .projectChat:
-            chat.sendComposerText(message)
-        case .newChat:
+        case .newChat, .projectChat:
             if place == .library, !chat.draft.isEmpty || !chat.attachments.isEmpty || !chat.files.isEmpty
                 || !chat.skills.isEmpty || chat.draftCommand != nil || !chat.replyingTo.isEmpty {
                 chat.sendComposerText(message)

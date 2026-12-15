@@ -423,6 +423,26 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     @MainActor
+    func testProjectComposerRunsReasoningAsACommand() {
+        let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
+                          "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
+        let projects = app.buttons["neoNav.slot3"]
+        XCTAssertTrue(projects.waitForExistence(timeout: 30))
+        projects.tap()
+        let project = row("Hermes App", in: app)
+        XCTAssertTrue(project.waitForExistence(timeout: 15))
+        project.tap()
+
+        let field = app.textFields["neoNav.searchOrAsk"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("/reasoning high")
+        app.buttons["neoNav.searchOrAsk.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Reasoning set to High"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["You: /reasoning high"].firstMatch.exists)
+    }
+
+    @MainActor
     func testGlobalComposerStartsAChatInsideTheOpenProject() {
         let app = launch(["-HERMES_NAV_PINS", "bots,projects", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
