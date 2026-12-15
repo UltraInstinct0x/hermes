@@ -338,16 +338,18 @@ struct NeedsYouHub: View {
         guard let geometry = focusTracker.geometry else { return }
         let offset = geometry.contentOffset.y
         let insets = geometry.contentInsets
-        let line = FocusLine.line(
-            containerHeight: geometry.containerSize.height,
-            topInset: insets.top,
-            bottomInset: insets.bottom,
-            distanceToEnd: geometry.contentSize.height + insets.bottom - geometry.containerSize.height - offset
-        )
+        let distanceToEnd = geometry.contentSize.height + insets.bottom - geometry.containerSize.height - offset
+        let line = FocusLine.line(containerHeight: geometry.containerSize.height, topInset: insets.top,
+                                  bottomInset: insets.bottom, distanceToEnd: distanceToEnd)
         let settled = focusTracker.settledOffset
-        guard settled != offset || focus?.line != line else { return }
+        // A card resolved or a detail opened moves what's below it without a scroll, so a change in
+        // the content's height settles the focus too.
+        guard settled != offset || focus?.line != line || focusTracker.settledHeight != geometry.contentSize.height
+        else { return }
         focusTracker.settledOffset = offset
-        let next = NeedsYouFocus(line: line, collapseBelow: settled.map { offset < $0 - 1 } ?? true,
+        focusTracker.settledHeight = geometry.contentSize.height
+        let next = NeedsYouFocus(line: line, visibleBottom: geometry.containerSize.height,
+                                 scrolledUp: FocusLine.scrolledUp(from: settled, to: offset, distanceToEnd: distanceToEnd),
                                  tick: (focus?.tick ?? 0) + 1)
         withAnimation(reduceMotion ? nil : Theme.cardMotion) { focus = next }
     }
@@ -521,6 +523,7 @@ private final class NeedsYouFocusTracker {
     /// Points a second, smoothed over the last few frames.
     var speed: CGFloat = 0
     var settledOffset: CGFloat?
+    var settledHeight: CGFloat?
     var settle: Task<Void, Never>?
     /// The pending settle is a slow scroll's, which later frames leave to run rather than restart.
     var settlesWhileScrolling = false
@@ -543,11 +546,13 @@ private final class NeedsYouFocusTracker {
     }
 }
 
-/// Where Needs You's focus line settled: in the scroll view's coordinates, whether the person
-/// scrolled back up since the last settle, and a count that changes on every settle.
+/// Where Needs You's focus line settled, in the scroll view's coordinates: the line, the bottom of
+/// the visible area, whether the person scrolled back up since the last settle, and a count that
+/// changes on every settle.
 struct NeedsYouFocus: Equatable {
     var line: CGFloat
-    var collapseBelow: Bool
+    var visibleBottom: CGFloat
+    var scrolledUp: Bool
     var tick: Int
 }
 
@@ -594,8 +599,9 @@ private struct NeedsYouFollowsFocus: ViewModifier {
     }
 
     private func follow(_ focus: NeedsYouFocus, top: CGFloat) {
+        let collapse = FocusLine.collapses(top: top, visibleBottom: focus.visibleBottom, scrolledUp: focus.scrolledUp)
         let open = FocusLine.isOpen(expanded, wasReached: place.reached, top: top, line: focus.line,
-                                    collapseBelow: focus.collapseBelow)
+                                    collapseBelow: collapse)
         place.reached = top <= focus.line
         guard open != expanded, open || !keepOpen else { return }
         withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded = open }

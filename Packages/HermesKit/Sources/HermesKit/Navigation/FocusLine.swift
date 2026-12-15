@@ -42,6 +42,19 @@ public enum FocusLine {
         return collapseBelow || wasReached == nil ? false : open
     }
 
+    /// Whether a settle closes what's below the line: only after the person scrolled back up, never
+    /// at the end of the content, where content closing would pull the scroll back.
+    public static func scrolledUp(from settled: CGFloat?, to offset: CGFloat, distanceToEnd: CGFloat) -> Bool {
+        guard let settled else { return true }
+        return offset < settled - 1 && distanceToEnd > 1
+    }
+
+    /// Whether a card or detail below the line closes as the person scrolls back up: only once it's
+    /// out of sight below the visible area, so closing never moves anything they can see.
+    public static func collapses(top: CGFloat, visibleBottom: CGFloat, scrolledUp: Bool) -> Bool {
+        scrolledUp && top > visibleBottom
+    }
+
     /// Whether the scroll is slow enough for the focus to move while it's still going.
     public static func isSlow(speed: CGFloat) -> Bool {
         abs(speed) < slowSpeed

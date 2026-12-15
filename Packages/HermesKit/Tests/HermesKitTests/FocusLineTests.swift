@@ -39,4 +39,18 @@ struct FocusLineTests {
         #expect(FocusLine.isSlow(speed: -120))
         #expect(!FocusLine.isSlow(speed: 1500))
     }
+
+    @Test func onlyScrollingBackUpClosesAndNeverAtTheEnd() {
+        #expect(FocusLine.scrolledUp(from: nil, to: 0, distanceToEnd: 500))
+        #expect(FocusLine.scrolledUp(from: 300, to: 200, distanceToEnd: 500))
+        #expect(!FocusLine.scrolledUp(from: 200, to: 300, distanceToEnd: 500))
+        // Content closing at the end pulls the offset back; that isn't the person scrolling up.
+        #expect(!FocusLine.scrolledUp(from: 300, to: 200, distanceToEnd: 0))
+    }
+
+    @Test func onlyWhatsOutOfSightBelowCloses() {
+        #expect(FocusLine.collapses(top: 900, visibleBottom: 800, scrolledUp: true))
+        #expect(!FocusLine.collapses(top: 600, visibleBottom: 800, scrolledUp: true))
+        #expect(!FocusLine.collapses(top: 900, visibleBottom: 800, scrolledUp: false))
+    }
 }
