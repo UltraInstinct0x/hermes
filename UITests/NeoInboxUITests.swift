@@ -134,6 +134,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForExistence(timeout: 30))
         XCTAssertTrue(header.exists)
         XCTAssertTrue(connection.exists)
+        let expandedY = connection.frame.minY
 
         let origin = app.coordinate(withNormalizedOffset: .zero)
         func blankConnectionArea() -> XCUICoordinate {
@@ -142,8 +143,11 @@ final class NeoInboxUITests: XCTestCase {
 
         blankConnectionArea().tap()
         XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(expandedY - connection.frame.minY, 42,
+                                    "Hiding the header should give its space back to the list")
         blankConnectionArea().tap()
         XCTAssertTrue(header.waitForExistence(timeout: 5))
+        XCTAssertEqual(connection.frame.minY, expandedY, accuracy: 2)
 
         header.tap()
         app.buttons["Running"].tap()
