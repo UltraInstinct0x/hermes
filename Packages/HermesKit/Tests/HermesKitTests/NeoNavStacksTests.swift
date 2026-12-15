@@ -494,9 +494,20 @@ struct NeoListTests {
 
     @Test func onePillAtATime() {
         #expect(NeoListPills.filters == [.unread, .needsYou, .running])
+        #expect(NeoListPills.chatFilters == [.unread, .running])
         #expect(NeoListPills.toggled(.all, tapping: .unread) == .unread)
         #expect(NeoListPills.toggled(.unread, tapping: .running) == .running)
         #expect(NeoListPills.toggled(.running, tapping: .running) == .all)
+    }
+
+    @Test func compactChatsIgnoreTheRegularNeedsYouFilter() {
+        let stored = InboxFilter.needsYou
+        #expect(NeoListPills.effectiveChatFilter(stored, compact: false) == .needsYou)
+        #expect(NeoListPills.effectiveChatFilter(stored, compact: true) == .all)
+        #expect(NeoListPills.effectiveChatFilter(stored, compact: false) == .needsYou)
+        #expect(NeoListPills.effectiveChatFilter(.all, compact: true) == .all)
+        #expect(NeoListPills.effectiveChatFilter(.unread, compact: true) == .unread)
+        #expect(NeoListPills.effectiveChatFilter(.running, compact: true) == .running)
     }
 
     @Test func defaultBotOverrideWinsWhileTheProfileExists() {

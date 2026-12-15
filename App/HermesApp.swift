@@ -191,6 +191,16 @@ struct HermesCommands: Commands {
     let model: AppModel
     /// The key window's sheets.
     @FocusedValue(\.windowRouter) private var router
+    #if HERMES_NEO && os(iOS)
+    @FocusedValue(\.compactChatList) private var compactChatList
+    #endif
+    private var sidebarIsCompact: Bool {
+        #if HERMES_NEO && os(iOS)
+        compactChatList == true
+        #else
+        false
+        #endif
+    }
     /// A failed read's Try Again, or Setup's Check Again, in the key window, which ⌘R runs in place
     /// of Reload Conversation.
     @FocusedValue(\.tryAgain) private var tryAgain
@@ -514,12 +524,12 @@ struct HermesCommands: Commands {
             .keyboardShortcut(.downArrow, modifiers: .command)
             .disabled(workspace?.currentConversation.isReadingBack != true)
             Button("Next Unread Chat") {
-                workspace?.selectAdjacentUnread(1)
+                workspace?.selectAdjacentUnread(1, compact: sidebarIsCompact)
             }
             .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             .disabled(workspace == nil)
             Button("Previous Unread Chat") {
-                workspace?.selectAdjacentUnread(-1)
+                workspace?.selectAdjacentUnread(-1, compact: sidebarIsCompact)
             }
             .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             .disabled(workspace == nil)
@@ -530,12 +540,12 @@ struct HermesCommands: Commands {
             .disabled(workspace?.unread.openKey == nil)
 
             Button("Next Conversation") {
-                workspace?.selectAdjacent(1)
+                workspace?.selectAdjacent(1, compact: sidebarIsCompact)
             }
             .keyboardShortcut(.tab, modifiers: .control)
             .disabled(workspace == nil)
             Button("Previous Conversation") {
-                workspace?.selectAdjacent(-1)
+                workspace?.selectAdjacent(-1, compact: sidebarIsCompact)
             }
             .keyboardShortcut(.tab, modifiers: [.control, .shift])
             .disabled(workspace == nil)

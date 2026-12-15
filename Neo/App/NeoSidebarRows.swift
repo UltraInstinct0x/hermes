@@ -5,7 +5,7 @@ import SwiftUI
 /// and Mac: Needs You, then in Bots mode New Bot and New Group Chat, then Routines, Tasks and
 /// Library, with standalone boards on the Mac. All Bots and Skills are in the gateway menu.
 /// On iPhone the nav's slots hold all of them, so the
-/// list starts with its filter pills (`NeoListPills`).
+/// list starts with its connection status.
 struct NeoSidebarRows: View {
     let workspace: BotWorkspace
     let roster: BotRoster?
@@ -70,15 +70,12 @@ struct NeoSidebarRows: View {
 
     /// The height these rows and the pills add to (or take from) upstream's rows and switcher above
     /// the list, so its states centre in the space below them (`SidebarView.navigationHeight`).
-    /// The pills' row on iPhone (`NeoListPillsRow`).
-    static let pillsHeight: CGFloat = 48
-
     static func extraHeight(isCompact: Bool, bots: Bool, botMode: Bool) -> CGFloat {
         let row = SidebarMetrics.rowHeight
         if isCompact {
             // Upstream: the Chats | Bots switch, then All Bots, Tasks and Skills, or Tasks and
-            // Skills. Here: the pills alone.
-            return pillsHeight - CGFloat(bots ? 3 : 2) * row
+            // Skills. Here: the Bots pills alone.
+            return (bots ? 48 : 0) - CGFloat(bots ? 3 : 2) * row
         }
         // Needs You, Tasks and Library in place of Skills, and in Bots mode of All Bots.
         return (bots ? row : 2 * row) + (botMode ? row : 0)
@@ -103,28 +100,77 @@ extension BotWorkspace {
 #endif
 
 #if os(iOS)
-/// The chat list's filters as pills at its top on iPhone (the design's list), in place of the
-/// filter menu: Chats lead with Show (a menu, which also holds Mark All as Read), then one pill per
-/// Only filter with its count. Bots show the Only pills, then Mark All as Read.
+struct NeoChatsFilterTitle: View {
+    @Bindable var workspace: BotWorkspace
+    let only: InboxFilter
+
+    private var scope: InboxShow { workspace.inboxShow }
+
+    private var activeFilter: String {
+        if only == .all {
+            return scope == .all ? String(localized: "All") : scope.title
+        }
+        return scope == .all ? only.title : String(localized: "\(scope.title), \(only.title)")
+    }
+
+    var body: some View {
+        Menu {
+            Section("Show") {
+                Picker("Show", selection: $workspace.inboxShow) {
+                    ForEach(InboxShow.allCases, id: \.self) { show in
+                        Text(show == .all ? String(localized: "All") : show.title).tag(show)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            Section("Only") {
+                ForEach(NeoListPills.chatFilters, id: \.self) { filter in
+                    Button {
+                        workspace.inboxFilter = NeoListPills.toggled(only, tapping: filter)
+                    } label: {
+                        Label(filter.title, systemImage: only == filter ? "checkmark" : filter.symbol)
+                    }
+                    .accessibilityAddTraits(only == filter ? .isSelected : [])
+                }
+            }
+            Section {
+                Button("Mark All as Read", systemImage: "envelope.open") {
+                    Task { await workspace.unread.markAllRead(workspace.unreadChatKeys) }
+                }
+                .disabled(workspace.unreadChatKeys.isEmpty)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                (scope == .all && only == .all ? Text("Chats") : Text("Chats · \(activeFilter)"))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            .foregroundStyle(Theme.primaryText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel("Filter chats")
+        .accessibilityValue(activeFilter)
+    }
+}
+
+/// The Bots list's Only filters and Mark All as Read.
 struct NeoListPillsRow: View {
     @Bindable var workspace: BotWorkspace
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var bots: Bool { workspace.filtersBots }
-
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                if !bots {
-                    showMenu
-                }
                 ForEach(NeoListPills.filters, id: \.self) { filter in
                     filterPill(filter)
                 }
-                if bots {
-                    markAllRead
-                }
+                markAllRead
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -138,32 +184,6 @@ struct NeoListPillsRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Filters"))
         .accessibilityIdentifier("inbox.pills")
-    }
-
-    /// Which chats show (This App, All, Other platforms, Scheduled), and Mark All as Read.
-    private var showMenu: some View {
-        Menu {
-            Picker("Show", selection: $workspace.inboxShow) {
-                ForEach(InboxShow.allCases, id: \.self) { show in
-                    Label(show.title, systemImage: show.symbol).tag(show)
-                }
-            }
-            .pickerStyle(.inline)
-            Section {
-                Button("Mark All as Read", systemImage: "envelope.open") { markAllAsRead() }
-                    .disabled(workspace.sidebarUnreadKeys.isEmpty)
-            }
-        } label: {
-            NeoPill(isOn: workspace.inboxShow != .thisApp) {
-                Text(workspace.inboxShow.title)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.bold))
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityLabel(String(localized: "Show"))
-        .accessibilityValue(workspace.inboxShow.title)
-        .accessibilityIdentifier("inbox.pills.show")
     }
 
     private func filterPill(_ filter: InboxFilter) -> some View {

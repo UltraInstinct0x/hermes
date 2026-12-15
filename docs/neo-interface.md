@@ -9,18 +9,19 @@ belong to Running. Group chats use locally known waiting requests and working me
 without subscribing to closed rooms. Search narrows the results further, and keyboard
 navigation follows that order. On iPad and Mac both tabs show the filter, its scope and
 **Clear filter** above the existing rows; Increase Contrast strengthens the filtered surface's
-edge. On iPhone Chats uses filter pills, while Home leads with pending requests instead of filters.
+edge. On iPhone Chats filters from its title, while Home leads with pending requests.
 
 On regular iPad and Mac the toolbar keeps the filter button in both modes. Compact Chats has
 one gateway menu (the server-rack button) and Settings beside the title, with connection status
-in the list. The chat filter pills stay with the list.
+in the list.
 
 Home, Chats, Library, Board, Projects, Skills, Tasks, Needs You and Routines use the same
 compact header, with the screen's own actions. Scroll down to hide it and up to reveal it, or
-tap empty content to toggle it without opening a row. There is no system navigation bar or
-empty inset behind it. With Reduce Motion the header fades instead of sliding. Home's gateway
-picker and Settings are beside **Home**; regular iPad keeps them beside **Your Bots** and
-keeps its system sidebar control. Mac keeps its sidebar gateway menu and app Settings.
+tap empty content to toggle it without opening a row. In Chats, you can tap beside the connection
+status, even when chats fill the list; pulling down from the top also reveals the header. There is
+no system navigation bar or empty inset behind it. With Reduce Motion the header fades instead of
+sliding. Home's gateway picker and Settings are beside **Home**; regular iPad keeps them beside
+**Your Bots** and keeps its system sidebar control. Mac keeps its sidebar gateway menu and app Settings.
 
 ## Sidebar and gateway menu
 
@@ -123,12 +124,12 @@ of `MainView`'s split view there; design canvas Option A and its navigation rule
   front with nothing over it, it shows the pinned side, so a chat opened in Bots (a Bot's search
   result, a run's Bot Chat) leaves it on the pin's side, with its search kept. iPad and Mac keep the
   rows, the switch and the filter button.
-- **Filter pills** sit at the list's top in place of the filter menu (`NeoListPillsRow`,
-  `NeoListPills`). Chats: **This App** (a menu pill: This App, All, Other platforms, Scheduled, and
-  Mark All as Read), then **Unread**, **Needs You** and **Running** with their counts. One is on at
-  a time, filled with ink; a tap on the one that's on shows everything again. Bots: the three Only
-  pills and a Mark All as Read pill. The pills scroll sideways at large text sizes and hide while
-  searching, where the search results have their own filters.
+- **Chats filters:** tap **Chats** to open its menu. **Show** selects This App, All, Other Platforms
+  or Scheduled Tasks. **Only** narrows that source to Unread or Running. Tap the active Only option
+  again to clear it without changing the source. The title reflects the active choices, and filtered
+  chats use the same rows as the unfiltered list. Mark All as Read stays in the menu. For pending
+  requests, open **Needs You** in the bottom navigation. The Bots list keeps its own Only pills and
+  Mark All as Read (`NeoListPillsRow`).
 - **Global Composer:** Home, Tasks, Library, Needs You, Board, Projects, Skills and Routines use the
   same "Search or ask" field (`NeoSearchOrAskPill`). The Composer stays visible when you scroll.
   Scroll down and the current tab's icon slides and resizes into the spot to the left of the

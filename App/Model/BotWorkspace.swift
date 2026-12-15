@@ -936,18 +936,18 @@ final class BotWorkspace: Identifiable {
     }
 
     /// The sidebar's rows in order: the group chats and Bots in Bots mode, else the chats.
-    var sidebarOrder: [SidebarItem] {
+    func sidebarOrder(compact: Bool) -> [SidebarItem] {
         if filtersBots {
             let query = searchText.trimmingCharacters(in: .whitespaces)
             return inboxGroups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.map { .group($0.id) }
                 + inboxBots.filter { $0.matchesInboxQuery(query) }.map { .bot($0.name) }
         }
-        return inboxSessions.map { .session($0.stableID) }
+        return inboxSessions(matching: effectiveChatFilter(compact: compact)).map { .session($0.stableID) }
     }
 
     /// Next / Previous Conversation: moves the selection along the sidebar.
-    func selectAdjacent(_ step: Int) {
-        let order = sidebarOrder
+    func selectAdjacent(_ step: Int, compact: Bool) {
+        let order = sidebarOrder(compact: compact)
         guard !order.isEmpty else { return }
         if let selection, let index = order.firstIndex(of: selection) {
             self.selection = order[min(max(index + step, 0), order.count - 1)]
