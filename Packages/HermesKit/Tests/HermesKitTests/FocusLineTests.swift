@@ -44,6 +44,9 @@ struct FocusLineTests {
         #expect(FocusLine.scrolledUp(from: nil, to: 0, distanceToEnd: 500))
         #expect(FocusLine.scrolledUp(from: 300, to: 200, distanceToEnd: 500))
         #expect(!FocusLine.scrolledUp(from: 200, to: 300, distanceToEnd: 500))
+        // However slow: each settle moves the baseline, so even half a point counts.
+        #expect(FocusLine.scrolledUp(from: 300, to: 299.5, distanceToEnd: 500))
+        #expect(!FocusLine.scrolledUp(from: 300, to: 300, distanceToEnd: 500))
         // Content closing at the end pulls the offset back; that isn't the person scrolling up.
         #expect(!FocusLine.scrolledUp(from: 300, to: 200, distanceToEnd: 0))
     }

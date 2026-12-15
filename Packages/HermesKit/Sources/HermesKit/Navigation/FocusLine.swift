@@ -46,7 +46,7 @@ public enum FocusLine {
     /// at the end of the content, where content closing would pull the scroll back.
     public static func scrolledUp(from settled: CGFloat?, to offset: CGFloat, distanceToEnd: CGFloat) -> Bool {
         guard let settled else { return true }
-        return offset < settled - 1 && distanceToEnd > 1
+        return offset < settled && distanceToEnd > 1
     }
 
     /// Whether a card or detail below the line closes as the person scrolls back up: only once it's
