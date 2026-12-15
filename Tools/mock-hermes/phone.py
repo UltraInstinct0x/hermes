@@ -16,6 +16,8 @@ Mock-only, to play a Bot and check what the phone did:
   POST /api/mock/phone/plugin  {installed?: bool, wake?: "ready"|"no_push_plugin"|"no_secret"}
 
 Without the plugin (`installed: false`) every route answers Hermes's own 404 for a route nobody mounted.
+With `--showcase-requests` (showcase.py), a change queued before any phone shared (`STATE["unbound"]`) goes to the
+first phone whose `/sync` shares its calendar.
 
 The words "phone change" in a Bot Chat: the Bot moves an event with `neo_calendar` (an update always asks), as the
 plugin's tool answers it (`tools.py` `_queue`: `{ok, change_id, status: "waiting_for_approval", device, summary, note}`),
@@ -114,6 +116,11 @@ def sync(query, body):
         for kind in DATASETS:
             if kind in allowed and datasets.get(kind) is not None:
                 kept[kind] = {"synced_at": time.time(), "body": datasets[kind]}
+        if STATE.get("unbound") and "events" in allowed:
+            # Mock-only (--showcase-requests, showcase.py): changes a Bot asked for before any phone shared
+            # go to the first one that shares its calendar.
+            for asked in STATE.pop("unbound"):
+                STATE["changes"].append(new_change(devices[device["id"]], asked))
         return 200, {"ok": True, "changes": pending_for(device["id"])}
 
 
@@ -188,20 +195,25 @@ def mock_change(query, body):
         device = next((d for d in devices if any(d["sharing"][k] for k in ("calendar", "reminders", "alarms", "shortcuts"))), None)
         if device is None:
             return refusal("no_device", "No phone shares with this Hermes yet")
-        now = time.time()
-        change = {"id": f"ch_{uuid.uuid4().hex[:16]}", "device_id": device["id"], "kind": body["kind"],
-                  "fields": body.get("fields") or {}, "target": body.get("target"), "reason": body.get("reason"),
-                  "summary": body.get("summary") or body["kind"],
-                  "auto": bool(body.get("auto", True)) and device["sharing"]["auto_add"] and body["kind"] in AUTO_KINDS,
-                  "created_at": now, "expires_at": now + (body["expires_in"] if isinstance(body.get("expires_in"), (int, float))
-                                       else 3600 if body["kind"] == "run_shortcut" else CHANGE_TTL),
-                  "state": "waiting"}
-        if body.get("profile"):
-            change["profile"] = str(body["profile"])
-        if body.get("asker_session"):
-            change["asker_session"] = str(body["asker_session"])
+        change = new_change(device, body)
         STATE["changes"].append(change)
         return 200, {"ok": True, "change_id": change["id"], "status": "queued" if change["auto"] else "waiting_for_approval"}
+
+
+def new_change(device, body):
+    now = time.time()
+    change = {"id": f"ch_{uuid.uuid4().hex[:16]}", "device_id": device["id"], "kind": body["kind"],
+              "fields": body.get("fields") or {}, "target": body.get("target"), "reason": body.get("reason"),
+              "summary": body.get("summary") or body["kind"],
+              "auto": bool(body.get("auto", True)) and device["sharing"]["auto_add"] and body["kind"] in AUTO_KINDS,
+              "created_at": now, "expires_at": now + (body["expires_in"] if isinstance(body.get("expires_in"), (int, float))
+                                   else 3600 if body["kind"] == "run_shortcut" else CHANGE_TTL),
+              "state": "waiting"}
+    if body.get("profile"):
+        change["profile"] = str(body["profile"])
+    if body.get("asker_session"):
+        change["asker_session"] = str(body["asker_session"])
+    return change
 
 
 def mock_state(query, body):
