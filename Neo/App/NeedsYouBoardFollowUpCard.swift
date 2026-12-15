@@ -14,6 +14,7 @@ struct NeedsYouBoardFollowUpCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = true
+    @State private var openedByHand = false
 
     private var feed: NeedsYouBoardFeed { app.needsYouBoard }
     private var moving: Bool { feed.sending.contains(followUp.id) }
@@ -24,9 +25,7 @@ struct NeedsYouBoardFollowUpCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 4) {
-                Button {
-                    withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
-                } label: {
+                Button(action: toggle) {
                     HStack(alignment: .top, spacing: 8) {
                         summary.frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
@@ -59,7 +58,14 @@ struct NeedsYouBoardFollowUpCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
+        .environment(\.needsYouOpenedByHand, openedByHand)
+        .onChange(of: expanded) { _, open in if !open { openedByHand = false } }
         .needsYouFollowsFocus($expanded, keepOpen: moving)
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+        openedByHand = expanded
     }
 
     private var summary: some View {

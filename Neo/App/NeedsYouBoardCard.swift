@@ -12,6 +12,7 @@ struct NeedsYouBoardCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = true
+    @State private var openedByHand = false
     @State private var answer = ""
     @FocusState private var focused: Bool
 
@@ -22,9 +23,7 @@ struct NeedsYouBoardCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 4) {
-                Button {
-                    withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
-                } label: {
+                Button(action: toggle) {
                     HStack(alignment: .top, spacing: 8) {
                         summary.frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
@@ -50,7 +49,14 @@ struct NeedsYouBoardCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
+        .environment(\.needsYouOpenedByHand, openedByHand)
+        .onChange(of: expanded) { _, open in if !open { openedByHand = false } }
         .needsYouFollowsFocus($expanded, keepOpen: focused || !answer.isEmpty)
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+        openedByHand = expanded
     }
 
     private var summary: some View {

@@ -559,6 +559,8 @@ struct NeedsYouFocus: Equatable {
 extension EnvironmentValues {
     /// Needs You's focus line; nil anywhere else, where a card keeps its own open or closed state.
     @Entry var needsYouFocus: NeedsYouFocus? = nil
+    /// The person opened this card with a tap, so all its details show, wherever the line is.
+    @Entry var needsYouOpenedByHand = false
 }
 
 extension View {
@@ -615,10 +617,11 @@ struct NeedsYouFocusDetail<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
 
     @Environment(\.needsYouFocus) private var focus
+    @Environment(\.needsYouOpenedByHand) private var openedByHand
     @State private var open = true
 
     var body: some View {
-        content(focus == nil ? outside : open)
+        content(focus == nil ? outside : open || openedByHand)
             .needsYouFollowsFocus($open)
     }
 }

@@ -13,6 +13,7 @@ struct NeedsYouWidgetCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = true
+    @State private var openedByHand = false
     @State private var actionCount = 0
 
     private var feed: NeedsYouWidgetFeed { app.needsYouWidgets }
@@ -20,9 +21,7 @@ struct NeedsYouWidgetCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
-            } label: {
+            Button(action: toggle) {
                 HStack(alignment: .top, spacing: 8) {
                     summary.frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
@@ -41,8 +40,15 @@ struct NeedsYouWidgetCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .boardCardSurface()
+        .environment(\.needsYouOpenedByHand, openedByHand)
+        .onChange(of: expanded) { _, open in if !open { openedByHand = false } }
         .sensoryFeedback(.selection, trigger: actionCount)
         .needsYouFollowsFocus($expanded, keepOpen: sending)
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : Theme.cardMotion) { expanded.toggle() }
+        openedByHand = expanded
     }
 
     private var summary: some View {
