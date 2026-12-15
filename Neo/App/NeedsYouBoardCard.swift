@@ -22,16 +22,12 @@ struct NeedsYouBoardCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 4) {
+            HStack(alignment: .top, spacing: 0) {
                 Button(action: toggle) {
-                    HStack(alignment: .top, spacing: 8) {
-                        summary.frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Theme.secondaryText)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
+                    summary
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 4)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
@@ -39,6 +35,7 @@ struct NeedsYouBoardCard: View {
                 .accessibilityIdentifier("needsYou.boardExpand")
                 NeedsYouOpenChatIcon(app: app, gateway: request.id.gateway, board: request.id.board,
                                      card: request.card, windowID: windowID)
+                NeedsYouChevron(expanded: expanded, toggle: toggle)
             }
             if expanded {
                 NeedsYouCardTree(app: app, gateway: request.id.gateway, board: request.id.board, card: request.card,
@@ -175,10 +172,7 @@ struct NeedsYouBoardReceipt: View {
                             .foregroundStyle(Theme.secondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                        .accessibilityHidden(true)
+                    NeedsYouChevron(expanded: expanded)
                 }
                 .contentShape(Rectangle())
             }

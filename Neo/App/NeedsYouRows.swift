@@ -235,10 +235,7 @@ struct NeedsYouCard: View {
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     summary.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                        .accessibilityHidden(true)
+                    NeedsYouChevron(expanded: isExpanded)
                 }
                 .contentShape(Rectangle())
             }

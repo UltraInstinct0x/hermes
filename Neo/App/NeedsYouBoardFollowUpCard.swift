@@ -24,16 +24,12 @@ struct NeedsYouBoardFollowUpCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 4) {
+            HStack(alignment: .top, spacing: 0) {
                 Button(action: toggle) {
-                    HStack(alignment: .top, spacing: 8) {
-                        summary.frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Theme.secondaryText)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
+                    summary
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 4)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
@@ -41,6 +37,7 @@ struct NeedsYouBoardFollowUpCard: View {
                 .accessibilityIdentifier("needsYou.boardFollowUpExpand")
                 NeedsYouOpenChatIcon(app: app, gateway: followUp.id.gateway, board: followUp.id.board,
                                      card: followUp.card, windowID: windowID)
+                NeedsYouChevron(expanded: expanded, toggle: toggle)
             }
             if expanded {
                 NeedsYouCardTree(app: app, gateway: followUp.id.gateway, board: followUp.id.board, card: followUp.card,
@@ -209,6 +206,34 @@ struct NeedsYouCardTree: View {
 
 /// A card's chat, as an icon beside its title: opened in the profile that made the card
 /// (`BoardCardChatOwner`). Nothing when the card came from no chat.
+/// The open and close chevron at a Needs You card's top right: last, after Open Chat, and the same
+/// size, so the two line up.
+struct NeedsYouChevron: View {
+    let expanded: Bool
+    /// Nil inside a button that already toggles the card.
+    var toggle: (() -> Void)?
+
+    var body: some View {
+        if let toggle {
+            Button(action: toggle) { glyph }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+        } else {
+            glyph
+        }
+    }
+
+    private var glyph: some View {
+        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(width: 32, height: 32)
+            .padding(.top, -6)
+            .contentShape(Rectangle())
+            .accessibilityHidden(true)
+    }
+}
+
 struct NeedsYouOpenChatIcon: View {
     let app: AppModel
     let gateway: UUID

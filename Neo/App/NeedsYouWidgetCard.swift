@@ -21,20 +21,19 @@ struct NeedsYouWidgetCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button(action: toggle) {
-                HStack(alignment: .top, spacing: 8) {
-                    summary.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                        .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 0) {
+                Button(action: toggle) {
+                    summary
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 4)
+                        .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                .accessibilityHint(expanded ? String(localized: "Hides request actions") : String(localized: "Shows request actions"))
+                .accessibilityIdentifier("needsYou.widgetExpand")
+                NeedsYouChevron(expanded: expanded, toggle: toggle)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
-            .accessibilityHint(expanded ? String(localized: "Hides request actions") : String(localized: "Shows request actions"))
-            .accessibilityIdentifier("needsYou.widgetExpand")
             if expanded { actions }
             NeedsYouWidgetSource(app: app, request: request, date: request.createdAt, windowID: windowID)
         }
@@ -158,10 +157,7 @@ struct NeedsYouWidgetReceipt: View {
                             .foregroundStyle(Theme.secondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                        .accessibilityHidden(true)
+                    NeedsYouChevron(expanded: expanded)
                 }
                 .contentShape(Rectangle())
             }
