@@ -757,7 +757,6 @@ final class NeoInboxUITests: XCTestCase {
         add(attachment)
     }
 
-    @MainActor
     /// Opens the Bots title menu and picks one Only filter in it.
     @MainActor
     private func chooseBots(_ filter: String, in app: XCUIApplication) {
