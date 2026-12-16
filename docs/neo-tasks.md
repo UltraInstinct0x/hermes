@@ -365,21 +365,47 @@ projection and is never read back as state. The module is `Tools/hermes-bot-harn
 (stdlib only, also a CLI), with fixtures in `tests/test_projection.py`; the plan is
 [neo-autonomy.md](neo-autonomy.md) §5 PR 5.
 
-### Markers and one file
+### Where each Board's note lives
 
-The configuration names one Board, one file inside the Vault root, one section name and the writer
-flag:
+Each Board projects into its own project's folder in the Vault, not into a fixed file and never
+into the Vault root `BOARD.md`. The target is resolved per Board, read-only, from Hermes's projects
+store (`<hermes home>/projects.db`: `projects.board_slug` names the project, `project_folders`
+holds its folders):
+
+1. **Linked folder.** When the Board's project has a folder under `projection.vault_root`, the
+   note is `BOARD.md` in that folder. The owner links a folder this way with Neo's "Add Folder…"
+   on the project; workers use only the primary folder, so a linked Vault folder changes no worker
+   behaviour. Folders outside the Vault root (code checkouts) do not count.
+2. **Several Vault folders.** A project with more than one folder under the Vault root refuses
+   (`multiple_vault_folders`) and names them; nothing is written.
+3. **Project slug.** Otherwise the note is
+   `<vault_root>/(600) Work/Projects/<project slug>/BOARD.md`; the folder is created when missing.
+4. **No project.** A Board with no project (no matching `board_slug`, or no projects store) goes to
+   `<vault_root>/(600) Work/Projects/_boards/<board slug>.md`.
+
+The Vault root `BOARD.md` is never written (`root_board_forbidden`); a project folder equal to the
+Vault root does not count as a linked folder. A project path or target that leaves the Vault root
+is refused (`path_outside_root`): a `..` component, an unsafe project slug, a folder that resolves
+outside the root through a symlink, or a target that resolves out. The projects store is opened
+read-only (`mode=ro`, `PRAGMA query_only`), is never created when missing, and leaves no
+`-wal`/`-shm` sidecars when it is quiet. `projects.db`, the Board database and every other piece
+of Hermes core state are never written.
+
+The configuration names the Board, the Vault root, the section name and the writer flag:
 
 ```yaml
 projection:
   board: neo
   vault_root: ~/vault-write
-  file: "(015) Agents/BOARD.md"
   section: neo-board
   writer: false
 ```
 
-The target file must already contain both marker lines, each exactly once and in order:
+`projection.file` is refused (`config_invalid`): the target comes from the Board's project.
+
+### Markers, new notes and the checklist
+
+An existing note must already contain both marker lines, each exactly once and in order:
 
 ```markdown
 <!-- hermes-bot-harness:projection:start section="neo-board" -->
@@ -387,7 +413,30 @@ The target file must already contain both marker lines, each exactly once and in
 ```
 
 Everything outside the two marker lines is never touched. A missing, duplicated or reversed marker
-refuses the run before any write.
+refuses the run before any write. An existing file without markers is never adopted; delete it to
+let the projection create its own note.
+
+A missing note is created with the Vault frontmatter and a one-line header linking the Board:
+
+```markdown
+---
+tags: [board, neo]
+created: 2026-12-16
+updated: 2026-12-16
+---
+
+# [Hermes Neo Board](board://neo)
+
+<!-- hermes-bot-harness:projection:start section="neo-board" -->
+- [x] t_abc123 · done · [evidence](board://neo/task/t_abc123?run=7&event=42)
+- [ ] t_def456 · ready · [evidence](board://neo/task/t_def456?event=44)
+<!-- hermes-bot-harness:projection:end section="neo-board" -->
+```
+
+`tags` carries the Board slug; `created` and `updated` record the day the note was created. They
+are written once with the new note. Later runs splice only between the markers and never rewrite
+the frontmatter, the header or any human text around them. The header title is the project's name
+(`<name> Board`) or, for a Board with no project, `Board: <board slug>`.
 
 ### The checklist
 
@@ -413,19 +462,25 @@ The projection reads `task_events` rows with `id` above the stored cursor (`ORDE
 the checklist for every event at or below the new cursor. The cursor is harness bookkeeping in
 `<hermes root>/plugin-data/hermes-bot-harness/projection/<board>.<section>.json`, not a Vault page
 and not a Board record. It advances only after a successful writer apply; losing it re-renders the
-same bytes and does not write again.
+same bytes and does not write again. Moving a Board to another note (for example after linking a
+Vault folder) keeps the cursor: the new note is rendered with the whole checklist.
 
 ### Dry-run and writer mode
 
-Dry-run is the default: it prints a unified diff of the target file and writes nothing (no file, no
-state, no cursor). Writer mode sits behind a flag that is off, `projection.writer: true` (or
-`--writer` on the CLI), and the writer step refuses when the flag is off.
+Dry-run is the default: it prints the resolved path and why (linked folder / project slug / no
+project) above a unified diff of the target file, and writes nothing (no file, no folder, no state,
+no cursor). Writer mode sits behind a flag that is off, `projection.writer: true` (or `--writer` on
+the CLI), and the writer step refuses when the flag is off.
 
 ```sh
 python3 Tools/hermes-bot-harness/projection.py --db <board kanban.db> --board neo \
-  --vault-root <vault root> --file "(015) Agents/BOARD.md" --section neo-board
+  --vault-root <vault root> --projects-db <hermes home>/projects.db --section neo-board
 # add --writer to write, --dry-run to force a dry run, --json for the structured result
 ```
+
+`--projects-db` defaults to `$HERMES_HOME/projects.db` when that variable is set. The structured
+result carries the resolved `target`, the `reason` (`linked_folder`, `project_slug` or
+`no_project`), the `project` slug and whether the note is `new_note`.
 
 ### Write safety and the remaining race window
 
@@ -433,15 +488,19 @@ The Vault API can overwrite a file and gives no compare-and-swap guarantee; `her
 changed in this plan. The writer therefore:
 
 1. hashes (`sha256`) the bytes between the markers when the diff is built;
-2. immediately before writing, re-reads the file, finds the markers again and hashes the section
-   again; a different hash aborts with `stale_revision` and the human edit stays;
-3. splices the new section into the freshly read prefix and suffix, so an edit outside the markers
-   is preserved byte for byte;
-4. skips the write when the composed bytes equal the file (the same event twice gives identical
+2. immediately before writing, re-resolves the target and re-reads the file; a missing note whose
+   file appeared in the meantime aborts with `stale_revision` and the new file stays;
+3. finds the markers again and hashes the section again; a different hash aborts with
+   `stale_revision` and the human edit stays;
+4. splices the new section into the freshly read prefix and suffix, so an edit outside the markers
+   is preserved byte for byte (and a new note's frontmatter and header are never rewritten);
+5. creates the project folder only in writer mode, inside the Vault root, after the target checks;
+6. skips the write when the composed bytes equal the file (the same event twice gives identical
    bytes and no second write), otherwise replaces the file atomically (temp file and rename, file
-   mode kept);
-5. refuses a path outside the Vault root (relative `..`, an absolute path or a symlink out), a
-   missing Vault root, a missing Board and a closed service.
+   mode kept; a new note gets mode `0644`);
+7. refuses a path outside the Vault root (a `..` project folder or slug, a symlink out, a target
+   resolving out), the Vault root `BOARD.md`, a project with several Vault folders, several
+   projects claiming one Board, a missing Vault root, a missing Board and a closed service.
 
 The hash check is not a lock. Between the writer's last read and hash and its atomic rename,
 another writer (a person in Obsidian, LiveSync from the Mac, another device) can change the file;

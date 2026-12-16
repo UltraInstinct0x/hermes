@@ -187,13 +187,25 @@ unchanged.
 ## Vault projection (PR 5)
 
 `projection.py` (stdlib only, also a CLI) projects a Board's non-archived cards into one
-marker-bounded checklist section of one Vault file: fixed order by task id, task id, state and an
-evidence link carrying the task, run and event ids. It reads Board `task_events` through a cursor
-kept in the harness data dir, and never reads task state back from the Vault. Dry-run is the
-default and prints a unified diff without writing anything; writer mode sits behind
-`projection.writer: true` (off by default) or the CLI's `--writer` flag. The writer re-reads and
-hashes the section immediately before writing, aborts when the hash moved, preserves everything
-outside the markers and skips the write when the bytes are already identical.
+marker-bounded checklist section in the Vault note of its project: fixed order by task id, task id,
+state and an evidence link carrying the task, run and event ids. The target is resolved per Board,
+read-only, from Hermes's projects store (`projects.board_slug` and `project_folders`): the
+project's linked folder under `projection.vault_root` when it has one, else
+`(600) Work/Projects/<project slug>/BOARD.md`, else `(600) Work/Projects/_boards/<board slug>.md`
+for a Board with no project. The Vault root `BOARD.md` is never written, several Vault folders on
+one project refuse and name them, and paths that resolve outside the Vault root (including `..`
+and symlink escapes) refuse. A missing note is created with the Vault frontmatter (`tags`,
+`created`, `updated`) and a one-line header linking the Board; the projection still owns only the
+marker-bounded section.
+
+It reads Board `task_events` through a cursor kept in the harness data dir, and never reads task
+state back from the Vault. Dry-run is the default and prints the resolved path and why (linked
+folder / project slug / no project) above a unified diff without writing anything; writer mode sits
+behind `projection.writer: true` (off by default) or the CLI's `--writer` flag. The writer
+re-resolves the target, re-reads and hashes the section immediately before writing, aborts when the
+hash moved or a missing note appeared, preserves everything outside the markers and skips the write
+when the bytes are already identical. `projection.file` is refused: the target comes from the Board's
+project.
 
 The full contract, the remaining race window (the Vault has no compare-and-swap) and rollback are
 in `docs/neo-tasks.md` §11.
@@ -208,8 +220,10 @@ The work-routing tests (`tests/test_work_routing.py`) use the Hermes Agent Kanba
 loop, so the Agent checkout must be importable (`PYTHONPATH=<hermes-agent>`); CI sets it. The
 projection tests (`tests/test_projection.py`) use the same Board database for realistic events and
 cover the dry-run default, cursor reads, fixed order, replay idempotence, stale revisions, human
-edits inside and outside the markers, deleted markers, paths outside the root, a closed service and
-rollback. The
+edits inside and outside the markers, deleted markers, paths outside the root, a closed service,
+rollback, and the project-scoped target: linked Vault folder, project-slug fallback with folder
+creation, no-project fallback, several Vault folders refused, `..` and symlink escapes, new-note
+frontmatter once, and the read-only projects store. The
 experience tests (`tests/test_experience.py`) use synthetic fixtures only and cover the contract,
 refollowing one execution by refs, duplicate and repeated-attempt handling, cross-profile and
 personal-source taint without content, independent permissions, retention limits, deletion, key
