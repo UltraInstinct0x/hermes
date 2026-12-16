@@ -326,6 +326,10 @@ class Supervisor:
                 continue
             if str(task["idempotency_key"] or "").startswith(rec.RECOVERY_PREFIX):
                 continue
+            # A person's Stop (Neo: manual reclaim, then a reason-less block) is already a human
+            # decision: never classify it, open a Recovery or replace its question.
+            if wr.stopped_by_operator(conn, task_id):
+                continue
             epoch = self._sync_epoch(conn, task_id)
             info = self._stop_evidence(conn, task_id)
             decision, why = self._classification_decision(conn, task_id, epoch, info)

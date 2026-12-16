@@ -2,7 +2,7 @@
 lineage, triage filter and watcher export. No LLM is called.
 
 Run from Tools/hermes-bot-harness with the Agent checkout on PYTHONPATH:
-    PYTHONPATH=/home/ubuntu/pytest-site:/path/hermes-agent python3 -m pytest -q tests/test_recovery.py
+    PYTHONPATH=<pytest-site>:<hermes-agent> python3 -m pytest -q tests/test_recovery.py
 """
 from __future__ import annotations
 
@@ -313,6 +313,28 @@ def test_lineage_fail_fail_recovery_success_three_attempts_with_refs(env):
     assert sup._sync_epoch(env.conn, human) == 1
     sup._record_native_lineage(env.conn, human, 1, {"run_id": hrun})
     assert [r["step_tag"] for r in env.ledger.lineage(env.board, human, 1)] == ["human"]
+
+
+def test_an_operator_stop_parked_in_blocked_is_never_a_candidate(env):
+    # Neo's Stop: native reclaim_task (manual), then block_task with no reason (docs/board.md).
+    policy = env.recovery.RecoveryPolicy(enabled=True, profile="hermesbot", boards=("default",), worker="hermesbot",
+                                         approved_classes=frozenset({"crashed/signal_9", "timed_out/none",
+                                                                     "spawn_failed/none"}),
+                                         attempts_per_class=3, total_attempts=6, goal_max_turns=6,
+                                         contract_test_passed=True)
+    stopped = new_task(env, "Stopped from Neo")
+    claim(env, stopped)
+    assert env.kb.reclaim_task(env.conn, stopped, reason="Stopped from the Hermes app")
+    assert env.kb.block_task(env.conn, stopped)
+    before = env.conn.execute("SELECT max(id) AS id FROM task_events WHERE task_id=?", (stopped,)).fetchone()["id"]
+    make_sup(env, policy=policy).run_tick()
+    make_sup(env, policy=policy).run_tick()
+    row = env.conn.execute("SELECT status, block_kind FROM tasks WHERE id=?", (stopped,)).fetchone()
+    assert (row["status"], row["block_kind"]) == ("blocked", None)
+    after = env.conn.execute("SELECT max(id) AS id FROM task_events WHERE task_id=?", (stopped,)).fetchone()["id"]
+    assert after == before, "the supervisor wrote nothing on the stopped card"
+    assert recovery_cards(env) == [] and decision_cards(env) == []
+    assert env.ledger.decisions_for_original(env.board, stopped) == []
 
 
 def test_attempt_budget_rejects_fourth_across_restart_new_blocked_and_unblock(env):

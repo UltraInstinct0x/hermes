@@ -331,7 +331,9 @@ ledger is reconciled from `task_events`.
 - **Candidates.** Only cards with `status='blocked'`, `block_kind IS NULL`, no current run and not
   created by the recovery marker (`created_by="recovery-supervisor"`, idempotency keys starting
   `recovery:` or `decision:`). Ready and running cards are left alone, and a classified card, a
-  Recovery card and a Decision card are never candidates.
+  Recovery card and a Decision card are never candidates. Neither is a card a person stopped
+  (`stopped_by_operator`: Neo's Stop reclaims, then blocks with no reason): it keeps its block and
+  its "Stopped" question until someone moves it.
 - **Classify once.** The supervisor classifies an untyped block in place with native
   `block_task(kind=...)`; only the process that gets `True` continues. Coded evidence is written by
   the plugin hooks: the last run before the stop (outcome and `exit_kind` from
