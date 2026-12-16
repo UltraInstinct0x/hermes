@@ -91,7 +91,7 @@ trap cleanup EXIT
 
 mkdir -p "$stage/plugins/$plugin_name"
 source=$repo/Tools/$plugin_name
-for file in __init__.py autonomy.py email_source.py experience.py native.py receipts.py rules.py wake.py work_routing.py plugin.yaml; do
+for file in __init__.py autonomy.py email_source.py experience.py native.py projection.py receipts.py rules.py wake.py work_routing.py plugin.yaml; do
   cp -- "$source/$file" "$stage/plugins/$plugin_name/"
 done
 cp -a -- "$source/skills" "$stage/plugins/$plugin_name/skills"
