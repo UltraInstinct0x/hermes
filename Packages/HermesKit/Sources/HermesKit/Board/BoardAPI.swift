@@ -118,9 +118,15 @@ extension BackendClient {
         ]))
     }
 
-    /// Stops a run (`POST /tasks/{id}/reclaim`); the card goes back to Ready.
+    /// Stops a run (`POST /tasks/{id}/reclaim`), then parks the card in Blocked
+    /// (`PATCH {status: "blocked"}`). Hermes's reclaim returns an assigned card to Ready, where the
+    /// dispatcher claims it again on its next tick; there is no automatic continuation after Stop,
+    /// so the card waits until a person moves it back to Ready. The block carries no reason on
+    /// purpose: with one, Hermes records a second run, and the card's latest run must stay the
+    /// manual reclaim that marks the Stop (the harness reads it).
     public func stopBoardCard(_ id: String, board: String, reason: String) async throws {
         _ = try await kanban(Self.cardPath(id, "/reclaim"), method: "POST", query: Self.boardQuery(board), body: .object(["reason": .string(reason)]))
+        _ = try await kanban(Self.cardPath(id), method: "PATCH", query: Self.boardQuery(board), body: .object(["status": .string("blocked")]))
     }
 
     /// Gives a card to someone else (`POST /tasks/{id}/reassign`); "" = nobody. A running card

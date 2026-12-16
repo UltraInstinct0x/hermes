@@ -555,6 +555,10 @@ def move(card, target, reason=None, summary=None):
     elif current in ("blocked", "scheduled") and target == "ready":
         card.update(status="ready", block_kind=card["block_kind"])
         emit(card, "unblocked", {"reason": reason})
+    elif target == "blocked":
+        # block_task: a reason-less block from Ready records no run (Stop parks a card this way).
+        card["status"] = "blocked"
+        emit(card, "blocked", {"reason": reason, "kind": None, "recurrences": 1, "source_status": current})
     else:
         card["status"] = target
         emit(card, "status", {"status": target, "requested_status": target})
@@ -633,7 +637,7 @@ def post_reclaim(match, query, body):
         run_id = end_current_run(card, "reclaimed", summary=body.get("reason"))
         card.update(status="ready", worker_pid=None, consecutive_failures=0)
         card["_ready_at"] = None  # a stopped card waits for a person (or the next real tick)
-        emit(card, "reclaimed", {"reason": body.get("reason")}, run_id=run_id)
+        emit(card, "reclaimed", {"manual": True, "reason": body.get("reason")}, run_id=run_id)
     return 200, {"ok": True, "task_id": card["id"]}
 
 

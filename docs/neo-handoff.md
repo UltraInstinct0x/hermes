@@ -84,9 +84,11 @@ Do not enroll another profile or change an approval mode to make the checks pass
    `autonomy_dispatch_tick: true` and the same `kanban_board`. This opt-in registers just a tick
    observer there (no policy hooks). Export only the timestamp from successful non-dry-run
    native dispatch to a remote host using an **existing approved private transport**:
-   `python -m Tools.hermes-bot-harness.autonomy --database "$DISPATCH_RECEIPTS_DB" --board "$BOARD_SLUG" --dispatch-tick`,
+   `python -m Tools.hermes-bot-harness.autonomy --database "$DISPATCH_RECEIPTS_DB" --board "$BOARD_SLUG" --dispatch-tick --supervisor-ledger "$RECOVERY_LEDGER"`,
    with `DISPATCH_RECEIPTS_DB` the root's
-   `plugin-data/hermes-bot-harness/dispatcher/receipts.sqlite3`. Transfer the JSON atomically and
+   `plugin-data/hermes-bot-harness/dispatcher/receipts.sqlite3` and `RECOVERY_LEDGER` the pilot
+   profile's `plugin-data/hermes-bot-harness/hermesbot/recovery/ledger.sqlite3` under the Hermes
+   root. Transfer the JSON atomically and
    keep its original timestamp; never refresh it with a cron heartbeat or file mtime. On a different
    machine, schedule:
 
@@ -101,7 +103,10 @@ Do not enroll another profile or change an approval mode to make the checks pass
    or stale tick JSON and unreachable gateway generate distinct down/recovered transitions. The
    receiver must deduplicate by `Idempotency-Key` if a send succeeded just before a connection or
    local crash. Verify both outages and recovery in a disposable setup, not by stopping the real
-   gateway. The watcher neither restarts anything nor uses Hermes to send alerts. If a private
+   gateway. The watcher neither restarts anything nor uses Hermes to send alerts. It also reads the
+   `last_supervisor_run` timestamp from the same JSON when present and raises one `supervisor`
+   down/recovered notice when the Recovery supervisor has not had a successful tick within
+   `--max-tick-age`; a tick file without that key leaves the supervisor check off. If a private
    route or independent receiver is not already available, stop before creating one. Rollback:
    stop the watcher and turn off the two observer settings; native execution is unchanged.
 

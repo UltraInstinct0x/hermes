@@ -97,7 +97,7 @@ class BufferedReceipts:
 
 class Observer:
     def __init__(self, ctx, home: Path, writer: BufferedReceipts, wake_chats: frozenset[tuple],
-                 board: str, board_db: Path | None, experience=None):
+                 board: str, board_db: Path | None, experience=None, recovery_policy=None, recovery_ledger=None):
         from .rules import Rules
 
         self.ctx = ctx
@@ -108,6 +108,8 @@ class Observer:
         self.board = board
         self.board_db = board_db
         self.experience = experience
+        self.recovery_policy = recovery_policy
+        self.recovery_ledger = recovery_ledger
         self.observe_autonomy = ctx.get_config("autonomy_observation", False) is True
         self.autonomy_inventory = ctx.get_config("autonomy_inventory", {}) if self.observe_autonomy else {}
 
@@ -214,6 +216,16 @@ class Observer:
         if self.experience is not None:
             self.experience.rule(rule=rule, provenance=provenance, session_id=session_id, turn_id=turn_id,
                                  tool_call_id=tool_call_id)
+        if self.recovery_ledger is not None and self.recovery_policy is not None:
+            parts = str(provenance or "").split(":")
+            if len(parts) >= 3 and parts[1] in ("shadow", "enforce"):
+                worker_task = os.environ.get("HERMES_KANBAN_TASK")
+                if worker_task:
+                    self.recovery_ledger.record_rule_firing(
+                        self.recovery_policy.board, worker_task, rule=rule, mode=parts[1], verdict=parts[2],
+                        turn_key=str(os.environ.get("HERMES_SESSION_ID") or turn_id or ""),
+                        tool_call_id=str(tool_call_id or ""),
+                    )
 
     def before_tool(self, *, tool_name="", args=None, session_id="", turn_id="", tool_call_id="", **kwargs):
         self._tool("before", tool_name, session_id, turn_id, tool_call_id)
@@ -279,6 +291,24 @@ class Observer:
     def task_blocked(self, **payload):
         if self.experience is not None:
             self.experience.task_blocked(**payload)
+        if self.recovery_ledger is not None and self.recovery_policy is not None:
+            board = payload.get("board") or self.recovery_policy.board
+            if board in self.recovery_policy.boards and payload.get("task_id"):
+                self.recovery_ledger.record_blocked(
+                    board, str(payload.get("task_id")), payload.get("run_id"), payload.get("reason"),
+                    contract_test_passed=self.recovery_policy.contract_test_passed,
+                )
+
+    def worker_exited(self, **payload):
+        if self.recovery_ledger is not None and self.recovery_policy is not None:
+            board = payload.get("board") or self.recovery_policy.board
+            if board in self.recovery_policy.boards and payload.get("task_id"):
+                self.recovery_ledger.record_worker_exit(
+                    board, str(payload.get("task_id")), payload.get("run_id"),
+                    outcome=str(payload.get("outcome") or ""), exit_kind=str(payload.get("exit_kind") or ""),
+                    exit_code=payload.get("exit_code") if isinstance(payload.get("exit_code"), int) else None,
+                    retry_status=str(payload.get("retry_status") or ""),
+                )
 
 
 def register(ctx):
@@ -336,7 +366,20 @@ def register(ctx):
             writer.experience = experience
         else:
             LOGGER.warning("experience capture enabled without a valid board list; not armed")
-    observer = Observer(ctx, home, writer, wake_chats, board if board_db else "", board_db, experience)
+    from . import supervisor as supervisor_module
+    from .recovery import RecoveryLedger, policy_from_settings as recovery_policy_from_settings
+
+    recovery_policy = recovery_policy_from_settings(ctx.get_config, PILOT_PROFILE)
+    recovery_ledger = None
+    if recovery_policy.enabled:
+        try:
+            recovery_ledger = RecoveryLedger(receipt_path.parent / "recovery" / "ledger.sqlite3")
+            recovery_ledger.initialize()
+        except Exception:  # noqa: BLE001
+            LOGGER.warning("recovery ledger unavailable; recovery supervisor tools stay off", exc_info=True)
+            recovery_ledger = None
+    observer = Observer(ctx, home, writer, wake_chats, board if board_db else "", board_db, experience,
+                        recovery_policy if recovery_ledger is not None else None, recovery_ledger)
     for name, callback in (
         ("post_gateway_admission", observer.admitted),
         ("pre_llm_call", observer.before_llm),
@@ -354,9 +397,35 @@ def register(ctx):
             ("post_auxiliary_call", observer.after_aux),
             ("post_approval_response", observer.approval_response),
             ("on_kanban_task_updated", observer.task_updated),
-            ("kanban_task_blocked", observer.task_blocked),
         ):
             ctx.register_hook(name, observer.guard(callback))
+    if experience is not None or recovery_ledger is not None:
+        ctx.register_hook("kanban_task_blocked", observer.guard(observer.task_blocked))
+    if recovery_ledger is not None:
+        ctx.register_hook("on_kanban_worker_exited", observer.guard(observer.worker_exited))
+        recovery_handlers = supervisor_module.build_policy_handlers(recovery_policy, recovery_ledger)
+        attempt_schema = {
+            "name": "recovery_attempt", "description": "Reserve the one allowed attempt for this Recovery turn.",
+            "parameters": {"type": "object", "properties": {
+                "probe": {"type": "string", "description": "Probe/test to run"},
+                "intervention": {"type": "string", "description": "Change being tried"},
+                "turn_id": {"type": "string", "description": "Current goal turn id"},
+                "operation_id": {"type": "string", "description": "Optional idempotency key"},
+            }, "required": ["probe", "intervention", "turn_id"]},
+        }
+        verify_schema = {
+            "name": "recovery_verify", "description": "Record whether this turn's probe test passed.",
+            "parameters": {"type": "object", "properties": {
+                "passed": {"type": "boolean", "description": "Probe test result"},
+                "evidence": {"type": "string", "description": "Observed test output or reason"},
+            }, "required": ["passed", "evidence"]},
+        }
+        for _name, _schema, _handler in (
+            ("recovery_attempt", attempt_schema, recovery_handlers["recovery_attempt"]),
+            ("recovery_verify", verify_schema, recovery_handlers["recovery_verify"]),
+        ):
+            ctx.register_tool(_name, "recovery-supervisor", _schema, _handler,
+                              description=_schema["description"])
     from .work_routing import WorkRouter, make_handlers, policy_from_settings, record_completion
     from .work_routing import _CONTINUE_SCHEMA, _PROMOTE_SCHEMA
 

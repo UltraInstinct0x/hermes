@@ -9,7 +9,10 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from .receipts import TTL, Receipt, opaque
+try:  # plugin package import vs standalone CLI import
+    from .receipts import TTL, Receipt, opaque
+except ImportError:  # pragma: no cover - direct script execution
+    from receipts import TTL, Receipt, opaque  # type: ignore
 
 LABEL = re.compile(r"[A-Za-z0-9_.:/-]{1,120}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9_.-]{1,120}")
@@ -159,6 +162,16 @@ def last_dispatch_tick(database: Path, board: str):
                           (board,)).fetchone()[0]
 
 
+def last_supervisor_run(ledger: Path):
+    """Read the supervisor's own last successful tick timestamp from its ledger, never file mtime."""
+    try:
+        with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            row = db.execute("SELECT value FROM meta WHERE key='last_successful_run'").fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
@@ -166,11 +179,15 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--pilot-card")
     mode.add_argument("--dispatch-tick", action="store_true")
+    parser.add_argument("--supervisor-ledger", type=Path,
+                        help="recovery ledger whose last successful tick joins the dispatch tick export")
     args = parser.parse_args()
     if not BOARD.fullmatch(args.board):
         parser.error("invalid board")
     if args.dispatch_tick:
         data = {"last_dispatch_tick": last_dispatch_tick(args.database, args.board)}
+        if args.supervisor_ledger is not None:
+            data["last_supervisor_run"] = last_supervisor_run(args.supervisor_ledger)
     else:
         data = kanban_evidence(args.database, args.board, args.pilot_card, "hermesbot")
     print(json.dumps(data, indent=2, sort_keys=True))

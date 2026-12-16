@@ -203,6 +203,32 @@ struct BoardTests {
         #expect(detail.question == "Which one?")
     }
 
+    @Test func aStoppedCardWaitsInBlockedAndAsksToGoOn() throws {
+        // Stop: a manual reclaim, then a block with no reason (BoardAPI.stopBoardCard).
+        let stopped = try #require(BoardCardDetail(json: try json(#"""
+        {"task": {"id": "t_1", "title": "x", "status": "blocked", "latest_summary": "Half done"},
+         "events": [{"id": 7, "kind": "reclaimed", "payload": {"manual": true, "reason": "Stopped from the Hermes app"}},
+                    {"id": 8, "kind": "blocked", "payload": {"reason": null, "kind": null}}], "runs": []}
+        """#)))
+        #expect(stopped.stoppedByPerson)
+        #expect(stopped.question == "Stopped. Move it to Ready, or answer here, to go on.")
+
+        // A dispatcher reclaim (no `manual`) or a block with a reason is not a person's Stop.
+        let expired = try #require(BoardCardDetail(json: try json(#"""
+        {"task": {"id": "t_2", "title": "x", "status": "blocked"},
+         "events": [{"id": 7, "kind": "reclaimed", "payload": {"reason": "claim expired"}},
+                    {"id": 8, "kind": "blocked", "payload": {"reason": null}}], "runs": []}
+        """#)))
+        #expect(!expired.stoppedByPerson)
+        let asked = try #require(BoardCardDetail(json: try json(#"""
+        {"task": {"id": "t_3", "title": "x", "status": "blocked"},
+         "events": [{"id": 7, "kind": "reclaimed", "payload": {"manual": true}},
+                    {"id": 8, "kind": "blocked", "payload": {"reason": "Which one?"}}], "runs": []}
+        """#)))
+        #expect(!asked.stoppedByPerson)
+        #expect(asked.question == "Which one?")
+    }
+
     // MARK: Events
 
     @Test func eventBatchesNameTheCardsTheyTouched() throws {

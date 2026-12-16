@@ -39,6 +39,19 @@ def dispatcher_fresh(tick_file, now, max_age):
     return type(tick) in (int, float) and 0 <= now - tick <= max_age
 
 
+def supervisor_fresh(tick_file, now, max_age):
+    """None for a legacy tick file without the key; otherwise the timestamp must be fresh."""
+    try:
+        with tick_file.open("rb") as stream:
+            data = json.loads(stream.read(4096))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or "last_supervisor_run" not in data:
+        return None
+    tick = data.get("last_supervisor_run")
+    return type(tick) in (int, float) and 0 <= now - tick <= max_age
+
+
 def send_alert(url, token, alert):
     body = json.dumps(alert).encode()
     headers = {"Content-Type": "application/json", "Idempotency-Key": alert["id"]}
@@ -90,10 +103,14 @@ def main():
         parser.error("NEO_WATCH_ALERT_URL must be HTTPS on an independent host without embedded credentials")
     if not math.isfinite(args.max_tick_age) or args.max_tick_age <= 0:
         parser.error("--max-tick-age must be finite and positive")
+    now = time.time()
     observations = {
         "gateway": gateway_reachable(args.health_url),
-        "dispatcher": dispatcher_fresh(args.tick_file, time.time(), args.max_tick_age),
+        "dispatcher": dispatcher_fresh(args.tick_file, now, args.max_tick_age),
     }
+    supervisor_health = supervisor_fresh(args.tick_file, now, args.max_tick_age)
+    if supervisor_health is not None:
+        observations["supervisor"] = supervisor_health
     try:
         update(args.state, observations, lambda alert: send_alert(alert_url, alert_token, alert))
     except (OSError, ValueError, HTTPException, sqlite3.Error):
