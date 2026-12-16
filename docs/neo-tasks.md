@@ -373,7 +373,7 @@ flag:
 ```yaml
 projection:
   board: neo
-  vault_root: /home/ubuntu/vault-write
+  vault_root: ~/vault-write
   file: "(015) Agents/BOARD.md"
   section: neo-board
   writer: false
