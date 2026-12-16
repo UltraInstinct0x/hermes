@@ -1,5 +1,5 @@
 name: hermes-bot-harness
-version: "0.5.0"
+version: "0.6.0"
 description: >-
   Profile-scoped observations for admitted chat, tool outcomes and committed
   compaction, plus the S35 execution rules (unanswered clarify, completion
@@ -11,17 +11,25 @@ description: >-
   (Board cards, phone changes, widget requests) once the chat settles them.
   Work routing (work_routing.enabled) adds the work-routing skill, the
   work_promote and work_continue tools, locked duplicate-safe promotion to a
-  Board card, and a completion outcome event on promoted cards.
+  Board card, and a completion outcome event on promoted cards. Passive
+  experience capture (experience.enabled, off by default) records content-free
+  refs, keyed fingerprints and provenance for authorized Board tasks in its own
+  profile-scoped store; it never changes how turns or tasks run.
 provides_hooks:
   - pre_llm_call
   - pre_api_request
+  - post_api_request
+  - post_auxiliary_call
+  - post_approval_response
   - on_kanban_dispatch_tick
+  - on_kanban_task_updated
   - pre_tool_call
   - post_tool_call
   - transform_tool_result
   - post_compaction
   - post_gateway_admission
   - kanban_task_completed
+  - kanban_task_blocked
 provides_tools:
   - work_promote
   - work_continue
