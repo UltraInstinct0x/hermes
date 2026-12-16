@@ -319,6 +319,75 @@ The `work_promote` and `work_continue` tools, the `work-routing` skill and the c
 are not registered; the PR 1 observation hooks and receipts stay as they were, and promoted
 cards remain ordinary Board cards.
 
+### 4.2 Stopped cards: one Recovery, then one Decision
+
+The pilot profile's `hermes-bot-harness` plugin also owns the stopped-card supervisor. It runs as
+the native cron job "Recovery supervisor" (`Tools/hermes-bot-harness/recovery_cron.py install
+--agent <agent> --profile-home <hermesbot home>`) every minute, and stays dormant unless
+`recovery.enabled: true` is set under `plugins.entries.hermes-bot-harness.settings`. It has no
+scheduler of its own and never writes a card's status: the Board wins every disagreement, and the
+ledger is reconciled from `task_events`.
+
+- **Candidates.** Only cards with `status='blocked'`, `block_kind IS NULL`, no current run and not
+  created by the recovery marker (`created_by="recovery-supervisor"`, idempotency keys starting
+  `recovery:` or `decision:`). Ready and running cards are left alone, and a classified card, a
+  Recovery card and a Decision card are never candidates.
+- **Classify once.** The supervisor classifies an untyped block in place with native
+  `block_task(kind=...)`; only the process that gets `True` continues. Coded evidence is written by
+  the plugin hooks: the last run before the stop (outcome and `exit_kind` from
+  `on_kanban_worker_exited`). The three goal-stop reason prefixes are a fallback only while the
+  agent contract test (`tests/agent_autonomy_contract.py`) passes and `contract_test_passed: true`
+  is configured. No match or an unknown class gives no Recovery, only a Decision (`needs_input`).
+  `gave_up` is the trigger, never an error class.
+- **Approved classes.** Recovery opens only for error classes that appear in the PR 2a acceptance
+  stall table and that Goku approved, listed in `recovery.approved_classes` as
+  `<outcome>/<exit_kind>`. The list is empty by default, so every current class goes to a Decision
+  until Goku adds one.
+- **One Recovery.** The card is created under the PR 2a Board lock and looked up by block event id
+  among existing cards, archived ones included. The create call sets `created_by="recovery-supervisor"`
+  and `creator_task_id=<original>` itself, before any claim. It runs `goal_mode: true` with
+  `goal_max_turns: 6` (one probe, three attempts, one close, one spare) and the configured worker
+  (`hermesbot`).
+- **Budget.** The recovery ledger
+  (`<root>/plugin-data/hermes-bot-harness/hermesbot/recovery/ledger.sqlite3`, keyed by Board +
+  `tasks.id`) is the only budget authority. A Recovery worker calls `recovery_attempt` before
+  acting: one attempt per turn, reserved atomically by operation id, at most `attempts_per_class`
+  (3) per Board, original card and error class, and at most `total_attempts` (default proposal 6,
+  Goku sets N) across classes per card and epoch. A new blocked event, unblock, native retry,
+  restart, a finished Recovery or a crash never refills it; only a new `completed` event on the
+  original card starts a new epoch. Over-budget calls return `attempt_budget` or `total_budget`.
+- **Outcome.** The worker records each check with `recovery_verify(passed, evidence)` and calls
+  `kanban_complete` only when the probe test passes. On a completed, verified Recovery the
+  supervisor unblocks the original card exactly once, and only while the same block event is still
+  current. A failed, exhausted, unverified, missing or archived Recovery is not success: it becomes
+  one `needs_input` Decision linked to the original card and never opens another Recovery.
+- **Decisions.** On its own cursor the supervisor consumes typed `gave_up` events and unsuccessful
+  Recovery results. It creates at most one linked `needs_input` question per stop under the Board
+  lock; if the original card is already the Decision it uses that card. The cursor advances only
+  after the durable card or Decision exists, so a restart retries the write instead of skipping or
+  duplicating it, and it never overwrites a card that has resumed work.
+- **Triage.** Native `auto_decompose` runs in Hermes core and cannot be filtered by a plugin, so the
+  pilot Board keeps `kanban.auto_decompose: false`. With `recovery.triage_enabled` on (default),
+  the supervisor calls decomposition for selected Triage cards once per event and skips any card
+  whose latest event is `block_loop_detected`.
+- **Lineage.** The ledger keeps the original task and run, triggering event, error class and source,
+  probe, intervention, verification evidence and outcome, with steps tagged `unassisted`,
+  `native_retry`, `harness_intervention`, `recovery` or `human`. Failed attempts stay; a later
+  success references them. A shadow rule firing is stored as `shadow` with `applied=0`, never as a
+  prevention. Experience records hold no budget.
+- **Watchdog.** The supervisor stores its last successful tick in the ledger, the dispatch tick
+  export (`autonomy.py --dispatch-tick --supervisor-ledger ...`) adds `last_supervisor_run` to the
+  tick file, and the off-box watcher (`gateway_watch.py`) raises one `supervisor` notice when the
+  timestamp is older than `--max-tick-age` (180 s default) and one recovery notice when it returns.
+
+**Rollback:** set `recovery.enabled: false` (or remove it) under
+`plugins.entries.hermes-bot-harness.settings`, and remove the cron job with
+`recovery_cron.py remove --agent <agent> --profile-home <hermesbot home>`. The next cron tick reads
+the setting and exits without classifying or creating cards, so no gateway restart is needed to
+stop it; restart the gateway if you also want its tools and observer hooks unregistered. PR 2a work
+routing, PR 1 observation hooks and receipts, promoted cards, Recovery cards and Decisions all
+stay as they are.
+
 ## 5. Notifications
 
 Through the push plugin (`docs/notifications.md`, `Tools/hermes-app-push`). Hermes fires lifecycle

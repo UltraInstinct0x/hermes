@@ -88,6 +88,10 @@ store (`TaskFeedModel` reads, `TaskFeedBuilder` decides).
 | Live | `workspace.activity.lines`, the loaded sessions' `livePlan` and `HelperStore.tracker` | A run's or helper's live line |
 | Output docs | `GET /api/cron/jobs/{id}?profile=<bot>` (`hermes_home`), then `GET /api/fs/read-text?path=<home>/cron/output/<job>/<stem>.md&profile=<bot>` | A script-only run's whole output, in its detail (§4a) |
 
+The Recovery supervisor (`docs/board.md` §4.2) adds no route, socket or store to Tasks. Its
+Recovery cards and needs_input Decisions are ordinary Board cards and arrive through the Board
+rows above; Tasks never reads the harness recovery ledger.
+
 Rules (`TaskFeedBuilder`, tested in `TaskFeedTests.swift`):
 
 - **Only a Bot's own work has a row** (`TaskFeedSource`). A session's `source` is the surface Hermes
