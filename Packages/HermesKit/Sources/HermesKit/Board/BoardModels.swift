@@ -743,6 +743,20 @@ public struct BoardCardDetail: Hashable, Sendable {
 
     public var activeRun: BoardRun? { runs.last { $0.isActive } }
 
+    /// The pull request this card's work published: what the worker recorded on its runs
+    /// (`metadata.pr_url` on review, `published_pr` on completion), newest first, else the PR
+    /// the latest acceptance check read. Done sends it back so the PR gate can check it.
+    public var publishedPR: URL? {
+        for run in runs.reversed() {
+            for key in ["published_pr", "pr_url"] {
+                if let text = run.metadata?[key]?.stringValue, let url = URL(string: text), WebLink.isWeb(url) {
+                    return url
+                }
+            }
+        }
+        return checks?.prURL
+    }
+
     /// Files the latest finished attempt changed.
     public var changedFiles: [BoardChangedFile] {
         runs.last { !$0.changedFiles.isEmpty }?.changedFiles ?? []

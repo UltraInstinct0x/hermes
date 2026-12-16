@@ -66,7 +66,8 @@ struct NeedsYouBoardFollowUpCard: View {
     }
 
     private var summary: some View {
-        NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked, tint: Theme.danger,
+        NeedsYouTaskHeader(title: followUp.card.title, status: entry?.status ?? .blocked,
+                           tint: followUp.kind == .review ? Theme.warning : Theme.danger,
                            kind: entry == nil ? stoppedKind : nil, since: followUp.since) {
             if let entry {
                 NeedsYouFocusDetail { open in
@@ -95,14 +96,22 @@ struct NeedsYouBoardFollowUpCard: View {
     /// The Board's own moves, sharing the card's width. Opening the card is the tree's first row,
     /// and its chat the icon beside the title.
     @ViewBuilder private var moves: some View {
-        if followUp.canRetry {
+        if followUp.canRetry && followUp.kind != .review {
             Button { move(to: "ready") } label: {
                 Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
             }
             .inkFilledButton()
             .accessibilityIdentifier("needsYou.boardRetry")
         }
-        if followUp.canMarkDone {
+        if followUp.kind == .review {
+            if followUp.canMarkDone {
+                Button { move(to: "done") } label: {
+                    Label("Approve", systemImage: "checkmark.seal").frame(maxWidth: .infinity)
+                }
+                .inkFilledButton()
+                .accessibilityIdentifier("needsYou.boardApprove")
+            }
+        } else if followUp.canMarkDone {
             Button { move(to: "done") } label: {
                 Label("Mark Done", systemImage: "checkmark").frame(maxWidth: .infinity)
             }
@@ -116,6 +125,7 @@ struct NeedsYouBoardFollowUpCard: View {
         case .stopped(let tries?): String(localized: "Stopped after \(tries) tries")
         case .stopped(nil): String(localized: "Stopped")
         case .triage: String(localized: "Triage")
+        case .review: String(localized: "Waiting for your approval")
         }
     }
 

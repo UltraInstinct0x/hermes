@@ -11,6 +11,9 @@ public struct BoardFollowUp: Identifiable, Hashable, Sendable {
         /// Stopped: `tries` when its run gave up after them, nil for a flaky block.
         case stopped(tries: Int?)
         case triage
+        /// In Review: the work is done and waits for a person's Approve (the PR merge is the
+        /// approval). Without this Needs You never showed it and Approve was easy to miss (2026-12-16).
+        case review
     }
 
     public let id: BoardRequest.ID
@@ -30,7 +33,11 @@ public struct BoardFollowUp: Identifiable, Hashable, Sendable {
             if case .gaveUp(let tries) = card.state() { return .stopped(tries: tries) }
             return .stopped(tries: nil)
         }
-        return card.column == "triage" ? .triage : nil
+        switch card.column {
+        case "triage": return .triage
+        case "review": return .review
+        default: return nil
+        }
     }
 
     /// The card as a follow-up, or nil when it doesn't wait for a person to look at it. Without
@@ -52,6 +59,7 @@ public struct BoardFollowUp: Identifiable, Hashable, Sendable {
         switch kind {
         case .stopped: card.lastHeartbeatAt ?? card.currentRunStartedAt ?? card.startedAt ?? card.createdAt
         case .triage: card.createdAt
+        case .review: card.lastHeartbeatAt ?? card.startedAt ?? card.createdAt
         }
     }
 
@@ -61,6 +69,7 @@ public struct BoardFollowUp: Identifiable, Hashable, Sendable {
         switch kind {
         case .stopped: text = card.lastFailureError ?? card.latestSummary
         case .triage: text = card.latestSummary ?? card.body
+        case .review: text = card.latestSummary
         }
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed

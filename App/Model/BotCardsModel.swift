@@ -405,8 +405,13 @@ final class BotCardsModel {
         defer { savingTo[item.id] = nil }
         do {
             // From Review, Done is an approval and Hermes's own note records it.
-            let summary = column == "done" && item.card.column != "review" ? BackendClient.markedDoneSummary : nil
-            let answered = try await client.updateBoardCard(item.card.id, board: item.board, column: column, summary: summary)
+            let answered: BoardCard?
+            if column == "done" {
+                answered = try await client.finishBoardCard(item.card.id, board: item.board,
+                                                            summary: item.card.column == "review" ? nil : BackendClient.markedDoneSummary)
+            } else {
+                answered = try await client.updateBoardCard(item.card.id, board: item.board, column: column)
+            }
             var card = answered ?? item.card
             card.column = column
             if column == "done", card.completedAt == nil { card.completedAt = .now }

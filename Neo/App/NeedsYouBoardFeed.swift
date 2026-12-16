@@ -218,8 +218,13 @@ final class NeedsYouBoardFeed {
                 followUps.removeAll { $0.id == followUp.id }
                 return
             }
-            let summary = column == "done" ? BackendClient.markedDoneSummary : nil
-            try await client.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column, summary: summary)
+            if column == "done" {
+                // Approving a review needs no note of ours: Hermes records the review's own.
+                let summary = followUp.kind == .review ? nil : BackendClient.markedDoneSummary
+                try await client.finishBoardCard(followUp.id.card, board: followUp.id.board, summary: summary)
+            } else {
+                try await client.updateBoardCard(followUp.id.card, board: followUp.id.board, column: column)
+            }
             followUps.removeAll { $0.id == followUp.id }
         } catch BackendClient.Failure.http(404, _) {
             followUps.removeAll { $0.id == followUp.id }
