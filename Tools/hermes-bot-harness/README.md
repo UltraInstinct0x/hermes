@@ -144,6 +144,46 @@ Rollback: set `work_routing.enabled: false` (or remove the setting) and restart 
 tools, skill and hook are not registered; PR 1's observation hooks and receipts are untouched,
 and promoted cards stay on the Board.
 
+## Experience capture (PR 1b)
+
+`experience` is off by default. When enabled for `hermesbot`, the plugin records a content-free
+`experience.sqlite3` beside its receipts for authorized Board tasks: ids, keyed HMAC fingerprints,
+counts, result classes, provenance classes and permissions. It never stores prompt bodies, tool
+results, messages, hidden reasoning or secrets. The contract and design are in
+`docs/neo-experience-capture.md`; the code is `experience.py` (stdlib only, also a CLI).
+
+Settings live under `plugins.entries.hermes-bot-harness.settings.experience`:
+
+| Key | Meaning |
+|---|---|
+| `enabled` | `true` arms capture plus the additive observer hooks. Anything else arms nothing |
+| `boards` | Board slugs capture may read and record; defaults to `kanban_board` when omitted |
+| `retention_days` | Age limit, default 180 days |
+| `max_bytes` | Store size cap, default 200 MB per profile, oldest events removed first |
+| `queue_size` | Bounded in-memory submit queue, default 512 |
+
+Capture is lazy: no store or key exists until the first event arrives. Files live in
+`<hermes root>/plugin-data/hermes-bot-harness/<profile>/` (`experience.sqlite3`, `experience.key`,
+mode 0600) and `experience.key` belongs to that profile only. Deleting the key makes every stored
+fingerprint unjoinable (crypto-shred).
+
+Operators read health, prune or delete with the module CLI (the receipt store is not touched):
+
+```sh
+python experience.py health --store <root>/plugin-data/hermes-bot-harness/hermesbot/experience.sqlite3
+python experience.py prune --store <path> --profile hermesbot --retention-days 180 --max-bytes 209715200
+python experience.py delete --store <path> --profile hermesbot --task t_a7431369
+python experience.py delete --store <path> --profile hermesbot --before <epoch seconds>
+```
+
+Health reports stored, deduped, rejected, dropped, failed, saturation, queue depth, events and
+bytes. The same counters persist in the store's `capture_health` row on close and on prune.
+
+Rollback: set `experience.enabled: false` (or remove the setting) and restart the gateway so the
+hooks unregister. Then remove `experience.sqlite3` and `experience.key` for that profile. The PR 1
+hooks, receipts store and Board state stay as they were; the receipt TTL (7 days) and 10k row cap are
+unchanged.
+
 ## Tests
 
 ```sh
@@ -151,7 +191,11 @@ cd Tools/hermes-bot-harness && python -m pytest -q
 ```
 
 The work-routing tests (`tests/test_work_routing.py`) use the Hermes Agent Kanban database and goal
-loop, so the Agent checkout must be importable (`PYTHONPATH=<hermes-agent>`); CI sets it.
+loop, so the Agent checkout must be importable (`PYTHONPATH=<hermes-agent>`); CI sets it. The
+experience tests (`tests/test_experience.py`) use synthetic fixtures only and cover the contract,
+refollowing one execution by refs, duplicate and repeated-attempt handling, cross-profile and
+personal-source taint without content, independent permissions, retention limits, deletion, key
+forget, capture failure and saturation, flag-off registration and rollback against receipts.
 
 The route's tests (`tests/test_runs_route.py`) build a ledger, `state.db` and `jobs.json` in a temporary root in
 the shapes Hermes `eb729a56` writes; they never read `~/.hermes`. They run with pytest alone (a FastAPI stand-in

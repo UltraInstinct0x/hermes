@@ -60,6 +60,8 @@ def side_effect(tool: str) -> str:
 
 
 class BufferedReceipts:
+    experience = None
+
     def __init__(self, path: Path):
         from .receipts import Receipts
 
@@ -95,7 +97,7 @@ class BufferedReceipts:
 
 class Observer:
     def __init__(self, ctx, home: Path, writer: BufferedReceipts, wake_chats: frozenset[tuple],
-                 board: str, board_db: Path | None):
+                 board: str, board_db: Path | None, experience=None):
         from .rules import Rules
 
         self.ctx = ctx
@@ -105,6 +107,7 @@ class Observer:
         self.wake_chats = wake_chats
         self.board = board
         self.board_db = board_db
+        self.experience = experience
         self.observe_autonomy = ctx.get_config("autonomy_observation", False) is True
         self.autonomy_inventory = ctx.get_config("autonomy_inventory", {}) if self.observe_autonomy else {}
 
@@ -160,7 +163,12 @@ class Observer:
 
                 if (run := worker_run(self.board, board_db, os.environ)) is not None:
                     self._receipt("autonomy-run", opaque(session_id), run, "worker-turn")
-            return turn_view(self.home, board_db, PILOT_PROFILE, session_id)
+            view = turn_view(self.home, board_db, PILOT_PROFILE, session_id)
+            if self.experience is not None:
+                contribution = view.get("context") if isinstance(view, dict) else None
+                self.experience.turn(session_id=session_id, turn_id=str(kwargs.get("turn_id") or ""),
+                                     contribution=contribution)
+            return view
 
     def before_api(self, *, session_id="", provider="", model="", request=None, **kwargs):
         from .autonomy import capability_manifest
@@ -203,6 +211,9 @@ class Observer:
 
         self._receipt("rule", opaque(str(session_id or "")),
                       opaque(str(turn_id or ""), str(tool_call_id or ""), rule), provenance)
+        if self.experience is not None:
+            self.experience.rule(rule=rule, provenance=provenance, session_id=session_id, turn_id=turn_id,
+                                 tool_call_id=tool_call_id)
 
     def before_tool(self, *, tool_name="", args=None, session_id="", turn_id="", tool_call_id="", **kwargs):
         self._tool("before", tool_name, session_id, turn_id, tool_call_id)
@@ -213,12 +224,21 @@ class Observer:
     def transform_result(self, *, tool_name="", result=None, session_id="", turn_id="", tool_call_id="",
                          **kwargs):
         if isinstance(tool_name, str):
-            return self.rules.transform_result(tool_name, result, str(session_id or ""), str(turn_id or ""),
-                                               str(tool_call_id or ""))
+            replacement = self.rules.transform_result(tool_name, result, str(session_id or ""),
+                                                      str(turn_id or ""), str(tool_call_id or ""))
+            if self.experience is not None:
+                self.experience.tool_transformed(tool_name=tool_name, result=result, replacement=replacement,
+                                                 session_id=session_id, turn_id=turn_id,
+                                                 tool_call_id=tool_call_id)
+            return replacement
 
     def after_tool(self, *, tool_name="", session_id="", turn_id="", tool_call_id="", status="",
-                   duration_ms=None, **kwargs):
+                   duration_ms=None, args=None, result=None, error_type="", **kwargs):
         self._tool("after", tool_name, session_id, turn_id, tool_call_id, status, duration_ms)
+        if self.experience is not None:
+            self.experience.tool(tool_name=tool_name, args=args, result=result, session_id=session_id,
+                                 turn_id=turn_id, tool_call_id=tool_call_id, status=status,
+                                 duration_ms=duration_ms, error_type=error_type)
 
     def compaction(self, *, session_id="", old_session_id="", kind="", reason="", before_tokens=None,
                    after_tokens=None, messages_removed=None, **kwargs):
@@ -231,6 +251,34 @@ class Observer:
         counts = ":".join(str(min(n, 10**9)) if type(n) is int and n >= 0 else "-"
                           for n in (before_tokens, after_tokens, messages_removed))
         self._receipt("compaction", opaque(str(session_id)), fingerprint, "post-commit:" + counts)
+        if self.experience is not None:
+            self.experience.compaction(session_id=session_id, old_session_id=old_session_id, kind=kind,
+                                       reason=reason, before_tokens=before_tokens, after_tokens=after_tokens,
+                                       messages_removed=messages_removed)
+
+    def after_api(self, **payload):
+        if self.experience is not None:
+            self.experience.api_call(**payload)
+
+    def after_aux(self, **payload):
+        if self.experience is not None:
+            self.experience.aux_call(**payload)
+
+    def approval_response(self, **payload):
+        if self.experience is not None:
+            self.experience.approval_response(**payload)
+
+    def task_updated(self, **payload):
+        if self.experience is not None:
+            self.experience.task_updated(**payload)
+
+    def task_completed(self, **payload):
+        if self.experience is not None:
+            self.experience.task_completed(**payload)
+
+    def task_blocked(self, **payload):
+        if self.experience is not None:
+            self.experience.task_blocked(**payload)
 
 
 def register(ctx):
@@ -268,7 +316,27 @@ def register(ctx):
         board_db = root / "kanban.db" if board == "default" else root / "kanban" / "boards" / board / "kanban.db"
     receipt_path = root / "plugin-data" / "hermes-bot-harness" / profile / "receipts.sqlite3"
     writer = BufferedReceipts(receipt_path)
-    observer = Observer(ctx, home, writer, wake_chats, board if board_db else "", board_db)
+    writer.experience = None
+    experience = None
+    experience_settings = ctx.get_config("experience", {})
+    if isinstance(experience_settings, dict) and experience_settings.get("enabled") is True:
+        from .experience import ExperienceCapture
+
+        configured_boards = experience_settings.get("boards")
+        if not isinstance(configured_boards, list):
+            configured_boards = [board] if isinstance(board, str) else []
+        exp_boards = tuple(dict.fromkeys(
+            item for item in configured_boards
+            if isinstance(item, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", item)))
+        if exp_boards:
+            # Off unless enabled; same profile data dir as receipts, separate store and key.
+            experience = ExperienceCapture(profile=profile, store_path=receipt_path.parent / "experience.sqlite3",
+                                           key_path=receipt_path.parent / "experience.key", root=root,
+                                           boards=exp_boards, settings=experience_settings, env=os.environ)
+            writer.experience = experience
+        else:
+            LOGGER.warning("experience capture enabled without a valid board list; not armed")
+    observer = Observer(ctx, home, writer, wake_chats, board if board_db else "", board_db, experience)
     for name, callback in (
         ("post_gateway_admission", observer.admitted),
         ("pre_llm_call", observer.before_llm),
@@ -280,6 +348,15 @@ def register(ctx):
         ctx.register_hook(name, observer.guard(callback))
     if observer.observe_autonomy:
         ctx.register_hook("pre_api_request", observer.guard(observer.before_api))
+    if experience is not None:
+        for name, callback in (
+            ("post_api_request", observer.after_api),
+            ("post_auxiliary_call", observer.after_aux),
+            ("post_approval_response", observer.approval_response),
+            ("on_kanban_task_updated", observer.task_updated),
+            ("kanban_task_blocked", observer.task_blocked),
+        ):
+            ctx.register_hook(name, observer.guard(callback))
     from .work_routing import WorkRouter, make_handlers, policy_from_settings, record_completion
     from .work_routing import _CONTINUE_SCHEMA, _PROMOTE_SCHEMA
 
@@ -306,11 +383,22 @@ def register(ctx):
             LOGGER.warning("work-routing skill not registered", exc_info=True)
 
         def completed(**payload):
-            record_completion(board=payload.get("board"), task_id=payload.get("task_id"),
-                              run_id=payload.get("run_id"), summary=payload.get("summary"))
+            if policy.enabled:
+                record_completion(board=payload.get("board"), task_id=payload.get("task_id"),
+                                  run_id=payload.get("run_id"), summary=payload.get("summary"))
+            if experience is not None:
+                experience.task_completed(**payload)
 
         ctx.register_hook("kanban_task_completed", observer.guard(completed))
-    ctx.on_unload(writer.close)
+    if experience is not None and not policy.enabled:
+        ctx.register_hook("kanban_task_completed", observer.guard(observer.task_completed))
+
+    def close_all():
+        writer.close()
+        if experience is not None:
+            experience.close()
+
+    ctx.on_unload(close_all)
     writer.thread.start()
     LOGGER.info("shadow observation armed for %s; email=%s; rules=%s", profile,
                 EmailSource.from_config(ctx.get_config("email", {})).status(),

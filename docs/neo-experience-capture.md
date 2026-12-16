@@ -147,15 +147,101 @@ learning_eligibility: excluded   # default; see §6
 
 | Loss | Hook / source | Stored |
 |---|---|---|
-| Per-turn goal verdict | pilot-turn view / goal state after each turn | verdict, turns_used (no reason text) |
-| Task body revisions | `on_kanban_task_updated`, create | body hash at create and each edit |
-| Per-call tokens and context | `post_api_request` | usage buckets, context_length, message_count, finish_reason, duration |
-| Injected context | `pre_llm_call` contributions | source id + hash + size per contribution |
-| Truncation / transformation | `transform_tool_result`, `post_tool_call` | flag + before/after length |
-| Result class | `post_tool_call` `error_type` + result shape | class only |
-| Run → session pair | `owner_admitted` | the id pair, before GC |
-| Revisions | process start | agent git sha, harness version, config fingerprint |
-| Capture health | capture itself | written, deduped, dropped, failed counters |
+| Per-turn goal verdict | `post_auxiliary_call` with `aux_task=goal_judge`, once per physical attempt | verdict enum (`done`, `blocked`, `continue`, `wait`, `unknown`), `parse_ok`, attempt/retry counters, usage; no reason text. `turns_used` is `unknown` because the native goal state is not exposed to a passive hook |
+| Task body revisions | `pre_llm_call` on the worker's first turn, `on_kanban_task_updated` when `body` changed | keyed HMAC fingerprint and character count of the body, plus `occurred_at` from the latest `edited` task event when present. There is no creation hook; the first worker turn captures the initial body before the first edit |
+| Per-call tokens and context | `post_api_request` | usage buckets, `context_length`, `message_count`, `finish_reason`, duration, provider/model, attempt number |
+| Injected context | `pre_llm_call` contribution | source id, keyed fingerprint, character count |
+| Truncation / transformation | `transform_tool_result` (with `post_tool_call` as the before result) | `changed` flag plus before/after character counts and keyed after fingerprint; native truncation flags are not exposed |
+| Result class | `post_tool_call` status, `error_type` and result shape | class only: `ok`, `error`, `empty`, `denied`, `unavailable`, `timeout`, `no_match`, `partial`, `blocked` |
+| Run → session pair | `owner_admitted` task event | the id pair, before GC; missing row is written as `run.bound` with `request_state: unknown` |
+| Revisions | process start / first event | Agent git SHA (env or `gateway_state.json`), harness version from `plugin.yaml`, keyed config fingerprint; unknown when absent |
+| Capture health | capture itself | stored, deduped, rejected, dropped, failed, saturated, queue depth, events, bytes; persisted in `capture_health` and readable by the CLI |
+
+### 5.4 Implementation record (PR 1b)
+
+The rows above keep the plan's proposed-action wording. This section records what PR 1b registers and stores.
+
+The implementation lives in `Tools/hermes-bot-harness/experience.py` (stdlib only, no Hermes import),
+with tests in `Tools/hermes-bot-harness/tests/test_experience.py`. `__init__.py` wires it behind
+`experience.enabled`; `plugin.yaml` moves to 0.6.0; `Box/scripts/deploy-harness-pilot.sh` ships
+`experience.py`. No native file is changed.
+
+- **Flag and config.** `plugins.entries.hermes-bot-harness.settings.experience`:
+  `enabled` (must be `true`; anything else arms nothing), `boards` (list of Board slugs; defaults to
+  `kanban_board`), `retention_days` (default 180), `max_bytes` (default 200 MB), `queue_size`
+  (default 512). Off by default, and the default hook set stays exactly PR 1's six hooks.
+- **Storage.** `<hermes root>/plugin-data/hermes-bot-harness/<profile>/experience.sqlite3` plus
+  `experience.key`, both mode 0600; no file is created until the first event. The receipt store is
+  separate and untouched (7-day TTL, 10 000 rows).
+- **Event contract.** Exact fields: `schema_version` (1), `event_id` (uuid hex), `event_type`,
+  `observed_at`, `occurred_at`, `source`, `source_event_ref`, `profile_ref`, `board_ref`, `task_ref`,
+  `run_ref`, `session_ref`, `turn_ref`, `tool_call_ref`, `parent_event_ref`, `related_event_refs`,
+  `revision_refs`, `evidence_refs`, `source_class`, `derived_from_classes`, `visibility_scope`
+  (`profile`), `permissions`, `learning_eligibility`, `metadata`. Event types: `run.bound`,
+  `task.body.revision`, `llm.call`, `context.injected`, `tool.observed`, `tool.result.transformed`,
+  `context.compaction`, `intervention.shadow`, `intervention.enforce`, `goal.verdict`,
+  `verification`, `task.blocked`, `decision.approval`, `source.used`, `invalidation`,
+  `superseded`.
+- **Validation.** Unknown fields, unknown event types, malformed refs, metadata strings longer
+  than 200 characters or outside a label charset, unsafe labels, a different `profile_ref`,
+  invalid permissions and known secret patterns are rejected before insert. Content-shaped strings
+  (prompt or result bodies) cannot pass the metadata shape; they only ever exist in memory to be
+  fingerprinted or counted. A rejected event is counted, never stored.
+- **Idempotency.** `UNIQUE(source, source_event_ref)`. Worker event refs include the authorized
+  Board, task, run and native turn/session/call ids. API and auxiliary refs include the attempt
+  number (`api_call_count`; `retry_count + 1` for auxiliary) because the native request id is reused
+  across physical retries. Re-ingesting a stored event adds nothing. Two genuine attempts differ in
+  run or attempt id and stay two events.
+- **Fingerprints.** Per-profile HMAC-SHA256 over JSON parts with `experience.key`, 64 hex characters.
+  Used for task body, sanitized arguments, tool results, injected context, approval pattern and
+  request ids, and source provenance. Removing the key makes stored fingerprints unjoinable.
+- **Permissions and learning eligibility.** Each record carries `capture`, `evaluation`,
+  `training_capability`, `training_personal` and `export`; defaults are `capture: allowed`,
+  `export: denied` and unknown (denied) for the three learning purposes. `learning_eligibility`
+  is the comma list of learning purposes that are explicitly `allowed`, else `excluded`.
+  `source.used` records explicitly deny all learning purposes.
+- **Source classes and taint.** v1 stores `board_task` and `task_execution` records. `source.used`
+  may carry `cross_profile_session` or `personal_chat` provenance (class, keyed profile/session/tool
+  references, sizes; never content). A `session_search` result with a hit in another profile emits
+  `source.used` with `cross_profile_session`; an own-profile personal chat hit emits
+  `source.used` with `personal_chat`. Ingest records the class in `run_taints` keyed by
+  `(board, task, run)`, adds it to that run's existing events in the same transaction, and every
+  later event for that run unions it into `derived_from_classes`. Attribution finer than the run is
+  not inferred.
+- **Retention and deletion.** Defaults 180 days and 200 MB per profile, configurable. Prune runs
+  every 64 processed queue items and from the CLI; the byte cap removes the oldest rows first.
+  `delete_events` requires at least one selector (`task_ref`, `run_ref`, `board_ref`, `before`);
+  there is no unguarded profile delete. The CLI checks `--profile` against the store path's parent
+  directory. Deleting events keeps the store usable.
+- **Failure and health.** Hook callbacks only validate a few env keys and enqueue a bounded item;
+  they never open the store or perform I/O. A background thread builds and ingests events. Queue
+  overflow increments `dropped` and raises `saturated`. Build, prune or store errors increment
+  `failed`. `health()` reports both in-memory counters (which survive an unreadable store) and the
+  persisted `capture_health` row (`stored`, `deduped`, `rejected`, `dropped`, `failed`,
+  `saturated`, `events`, `bytes`). On unload the worker flushes remaining queued items and
+  persists its counters best-effort.
+- **Evidence honesty.** `kanban_task_completed` writes a `verification` event with
+  `kind: self_report`, `verifier_class: worker`, `evidence: unknown` and empty `evidence_refs`;
+  the summary is only counted, not stored. `task.blocked` stores a reason class (`judge-blocked`,
+  `not-finalized`, `budget-exhausted`, `other`) and the task's `block_kind`, never the reason text.
+  `decision.approval` stores the observable `choice`, `decided_by`, `surface`, keyed pattern and
+  request fingerprints; it never infers a semantic label from silence and ignores command,
+  description and pattern-key text. `invalidation` and `superseded` require `parent_event_ref`
+  and never modify the original row.
+- **Native check against `eb729a56` and repo `ae69686`.** The hooks used exist and fire with the
+  fields this implementation reads: `post_api_request` (`api_call_count`, `usage`, `context_length`,
+  `message_count`, `finish_reason`, `api_duration`, timestamps), `post_auxiliary_call`
+  (`aux_task`, `api_request_id`, `retry_count`, `api_call_count`, `usage`, `model`, and
+  `response.assistant_message.content` for the judge), `post_approval_response` (`choice`,
+  `decided_by` when present, `surface`, `pattern_key`, `request_id`, context ids when bound),
+  `on_kanban_task_updated` (`changed_fields` names only), `kanban_task_completed` (`summary`),
+  `kanban_task_blocked` (`reason`), plus `pre_llm_call`, `post_tool_call`,
+  `transform_tool_result` and `post_compaction`. Differences from the plan sketch, recorded here
+  and in §5.3: there is no task-creation hook, so the initial body snapshot is taken on the first
+  `pre_llm_call` of the authorized worker session; `turns_used` is not passively exposed; native
+  code does not expose a truncation flag beyond what `transform_tool_result` shows; and the raw
+  auxiliary judge response is not identical to the final operational verdict, so the event stores
+  the attempt's parsed verdict with `parse_ok` and never claims the final accepted verdict.
 
 ## 6 · Privacy and learning eligibility
 
@@ -211,6 +297,8 @@ dataset builder filters on the permission of every class a record carries.
 Measured volume for `hermesbot`: about 455 messages/day (209 tool rows) and about 550 harness receipts/day. An
 ids-and-counts log at about 1 KB per event stays under 1 MB/day per profile. Proposal: keep 180 days with a 200 MB
 cap per profile, oldest first, counted in health; Goku decides the number. Indefinite retention is not assumed.
+PR 1b ships those two numbers as defaults (`experience.retention_days`, `experience.max_bytes`); they are
+configurable per profile and the decision stays open in §10.
 
 ## 8 · Rollout, verification, rollback
 
@@ -223,7 +311,12 @@ PR 1b is not on the PR 2a chain; PR 2a does not wait for it. Autonomy completion
 learning readiness; learning readiness is an optional milestone.
 
 **Rollback:** flag off; delete the profile's capture store and key. PR 1 observation, receipts and all Board state
-are untouched.
+are untouched. Concretely: set `experience.enabled: false` (or remove the setting and restart the gateway so the
+five additive hooks unregister), then remove
+`<hermes root>/plugin-data/hermes-bot-harness/hermesbot/experience.sqlite3` and `experience.key`. The PR 1
+six-hook set, the receipts SQLite file, the 7-day TTL and the 10k cap are unchanged. Selective cleanup before that
+uses `experience.py delete --profile hermesbot --task <id>` (or `--run`, `--board`, `--before`); pruning uses
+`experience.py prune --profile hermesbot`.
 
 ## 9 · Later questions the data should support
 
@@ -241,16 +334,18 @@ personal eligibility, provenance without content for cross-profile sources, tain
 tool-result persistence audit.
 
 Open:
-1. Turning the capture flag on, and for which profiles and Boards (`neo` and `neo-pilot`).
-2. Retention: 180 days / 200 MB per profile, or another number.
-3. Assigning the PR 1b implementation card.
+1. Turning the capture flag on, and for which profiles and Boards (`neo` and `neo-pilot`). PR 1b ships the flag
+   off.
+2. Retention: 180 days / 200 MB per profile, or another number. PR 1b uses these as configurable defaults.
+3. Assigning the PR 1b implementation card: this record implements it; Goku reviews and merges.
 
 ## Appendix · Native inventory (2026-12-16)
 
 Read-only on the Box: schemas, counts, payload keys and config flags. `A:` paths are in Hermes Agent at the installed
-revision `eb729a56`; `N:` paths are in this repo at `origin/neo` `cdd0a602`. "source only" means read in code, not
-observed at runtime. Provenance codes: **U** upstream source, **I** installed revision, **C** enabled in config,
-**R** observed at runtime, **E** verified end to end.
+revision `eb729a56`; `N:` paths are in this repo at `origin/neo` `cdd0a602` (re-checked for PR 1b at `ae69686`:
+the hook names, payload keys and retention constants used in §5.3 and §5.4 match). "source only" means read in
+code, not observed at runtime. Provenance codes: **U** upstream source, **I** installed revision, **C** enabled in
+config, **R** observed at runtime, **E** verified end to end.
 
 ### A.1 Capability matrix
 
