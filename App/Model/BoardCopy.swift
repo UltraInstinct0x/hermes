@@ -179,6 +179,8 @@ enum BoardCopy {
             return (String(localized: "Stopped"), "pause.circle.fill", .neutral)
         case .triage:
             return (BoardColumn(key: "triage", label: "").title, "tray", .neutral)
+        case .review:
+            return (String(localized: "Waiting for your approval"), "checkmark.seal", .neutral)
         }
     }
 

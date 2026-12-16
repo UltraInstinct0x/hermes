@@ -923,8 +923,10 @@ struct NeoAttentionList: View {
             case .stopped(let tries?): String(localized: "Stopped after \(tries) tries")
             case .stopped(nil): String(localized: "Stopped")
             case .triage: String(localized: "Triage")
+            case .review: String(localized: "Waiting for your approval")
             }
-            return Parts(symbol: "exclamationmark.circle", tint: Theme.danger, title: followUp.card.title, kind: kind,
+            return Parts(symbol: followUp.kind == .review ? "checkmark.seal" : "exclamationmark.circle",
+                         tint: followUp.kind == .review ? Theme.warning : Theme.danger, title: followUp.card.title, kind: kind,
                          question: followUp.card.lastFailureError ?? followUp.card.latestSummary ?? "",
                          source: [bot, followUp.boardName ?? followUp.id.board].joined(separator: " · "))
         }

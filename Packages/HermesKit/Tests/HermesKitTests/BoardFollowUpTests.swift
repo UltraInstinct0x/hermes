@@ -36,9 +36,11 @@ struct BoardFollowUpTests {
         #expect(BoardFollowUp.kind(of: card("c", "triage")) == .triage)
         // A question is a `BoardRequest`, not a follow-up; cards moving on their own wait on nobody.
         #expect(BoardFollowUp.kind(of: card("d", "blocked")) == nil)
-        for column in ["todo", "ready", "running", "review", "done"] {
+        for column in ["todo", "ready", "running", "done"] {
             #expect(BoardFollowUp.kind(of: card("e", column)) == nil)
         }
+        // Review waits for a person's Approve (2026-12-16: Needs You never showed it).
+        #expect(BoardFollowUp.kind(of: card("f", "review")) == .review)
     }
 
     @Test func everyBoardsStoppedAndTriageCardsAreListedWithTheBoardsActions() {

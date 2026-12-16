@@ -98,17 +98,29 @@ extension BackendClient {
     @discardableResult
     public func updateBoardCard(
         _ id: String, board: String, column: String? = nil, assignee: String? = nil, priority: Int? = nil,
-        title: String? = nil, body: String? = nil, summary: String? = nil
+        title: String? = nil, body: String? = nil, summary: String? = nil, metadata: [String: JSONValue]? = nil
     ) async throws -> BoardCard? {
         var payload: [String: JSONValue] = [:]
         if let column { payload["status"] = .string(column) }
         if let summary { payload["summary"] = .string(summary) }
+        if let metadata { payload["metadata"] = .object(metadata) }
         if let assignee { payload["assignee"] = .string(assignee) }
         if let priority { payload["priority"] = .number(Double(priority)) }
         if let title { payload["title"] = .string(title) }
         if let body { payload["body"] = .string(body) }
         let json = try await kanban(Self.cardPath(id), method: "PATCH", query: Self.boardQuery(board), body: .object(payload))
         return json["task"].flatMap(BoardCard.init(json:))
+    }
+
+    /// Moves a card to Done the way every Done and Approve in the app does. The card is read first
+    /// so the PR its worker published goes with it (`metadata.published_pr`): a card with a repo
+    /// completion contract is refused without it ("PR acceptance missing"), which is what blocked
+    /// Approve on 2026-12-16. A card with no PR sends no metadata.
+    @discardableResult
+    public func finishBoardCard(_ id: String, board: String, summary: String? = nil) async throws -> BoardCard? {
+        let detail = try? await boardCard(id, board: board)
+        let metadata = detail?.publishedPR.map { ["published_pr": JSONValue.string($0.absoluteString)] }
+        return try await updateBoardCard(id, board: board, column: "done", summary: summary, metadata: metadata)
     }
 
     /// Adds a comment (`POST /tasks/{id}/comments`). Written as the person (`dashboard`).

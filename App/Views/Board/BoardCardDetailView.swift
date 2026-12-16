@@ -12,6 +12,7 @@ struct BoardCardDetailView: View {
     var inInspector = false
 
     @State private var showsAllActivity = false
+    @State private var showsFullDescription = false
     @State private var commentText = ""
     @State private var isApproving = false
     @State private var copiedLink = false
@@ -48,6 +49,7 @@ struct BoardCardDetailView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header(card, state: state)
+                nextStep(card, state: state)
                 switch state {
                 case .running, .stale:
                     assigneeRow(card)
@@ -236,10 +238,7 @@ struct BoardCardDetailView: View {
     private var cellFill: Color { inInspector ? Theme.surface : Theme.groupedCell }
 
     private func textCard(_ text: String) -> some View {
-        Text(text)
-            .font(.body)
-            .foregroundStyle(Theme.primaryText)
-            .textSelection(.enabled)
+        ExpandableText(text: text, markdown: true, lines: 5, tone: .primary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -281,6 +280,7 @@ struct BoardCardDetailView: View {
         section(String(localized: "Latest")) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(detail?.card.latestSummary ?? card.latestSummary ?? String(localized: "Starting…"))
+                    .lineLimit(6)
                     .font(.body)
                     .foregroundStyle(Theme.primaryText)
                     .textSelection(.enabled)
@@ -324,10 +324,99 @@ struct BoardCardDetailView: View {
         }
     }
 
+    /// The description's lead (its objective, else its first part), with the rest folded under
+    /// Full Description: the upper-case section lines read as headings (`BoardCardText`).
     @ViewBuilder
     private func description(_ card: BoardCard) -> some View {
-        if let body = detail?.card.body ?? card.body, !body.isEmpty {
-            section(String(localized: "Description")) { textCard(body) }
+        if let body = detail?.card.body ?? card.body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            section(String(localized: "Description")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if showsFullDescription || !BoardCardText.hasMore(body) {
+                        MarkdownView(text: BoardCardText.markdown(body), tone: .primary)
+                            .textSelection(.enabled)
+                    } else {
+                        Text(linking: BoardCardText.lead(body) ?? body)
+                            .font(.body)
+                            .foregroundStyle(Theme.primaryText)
+                            .lineLimit(4)
+                            .textSelection(.enabled)
+                    }
+                    if BoardCardText.hasMore(body) {
+                        Button(showsFullDescription ? String(localized: "Show Less") : String(localized: "Full Description")) {
+                            withAnimation(Theme.snappy) { showsFullDescription.toggle() }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("board.card.fullDescription")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(cellFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        }
+    }
+
+    /// One line on what happens next, and whose move it is (2026-12-16: the card read as a wall of
+    /// text with no answer to "what do I do here").
+    @ViewBuilder
+    private func nextStep(_ card: BoardCard, state: BoardCardState) -> some View {
+        let who = model.name(of: card.assignee)
+        let step: (text: String, symbol: String, tint: Color)? = {
+            switch state {
+            case .review:
+                let checks = detail?.checks
+                let tail = checks.map { $0.ok ? String(localized: " · checks passed") : String(localized: " · checks didn't pass") } ?? ""
+                return (String(localized: "Waiting for your approval") + tail, "checkmark.seal", Theme.warning)
+            case .needsYou:
+                return (String(localized: "\(who) is waiting for your answer"), "hand.raised", Theme.warning)
+            case .running, .stale:
+                return (String(localized: "\(who) is working on it"), "gearshape.2", Theme.secondaryText)
+            case .gaveUp:
+                return (String(localized: "Stopped. Retry it or mark it done"), "pause.circle", Theme.danger)
+            case .done:
+                return (String(localized: "Done"), "checkmark.circle", Theme.success)
+            case .blocked:
+                return (String(localized: "Blocked. It goes on by itself when this clears"), "pause.circle", Theme.secondaryText)
+            default:
+                if card.column == "triage" {
+                    return (String(localized: "Waiting for your decision: Ready, Done or Archive"), "tray", Theme.warning)
+                }
+                if detail?.stoppedByPerson == true {
+                    return (String(localized: "You stopped it. Move it to Ready to go on"), "stop.circle", Theme.secondaryText)
+                }
+                if let parents = detail?.parentCards.filter({ $0.column != "done" }), !parents.isEmpty {
+                    return (String(localized: "Starts after \(parents.map(\.title).formatted(.list(type: .and)))"), "arrow.triangle.branch", Theme.secondaryText)
+                }
+                return nil
+            }
+        }()
+        if let step {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: step.symbol)
+                    .foregroundStyle(step.tint)
+                    .accessibilityHidden(true)
+                Text(step.text)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.primaryText)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let pr = detail?.publishedPR {
+                    Link(destination: pr) {
+                        Label("PR #\(pr.lastPathComponent)", systemImage: "arrow.up.right")
+                            .labelStyle(.titleAndIcon)
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .accessibilityIdentifier("board.card.nextStepPR")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(cellFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("board.card.nextStep")
         }
     }
 
@@ -538,10 +627,30 @@ struct BoardCardDetailView: View {
         }
     }
 
-    /// Comments and activity in one thread, oldest first, as a chat reads.
+    /// What the timeline shows until All Activity: the moments a person cares about. Claims,
+    /// status moves, edits and links stay under All Activity (2026-12-16: hundreds of them buried
+    /// the few that mattered).
+    private static let keyEvents: Set<String> = [
+        "created", "blocked", "needs_input", "capability", "block_loop_detected", "unblocked",
+        "review_requested", "review_reopened", "changes_requested", "pr_acceptance", "completed",
+        "completion_blocked_empty_result", "completion_blocked_hallucination", "suspected_hallucinated_references",
+        "reclaimed", "crashed", "timed_out", "gave_up", "archived",
+    ]
+
+    /// Comments and activity in one thread, oldest first, as a chat reads. Until All Activity,
+    /// only `keyEvents`, and an event that repeats the one before it (the same PR check refused
+    /// four times) shows once.
     private func timelineItems(_ card: BoardCard) -> [TimelineItem] {
         // A comment shows as its bubble, so its "commented" event would say it twice.
-        let events: [TimelineItem] = (detail?.events ?? []).filter { $0.kind != "commented" }.compactMap { event in
+        var previous: String?
+        let kept = (detail?.events ?? []).filter { $0.kind != "commented" }.filter { event in
+            guard !showsAllActivity else { return true }
+            guard Self.keyEvents.contains(event.kind) else { return false }
+            let signature = event.kind + (event.payload?["ok"]?.boolValue.map { "\($0)" } ?? "")
+            defer { previous = signature }
+            return signature != previous
+        }
+        let events: [TimelineItem] = kept.compactMap { event in
             let who = model.name(of: event.payload?["profile"]?.stringValue ?? card.assignee)
             return BoardActivityLine.line(for: event, who: who, columnTitle: model.columnTitle).map { .event($0, event.createdAt, event.id) }
         }
@@ -562,17 +671,19 @@ struct BoardCardDetailView: View {
     @ViewBuilder
     private func timeline(_ card: BoardCard) -> some View {
         let items = timelineItems(card)
-        let shown = showsAllActivity ? items : Array(items.suffix(12))
+        let shown = showsAllActivity ? items : Array(items.suffix(6))
+        let all = (detail?.events.count ?? 0) + (detail?.comments.count ?? 0)
         if !items.isEmpty {
-            section(String(localized: "Timeline")) {
+            section(String(localized: "Updates")) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if items.count > shown.count {
-                        Button(String(localized: "Show \(items.count - shown.count) Earlier")) {
-                            withAnimation(Theme.snappy) { showsAllActivity = true }
+                    if showsAllActivity || all > shown.count {
+                        Button(showsAllActivity ? String(localized: "Show Only Updates") : String(localized: "All Activity (\(all))")) {
+                            withAnimation(Theme.snappy) { showsAllActivity.toggle() }
                         }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.secondaryText)
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("board.card.allActivity")
                     }
                     ForEach(shown) { item in
                         switch item {
@@ -593,10 +704,17 @@ struct BoardCardDetailView: View {
             Text("\(mine ? String(localized: "You") : model.name(of: comment.author)) · \(BoardCopy.ago(comment.createdAt, now: model.now))")
                 .font(.footnote)
                 .foregroundStyle(Theme.secondaryText)
-            Text(comment.body)
-                .font(.body)
-                .foregroundStyle(mine ? Theme.inkForeground : Theme.primaryText)
-                .textSelection(.enabled)
+            Group {
+                if mine {
+                    Text(comment.body)
+                        .font(.body)
+                        .foregroundStyle(Theme.inkForeground)
+                        .lineLimit(8)
+                        .textSelection(.enabled)
+                } else {
+                    ExpandableText(text: comment.body, markdown: true, lines: 5, tone: .primary)
+                }
+            }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(mine ? Theme.ink : cellFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

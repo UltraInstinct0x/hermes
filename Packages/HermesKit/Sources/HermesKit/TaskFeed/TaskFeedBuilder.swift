@@ -267,6 +267,7 @@ public enum TaskFeedBuilder {
         case .stopped(let tries?): entry.outcome = .failed(String(localized: "Stopped after \(tries) tries"))
         case .stopped(nil): entry.outcome = .note(String(localized: "Stopped"))
         case .triage: entry.outcome = .note(String(localized: "Triage"))
+        case .review: entry.outcome = .note(String(localized: "Waiting for your approval"))
         case nil: break
         }
         return entry

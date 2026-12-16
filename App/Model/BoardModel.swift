@@ -542,8 +542,11 @@ final class BoardModel {
         snapshot.upsert(moved)
         let ok = await perform(String(localized: "Couldn't move it to \(title).")) { client, slug in
             // From Review, Done is an approval and Hermes's own note records it.
-            let summary = column == "done" && card.column != "review" ? BackendClient.markedDoneSummary : nil
-            try await client.updateBoardCard(card.id, board: slug, column: column, summary: summary)
+            if column == "done" {
+                try await client.finishBoardCard(card.id, board: slug, summary: card.column == "review" ? nil : BackendClient.markedDoneSummary)
+            } else {
+                try await client.updateBoardCard(card.id, board: slug, column: column)
+            }
         }
         if !ok { snapshot = previous }
         refreshCards([card.id])
@@ -575,7 +578,7 @@ final class BoardModel {
         approvalRefusals[card.id] = nil
         guard let slug = info?.slug, let client else { return }
         do {
-            try await client.updateBoardCard(card.id, board: slug, column: "done")
+            try await client.finishBoardCard(card.id, board: slug)
             refreshCards([card.id])
         } catch {
             let detail = try? await client.boardCard(card.id, board: slug)
@@ -792,7 +795,9 @@ final class BoardModel {
     func link(to card: BoardCard) -> String {
         var components = URLComponents()
         // The scheme this build answers: Hermes Dev opens its own links, not the App Store app's.
-        #if DEBUG
+        #if HERMES_NEO
+        components.scheme = "hermesneo"
+        #elseif DEBUG
         components.scheme = "hermesapp-dev"
         #else
         components.scheme = "hermesapp"

@@ -511,7 +511,14 @@ struct RootView: View {
     /// opens the project's board on that gateway with the card open. A Board work Live Activity
     /// whose card has no project names its board instead (`board/?card=<id>&board=<slug>`).
     private func openBoardLink(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), PairingLink.acceptedSchemes.contains(scheme), url.host() == "board" else { return false }
+        // Neo registers only `hermesneo`, so its own Copy Link uses that (2026-12-16: card links
+        // opened Home instead of the card).
+        #if HERMES_NEO
+        let schemes = PairingLink.acceptedSchemes.union(["hermesneo"])
+        #else
+        let schemes = PairingLink.acceptedSchemes
+        #endif
+        guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme), url.host() == "board" else { return false }
         let projectID = url.pathComponents.dropFirst().first ?? ""
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let card = items.first(where: { $0.name == "card" })?.value
