@@ -61,7 +61,10 @@ public struct BoardActivityLine: Hashable, Sendable {
         case "completed": return .init(text: String(localized: "Done"), symbol: "checkmark.circle", tone: .good)
         case "completion_blocked_empty_result", "completion_blocked_hallucination", "suspected_hallucinated_references":
             return .init(text: String(localized: "Finishing was refused: the result didn't hold up"), symbol: "exclamationmark.triangle", tone: .bad)
-        case "reclaimed": return .init(text: String(localized: "Stopped, back to Ready"), symbol: "stop.circle")
+        case "reclaimed":
+            // A person's Stop (`manual`) parks the card in Blocked next; other reclaims return it to Ready.
+            if payload?["manual"]?.boolValue == true { return .init(text: String(localized: "Stopped"), symbol: "stop.circle") }
+            return .init(text: String(localized: "Stopped, back to Ready"), symbol: "stop.circle")
         case "stale": return .init(text: String(localized: "\(who) stopped answering"), symbol: "exclamationmark.triangle", tone: .attention)
         case "crashed": return .init(text: String(localized: "The run crashed"), symbol: "exclamationmark.octagon", tone: .bad)
         case "timed_out": return .init(text: String(localized: "The run ran out of time"), symbol: "timer", tone: .bad)

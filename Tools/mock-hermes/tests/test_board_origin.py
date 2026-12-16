@@ -38,6 +38,23 @@ class BoardOrigin(MockCase):
         ours = self.rpc(ws, "session.resume", {"session_id": session, "profile": "default", "omit_messages": True})
         self.assertIn("error", ours)
 
+    def test_stop_parks_a_running_card_in_blocked_with_a_manual_reclaim(self):
+        # The app's Stop: reclaim, then a reason-less block, so the dispatcher cannot claim it again.
+        card = "t_4d90a91c"
+        status, _ = self.call("POST", f"{KANBAN}/tasks/{card}/reclaim?board=hermes-app",
+                              {"reason": "Stopped from the Hermes app"})
+        self.assertEqual(status, 200)
+        status, _ = self.call("PATCH", f"{KANBAN}/tasks/{card}?board=hermes-app", {"status": "blocked"})
+        self.assertEqual(status, 200)
+        detail = self.call("GET", f"{KANBAN}/tasks/{card}?board=hermes-app")[1]
+        self.assertEqual(detail["task"]["status"], "blocked")
+        reclaimed = [e for e in detail["events"] if e["kind"] == "reclaimed"][-1]
+        blocked = [e for e in detail["events"] if e["kind"] == "blocked"][-1]
+        self.assertIs(reclaimed["payload"]["manual"], True)
+        self.assertIsNone(blocked["payload"]["reason"])
+        self.assertLess(reclaimed["id"], blocked["id"])
+        self.assertEqual(detail["runs"][-1]["outcome"], "reclaimed", "the block records no run of its own")
+
     def test_retry_moves_a_stopped_card_back_to_ready(self):
         status, _ = self.call("PATCH", f"{KANBAN}/tasks/t_074be986?board=default", {"status": "ready"})
         self.assertEqual(status, 200)
