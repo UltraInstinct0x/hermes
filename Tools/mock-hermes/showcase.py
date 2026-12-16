@@ -21,6 +21,8 @@ Seeded at startup (needs `--gateway-port`, for the Board, the widgets plugin and
                     (`session_id`) wrote icon-rounded.svg and icon-flat.svg and named their paths, which the Tasks
                     tree and Library list as files and `/api/fs/download` serves.
     Hermes          "Write the 1.3 release notes": blocked `needs_input`, free text only.
+    Hermes          "Check the cache keeps each Bot's chats apart": blocked `needs_input` with a long,
+                    report-like reason, the way a worker that hit a failing check reports it.
 
 Each native request waits a week; answering one finishes its turn with a short reply.
 """
@@ -39,6 +41,7 @@ I = None  # inspector.py
 WAIT = 7 * 86400
 ICON_CARD = "t_1c0a5e11"
 NOTES_CARD = "t_1c0a5e12"
+CHECK_CARD = "t_1c0a5e13"
 ICON_CHAT = "showcase_icon_chat"
 ICON_DIR = "/Users/studio/Code/hermes-site/design/app-icon"
 ICON_FILES = {}  # relative path under the Inspector's project root -> text
@@ -318,6 +321,27 @@ def seed_card_rows():
               summary="Drafted everything but the Watch section.")
     K.emit(notes, "blocked", {"reason": "Should the notes mention the Watch app or keep it for 1.4?",
                               "kind": "needs_input", "recurrences": 1, "source_status": "running"}, at=t - 20 * 60)
+    check = K.new_card("hermes-app", CHECK_CARD, "Check the cache keeps each Bot's chats apart", "blocked",
+                       assignee="default", created=t - 3 * 3600, block_kind="needs_input", workspace_kind="scratch",
+                       body="Run check 6 of the pilot: a worker for one Bot must only read that Bot's chats.")
+    K.add_run(check, status="blocked", started=t - 15 * 60, ended=t - 10 * 60, outcome="blocked",
+              summary="Check 6 failed; proposed a fix and asked which layer takes it.")
+    K.emit(check, "blocked", {"reason": LONG_REASON, "kind": "needs_input", "recurrences": 1,
+                              "source_status": "running"}, at=t - 10 * 60)
+
+
+# A worker's report as a block reason: long, one paragraph, full of paths and names.
+LONG_REASON = (
+    "FAIL: the chat cache does not keep a worker to its own Bot. Pilot fixture t_5d1e: Ada's worker asked "
+    "for chats matching \"release\" in Hermes' store and got count=5, all five from Hermes' chats and none "
+    "from Ada's (the same query on Ada's own store returned 5 of hers). Handler: cache/lookup.py:212-240 "
+    "_reads_confined() returns False at 236 for a standalone worker (serves_routed_bot() False, "
+    "agent/scope.py:81-96; a Board run is not interactive, approval/context.py:90-99), so _open_store "
+    "(244-261, called at 410) opens the other Bot's store. Proposed fix layer: the agent, not a harness "
+    "rule: in _reads_confined(), confine every task whose source is not interactive (Board and other "
+    "workers), not only routed tasks; optional defense in depth in the harness: launch workers with routed "
+    "semantics. Which layer should take the fix?"
+)
 
 
 # ---------------------------------------------------------------- install

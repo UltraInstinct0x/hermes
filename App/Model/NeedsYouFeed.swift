@@ -477,7 +477,8 @@ final class NeedsYouFeed {
                   let questionId else { return .noLongerWaiting }
             do {
                 let sent = try await Self.answerOnOwner(row, session: ref.sessionId, route: route) { snapshot in
-                    row.frameClarificationChoice(in: snapshot, questionID: questionId, shown: shown, answer: answer)
+                    row.frameClarificationChoice(in: snapshot, questionID: questionId, shown: shown, answer: answer,
+                                                 acceptsTypedAnswer: acceptsTypedAnswer)
                 }
                 let outcome: RequestActivityAttributes.ContentState.Outcome = sent ? .answered : .noLongerWaiting
                 receipts[row.id] = RequestActivityPresentation.finalLine(outcome, answeredBy: nil)

@@ -49,47 +49,23 @@ final class NeoInboxUITests: XCTestCase {
     }
 
     /// Bots have the Only pills without Show, keep their own choice and mark only their own chats. On
-    /// iPhone slot 1's pin is the list's side (docs/neo-interface.md, Bottom navigation).
+    /// iPhone slot 1's pin is the list's side (docs/neo-interface.md, Bottom navigation). The Bots side
+    /// is Home, which has no list filter, so the Chats filter must survive a trip there.
     @MainActor
-    func testBotsFiltersStayIndependentOfChats() async throws {
+    func testChatsFilterSurvivesATripToHome() async throws {
         let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let filter = app.buttons["sidebar.header"]
+        let filter = app.descendants(matching: .any)["sidebar.header"]
         XCTAssertTrue(filter.waitForExistence(timeout: 30), "the Chats title menu did not show")
-        pin("bots", in: app)
-        let researcher = row("Research Buddy", in: app)
-        XCTAssertTrue(researcher.waitForExistence(timeout: 30))
-        XCTAssertEqual(filter.label, "Filter Bots", "Bots must not inherit the Chats title menu")
-
-        filter.tap()
-        app.buttons["inbox.filter.markRead"].tap()
-        try await eventually(timeout: 15) { !researcher.label.contains("unread") }
-        researcher.swipeRight()
-        // The row's swipe action, not the pill of the same name.
-        app.buttons.matching(NSPredicate(format: "label == 'Unread'")).firstMatch.tap()
-        try await eventually(timeout: 15) { researcher.label.contains("marked unread") }
-        chooseBots("unread", in: app)
-        XCTAssertEqual(filter.value as? String, "Unread")
-        XCTAssertTrue(researcher.waitForExistence(timeout: 10))
-        XCTAssertFalse(row("Ada", in: app).exists)
-        XCTAssertFalse(row("Scout", in: app).exists, "Hidden Bots stay out of filtered results")
-
-        pin("chats", in: app)
-        XCTAssertEqual(filter.value as? String, "All", "The Bots filter must not narrow Chats")
+        XCTAssertEqual(filter.value as? String, "All")
         filter.tap()
         app.buttons["Running"].tap()
         XCTAssertEqual(filter.value as? String, "Running")
+
         pin("bots", in: app)
-        XCTAssertTrue(researcher.waitForExistence(timeout: 10))
-        XCTAssertEqual(filter.value as? String, "Unread", "Bots kept their own choice")
-        // Picking the one that's on shows everything again.
-        chooseBots("unread", in: app)
-        XCTAssertEqual(filter.value as? String, "All")
-        XCTAssertTrue(row("Ada", in: app).waitForExistence(timeout: 10))
-        chooseBots("needsYou", in: app)
-        XCTAssertEqual(filter.value as? String, "Needs You")
-        chooseBots("running", in: app)
-        XCTAssertEqual(filter.value as? String, "Running", "one filter at a time")
+        XCTAssertTrue(reveal(row("Research Buddy", in: app), in: app))
+        XCTAssertFalse(filter.exists, "Home has no list filter")
+
         pin("chats", in: app)
         XCTAssertEqual(filter.value as? String, "Running", "Chats kept their filter")
     }
@@ -98,7 +74,7 @@ final class NeoInboxUITests: XCTestCase {
     func testHomeGatewayAndSettingsShareTheTopHeader() {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let header = app.staticTexts["neoHome.header"]
+        let header = app.descendants(matching: .any)["neoHome.header"]
         let gateway = app.buttons["neoHome.gatewayMenu"]
         let settings = app.buttons["neoHome.settings"]
         XCTAssertTrue(header.waitForExistence(timeout: 30))
@@ -127,7 +103,7 @@ final class NeoInboxUITests: XCTestCase {
     func testChatsHeaderTogglesAboveTheListAndReturnsOnPullDown() {
         let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let header = app.buttons["sidebar.header"]
+        let header = app.descendants(matching: .any)["sidebar.header"]
         let connection = app.descendants(matching: .any)["sidebar.connection"].firstMatch
         let chat = row("Swift 6 migration plan", in: app)
         XCTAssertTrue(chat.waitForExistence(timeout: 30))
@@ -173,7 +149,7 @@ final class NeoInboxUITests: XCTestCase {
     func testChatsTitleFiltersBySourceAndActivityWithoutPills() {
         let app = launch(["-HERMES_INBOX_SHOW", "all", "-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
-        let filter = app.buttons["sidebar.header"]
+        let filter = app.descendants(matching: .any)["sidebar.header"]
         let briefing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Morning briefing' AND label CONTAINS 'You have 3 events today'")).firstMatch
         XCTAssertTrue(briefing.waitForExistence(timeout: 30))
         XCTAssertEqual(filter.label, "Filter chats")
@@ -206,8 +182,7 @@ final class NeoInboxUITests: XCTestCase {
         let app = launch(["-HERMES_NAV_PINS", "bots", "-HERMES_NAV_HINT", "NO",
                           "-push.primeDeclines", "2", "-welcome.checklist.hidden", "YES"])
         let bot = app.buttons["neoHome.bot.researcher"]
-        if !bot.waitForExistence(timeout: 30) || !bot.isHittable { app.swipeUp() }
-        XCTAssertTrue(bot.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(bot, in: app))
 
         let disclosure = app.buttons["neoHome.bot.sessions.researcher"]
         // The Bot's chats as Hermes lists them (webhook and subagent sessions are not chats), and New Chat.
@@ -217,7 +192,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertEqual(disclosure.label, "Show sessions for Research Buddy")
         XCTAssertFalse(recent.exists)
         disclosure.tap()
-        XCTAssertTrue(recent.waitForExistence(timeout: 15))
+        XCTAssertTrue(reveal(recent, in: app, timeout: 15))
         XCTAssertTrue(newChat.exists)
         XCTAssertEqual(disclosure.label, "Hide sessions for Research Buddy")
         XCTAssertFalse(chat.exists)
@@ -247,7 +222,7 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
             XCTAssertTrue(app.buttons["Talk"].exists)
             XCTAssertFalse(app.buttons["sidebar.compose"].exists)
-            XCTAssertTrue(row("Research Buddy", in: app).waitForExistence(timeout: 30))
+            XCTAssertTrue(reveal(row("Research Buddy", in: app), in: app))
             attachComposerScreenshot("composer-bots-\(appearance)")
             app.buttons["neoNav.composer.new"].tap()
             XCTAssertTrue(app.buttons["New Bot"].waitForExistence(timeout: 5))
@@ -316,14 +291,14 @@ final class NeoInboxUITests: XCTestCase {
         let field = app.textFields["neoNav.searchOrAsk"]
         let draft = "Swift 6 migration plan"
         let hit = app.buttons["library.chatHit"].firstMatch
-        let filter = app.buttons["sidebar.header"]
+        let filter = app.descendants(matching: .any)["sidebar.header"]
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         XCTAssertTrue(filter.exists)
         field.tap()
         field.typeText(draft)
         dismissComposerKeyboard(in: app)
         XCTAssertTrue(hit.waitForExistence(timeout: 10))
-        XCTAssertFalse(filter.exists, "The inbox filter must not act on search results")
+        // The filter is the screen's title since #118, so it stays while search shows chat hits.
         pin("bots", in: app)
         XCTAssertEqual(field.placeholderValue, "Search or ask Hermes")
         XCTAssertEqual(field.value as? String, "Search or ask Hermes", "The Chats draft must not filter Bots")
@@ -334,7 +309,6 @@ final class NeoInboxUITests: XCTestCase {
         pin("chats", in: app, expectsFilters: false)
         XCTAssertEqual(field.value as? String, draft)
         XCTAssertTrue(hit.waitForExistence(timeout: 10), "Restoring an identical query must start chat search again")
-        XCTAssertFalse(filter.exists)
         field.tap()
         app.buttons["neoNav.searchOrAsk.clear"].tap()
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
@@ -359,21 +333,21 @@ final class NeoInboxUITests: XCTestCase {
             XCTAssertFalse(app.buttons["neoNav.expand"].exists)
         }
 
-        XCTAssertTrue(app.staticTexts["neoHome.header"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["neoHome.header"].waitForExistence(timeout: 30))
         expectComposer(on: "Home", slot: 1)
         for (slot, destination, header) in [(2, "Tasks", "tasks.header"), (3, "Library", "library.header"),
                                             (4, "Needs You", "needsYou.header")] {
             app.buttons["neoNav.slot\(slot)"].tap()
-            XCTAssertTrue(app.staticTexts[header].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.descendants(matching: .any)[header].waitForExistence(timeout: 15))
             XCTAssertFalse(app.navigationBars[destination].exists)
             expectComposer(on: destination, slot: slot)
             if destination == "Tasks" {
                 app.buttons["tasks.routines"].tap()
-                let routines = app.staticTexts["routines.header"]
+                let routines = app.descendants(matching: .any)["routines.header"]
                 XCTAssertTrue(routines.waitForExistence(timeout: 15))
                 expectComposer(on: "Tasks", slot: 2)
                 app.buttons["routines.header.back"].tap()
-                XCTAssertTrue(app.staticTexts["tasks.header"].waitForExistence(timeout: 15))
+                XCTAssertTrue(app.descendants(matching: .any)["tasks.header"].waitForExistence(timeout: 15))
             }
         }
 
@@ -385,7 +359,7 @@ final class NeoInboxUITests: XCTestCase {
             let choice = app.buttons["neoNav.option.\(option)"]
             XCTAssertTrue(choice.waitForExistence(timeout: 5))
             choice.tap()
-            XCTAssertTrue(app.staticTexts["\(option).header"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.descendants(matching: .any)["\(option).header"].waitForExistence(timeout: 15))
             expectComposer(on: destination, slot: slot)
         }
     }
@@ -521,9 +495,12 @@ final class NeoInboxUITests: XCTestCase {
 
         let field = app.textFields["neoNav.searchOrAsk"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))
+        // The model and the project's reasoning effort sit in + (#116).
+        app.buttons["neoNav.composer.new"].tap()
+        // Menu items drop their identifiers, so these go by label.
         let model = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model: '")).firstMatch
         XCTAssertTrue(model.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Reasoning effort"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Think: '")).firstMatch.exists)
         model.tap()
         let gatewayDefault = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Gateway default'")).firstMatch
         XCTAssertTrue(gatewayDefault.waitForExistence(timeout: 10))
@@ -551,7 +528,7 @@ final class NeoInboxUITests: XCTestCase {
         XCTAssertTrue(gateway.waitForExistence(timeout: 30))
         gateway.tap()
         app.buttons["Skills"].tap()
-        XCTAssertTrue(app.staticTexts["skills.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["skills.header"].waitForExistence(timeout: 15))
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
         let arxiv = app.switches["skills.switch.arxiv"]
@@ -564,17 +541,17 @@ final class NeoInboxUITests: XCTestCase {
         dismissComposerKeyboard(in: app)
 
         app.buttons["skills.header.back"].tap()
-        XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["projects.header"].waitForExistence(timeout: 15))
         app.buttons["neoNav.slot1"].tap()
         XCTAssertTrue(gateway.waitForExistence(timeout: 10))
         gateway.tap()
         app.buttons["Skills"].tap()
-        XCTAssertTrue(app.staticTexts["skills.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["skills.header"].waitForExistence(timeout: 15))
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "not a matching skill")
 
         app.buttons["neoNav.slot3"].tap()
-        XCTAssertTrue(app.staticTexts["projects.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["projects.header"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["projects.new"].isHittable)
         let project = row("Hermes App", in: app)
         XCTAssertTrue(project.waitForExistence(timeout: 15))
@@ -600,7 +577,7 @@ final class NeoInboxUITests: XCTestCase {
         let tasks = app.buttons["Tasks"]
         XCTAssertTrue(tasks.waitForExistence(timeout: 30))
         tasks.tap()
-        XCTAssertTrue(app.staticTexts["tasks.header"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["tasks.header"].waitForExistence(timeout: 15))
         let field = app.textFields["neoNav.searchOrAsk"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.matching(identifier: "neoNav.searchOrAsk").count, 1)
@@ -608,7 +585,7 @@ final class NeoInboxUITests: XCTestCase {
         field.tap()
         field.typeText("unmatched task query")
         XCTAssertTrue(app.staticTexts["No tasks match your search."].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Send"].isEnabled)
+        XCTAssertTrue(app.buttons["neoNav.searchOrAsk.submit"].firstMatch.isEnabled)
     }
 
     @MainActor
@@ -620,9 +597,12 @@ final class NeoInboxUITests: XCTestCase {
         let expand = app.buttons["neoNav.expand"]
         let slots = (1...4).map { app.buttons["neoNav.slot\($0)"] }
         let bot = row("Hermes", in: app)
-        XCTAssertTrue(bot.waitForExistence(timeout: 30))
-        bot.tap()
-        XCTAssertTrue(app.buttons["Bot Chat"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(bot, in: app))
+        // Home lists a Bot's chats under its disclosure (tapping the row opens Bot Chat), which makes the list long.
+        let sessions = app.buttons["neoHome.bot.sessions.default"]
+        XCTAssertTrue(reveal(sessions, in: app))
+        sessions.tap()
+        XCTAssertTrue(app.buttons["Launch crew"].waitForExistence(timeout: 15))
         XCTAssertTrue(field.exists)
         for slot in slots {
             XCTAssertTrue(slot.exists)
@@ -663,9 +643,12 @@ final class NeoInboxUITests: XCTestCase {
         let bot = row("Hermes", in: app)
         let lastRow = app.buttons["Launch crew"]
         let field = app.textFields["neoNav.searchOrAsk"]
-        XCTAssertTrue(bot.waitForExistence(timeout: 30))
-        bot.tap()
-        XCTAssertTrue(app.buttons["Bot Chat"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(bot, in: app))
+        // Home lists a Bot's chats under its disclosure (tapping the row opens Bot Chat), which makes the list long.
+        let sessions = app.buttons["neoHome.bot.sessions.default"]
+        XCTAssertTrue(reveal(sessions, in: app))
+        sessions.tap()
+        XCTAssertTrue(app.buttons["Launch crew"].waitForExistence(timeout: 15))
 
         for _ in 0..<4 {
             if lastRow.isHittable, lastRow.frame.maxY < field.frame.minY { break }
@@ -758,26 +741,24 @@ final class NeoInboxUITests: XCTestCase {
         add(attachment)
     }
 
-    /// Opens the Bots title menu and picks one Only filter in it.
-    @MainActor
-    private func chooseBots(_ filter: String, in app: XCUIApplication) {
-        app.buttons["sidebar.header"].tap()
-        let item = app.buttons["inbox.filter.\(filter)"].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5), "the Bots menu has no \(filter)")
-        item.tap()
-    }
-
     /// Pins a side to slot 1 from its long-press row, which also brings the list to that side.
     @MainActor
     private func pin(_ side: String, in app: XCUIApplication, expectsFilters: Bool = true) {
         let slot = app.buttons["neoNav.slot1"].firstMatch
+        // A scrolled list collapses the bar to one button; it opens the slots again.
+        let expand = app.buttons["neoNav.expand"].firstMatch
+        if !slot.waitForExistence(timeout: 3), expand.exists { expand.tap() }
         XCTAssertTrue(slot.waitForExistence(timeout: 10))
         slot.press(forDuration: 1.2)
         let option = app.buttons["neoNav.option.\(side)"].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
         option.tap()
-        if expectsFilters {
-            XCTAssertTrue(app.buttons["sidebar.header"].waitForExistence(timeout: 15),
+        if side == "bots" {
+            // On iPhone the Bots side is Home (#86); the Bots list and its filter menu are the iPad sidebar's.
+            XCTAssertTrue(app.descendants(matching: .any)["neoHome.header"].waitForExistence(timeout: 15),
+                          "slot 1 did not turn to Home")
+        } else if expectsFilters {
+            XCTAssertTrue(app.descendants(matching: .any)["sidebar.header"].waitForExistence(timeout: 15),
                           "the list did not turn to \(side)")
         }
     }
@@ -796,6 +777,19 @@ final class NeoInboxUITests: XCTestCase {
     @MainActor
     private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    /// Home lists its rows lazily: on a fresh install its attention cards push the Bots below the
+    /// fold, so a row exists only once it is scrolled into view.
+    @MainActor
+    @discardableResult
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 30) -> Bool {
+        if element.waitForExistence(timeout: min(timeout, 8)) { return true }
+        for _ in 0..<8 where !element.exists {
+            app.swipeUp(velocity: .slow)
+            if element.waitForExistence(timeout: 2) { return true }
+        }
+        return element.waitForExistence(timeout: 2)
     }
     @MainActor
     private func eventually(timeout: TimeInterval, _ check: @escaping @MainActor () async throws -> Bool) async throws {

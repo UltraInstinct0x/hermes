@@ -417,6 +417,10 @@ struct NeoAsk: Identifiable {
 struct NeoAskDock: View {
     let ask: NeoAsk
     @State private var sending: String?
+    /// A long question (a worker's report as a Board block reason) shows its first lines until
+    /// Show More, then scrolls inside a capped height, so the card never pushes the screen and the
+    /// field under it out of view.
+    @State private var questionExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -476,11 +480,7 @@ struct NeoAskDock: View {
                     iconButton("Not Now", "xmark", action: close)
                 }
             }
-            Text(ask.question)
-                .font(.body)
-                .foregroundStyle(Theme.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            question
             if let preview = ask.preview {
                 preview
             }
@@ -519,10 +519,53 @@ struct NeoAskDock: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Opaque under the glass: over a busy list the bare glass let the rows show through the words.
+        .background(Theme.surfaceRaised, in: .rect(cornerRadius: 22))
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askDock")
+    }
+
+    /// Lines a collapsed question shows; past them Show More opens a scroll capped at
+    /// `expandedHeight`.
+    private static let collapsedLines = 4
+    private static let expandedHeight: CGFloat = 220
+
+    private var isLongQuestion: Bool {
+        ask.question.count > 160 || ask.question.split(separator: "\n").count > Self.collapsedLines
+    }
+
+    @ViewBuilder private var question: some View {
+        let text = Text(ask.question)
+            .font(.body)
+            .foregroundStyle(Theme.primaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        if !isLongQuestion {
+            text.fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                if questionExpanded {
+                    ScrollView {
+                        text.fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: Self.expandedHeight)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .accessibilityIdentifier("askDock.question")
+                } else {
+                    text.lineLimit(Self.collapsedLines)
+                        .accessibilityIdentifier("askDock.question")
+                }
+                Button(questionExpanded ? "Show Less" : "Show More") {
+                    withAnimation(Theme.snappy) { questionExpanded.toggle() }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.link)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("askDock.more")
+            }
+        }
     }
 
     private func iconButton(_ label: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {

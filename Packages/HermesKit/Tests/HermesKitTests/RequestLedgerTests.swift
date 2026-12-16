@@ -306,6 +306,13 @@ import Testing
         #expect(row.frameClarificationChoice(in: try resume("stored", "srq-other"),
                                              questionID: "region", shown: "Which region?", answer: "EU") == nil)
         #expect(row.frameClarificationChoice(in: snapshot, questionID: "region", shown: "Which region?", answer: "") == nil)
+        // A typed answer goes only when the Composer sent it, and never empty.
+        #expect(row.frameClarificationChoice(in: snapshot, questionID: "region", shown: "Which region?", answer: "Asia") == nil)
+        #expect(row.frameClarificationChoice(in: snapshot, questionID: "region", shown: "Which region?", answer: "Asia",
+                                             acceptsTypedAnswer: true)
+            == .object(["answers": .object(["region": .string("Asia")])]))
+        #expect(row.frameClarificationChoice(in: snapshot, questionID: "region", shown: "Which region?", answer: "  ",
+                                             acceptsTypedAnswer: true) == nil)
     }
 
     private actor Gateway {

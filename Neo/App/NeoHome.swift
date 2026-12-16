@@ -101,6 +101,8 @@ struct NeoHome: View {
         }
         .background(Theme.canvas)
         .navigationTitle("Home")
+        // `.contain` keeps every child's own identifier (the header, rows, the Composer's field).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("neoHome")
         .onChange(of: searching) { _, searching in
             if !searching { collapsedWhileSearching.removeAll() }
@@ -711,6 +713,7 @@ struct NeoAttentionList: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("attention")
         // Answered elsewhere (its sheet, the Watch, another device): put the dock away.
         .onChange(of: items.map(\.id)) { _, ids in

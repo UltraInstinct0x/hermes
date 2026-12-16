@@ -111,6 +111,7 @@ struct RoutineBoardScreen: View {
         .background(Theme.canvas)
         .navigationTitle("Routines")
         .neoPlaceScroll("routines.\(workspace.id)")
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("routines.content")
         .toolbar {
             #if os(macOS)

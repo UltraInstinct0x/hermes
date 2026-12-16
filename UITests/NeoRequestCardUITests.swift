@@ -1,5 +1,9 @@
 import XCTest
 
+/// Needs You and request cards against the mock with Hermes's session authority, which native
+/// prompts and the request ledger need:
+/// `python3 -I Tools/mock-hermes/backend.py --port 19119 --gateway-port 18642 --hermes-version 0.23.4 --session-authority`.
+/// Fixtures that say "older" still ask with server requests there.
 final class NeoRequestCardUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -14,7 +18,7 @@ final class NeoRequestCardUITests: XCTestCase {
         app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
 
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["needsYou.header"].waitForExistence(timeout: 10))
     }
 
     /// A chat that won't resume keeps its source unchecked; the note names the source and the count,
@@ -26,7 +30,7 @@ final class NeoRequestCardUITests: XCTestCase {
         for appearance in ["light", "dark"] {
             let app = try await launch(["-appearance", appearance])
             app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
-            XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.descendants(matching: .any)["needsYou.header"].waitForExistence(timeout: 20))
             let note = app.descendants(matching: .any)["needsYou.uncheckedSources"].firstMatch
             XCTAssertTrue(note.waitForExistence(timeout: 60))
             XCTAssertTrue(note.label.contains("mock-gateway · default: 1 chat couldn't be checked"), note.label)
@@ -59,17 +63,21 @@ final class NeoRequestCardUITests: XCTestCase {
         }
         XCTAssertTrue(hub.waitForExistence(timeout: 25))
         hub.tap()
-        XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 10))
-        let approval = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Approval'")).firstMatch
-        let question = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS 'Question'")).firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)["needsYou.header"].waitForExistence(timeout: 10))
+        let approval = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS[c] 'Approval'")).firstMatch
+        let question = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.expand' AND label CONTAINS[c] 'Question'")).firstMatch
+        // The newest request opens on its own; the other one stays collapsed behind needsYou.expand.
+        let pendingQuestion = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'needsYou.request' AND label == 'Release question'")).firstMatch
         XCTAssertTrue(approval.waitForExistence(timeout: 25))
-        XCTAssertTrue(question.waitForExistence(timeout: 25))
-        question.tap()
+        XCTAssertTrue(pendingQuestion.waitForExistence(timeout: 25))
+        // Open the question unless it already opened on its own (a second tap would close it).
+        if question.exists, question.value as? String != "Expanded" { question.tap() }
         let choice = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.choice' AND label BEGINSWITH '1 with breakfast'")).firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 25))
         if !choice.isHittable { app.swipeUp() }
         choice.tap()
-        XCTAssertTrue(question.waitForNonExistence(timeout: 25))
+        XCTAssertTrue(pendingQuestion.waitForNonExistence(timeout: 25))
         XCTAssertFalse(choice.exists)
         XCTAssertTrue(approval.exists)
         let settled = app.descendants(matching: .any)["needsYou.settled"].firstMatch
@@ -134,7 +142,7 @@ final class NeoRequestCardUITests: XCTestCase {
             XCTAssertEqual(blocked, 200)
             let app = try await launch(["-appearance", appearance])
             app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
-            XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.descendants(matching: .any)["needsYou.header"].waitForExistence(timeout: 20))
             let expand = app.buttons.matching(NSPredicate(format: "identifier == 'needsYou.boardExpand' AND label CONTAINS 'Write the App Store listing'")).firstMatch
             XCTAssertTrue(expand.waitForExistence(timeout: 60))
             XCTAssertTrue(expand.label.contains("Which App Store category"), expand.label)
@@ -187,8 +195,9 @@ final class NeoRequestCardUITests: XCTestCase {
 
     @MainActor
     func testAnsweringInBotChatKeepsAReceiptWithoutOpeningTheHubFirst() async throws {
+        // "older": a server-request clarify, which the ledger lists under the Bot's profile.
         let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE",
-                                    "clarify dose", "-HERMES_SEND_HERE_AFTER", "4"])
+                                    "clarify dose older", "-HERMES_SEND_HERE_AFTER", "4"])
         let request = app.descendants(matching: .any)["requestCard"].firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 60))
         let ledger = try await federatedLedger()
@@ -227,7 +236,7 @@ final class NeoRequestCardUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["All caught up"].exists)
         waitingGroup.tap()
         XCTAssertTrue(approval.waitForExistence(timeout: 15))
-        app.buttons["Deny"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Deny'")).firstMatch.tap()
         XCTAssertTrue(approval.waitForNonExistence(timeout: 15))
     }
 
@@ -282,6 +291,11 @@ final class NeoRequestCardUITests: XCTestCase {
         let ledger = try await federatedLedger()
         XCTAssertEqual(ledger["open"]?.count, 0)
         XCTAssertEqual(ledger["recent"]?.count, 0)
+        // Board cards wait in Needs You too: finish the mock Board's waiting ones, and reseed after.
+        for card in ["t_8f31c4e8", "t_0c2be6f1", "t_074be986"] {
+            let done = try await mock("kanban/act", ["card": card, "action": "complete"])
+            XCTAssertEqual(done, 200)
+        }
 
         for size in ["AccessibilityMedium", "AccessibilityLarge", "AccessibilityExtraLarge",
                      "AccessibilityExtraExtraLarge", "AccessibilityExtraExtraExtraLarge"] {
@@ -308,6 +322,8 @@ final class NeoRequestCardUITests: XCTestCase {
                 app.terminate()
             }
         }
+        let reseeded = try await mock("kanban/reset", [:])
+        XCTAssertEqual(reseeded, 200)
     }
 
     @MainActor
@@ -416,16 +432,15 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
-    func testNeedsYouClarifyChoiceAnswersOnlySelectedProfileInHubAndBots() async throws {
-        for bots in [false, true] {
+    /// On iPhone Needs You is the hub; the Bots list (and its Needs You filter) is the iPad sidebar's (#86).
+    func testNeedsYouClarifyChoiceAnswersOnlySelectedProfileInHub() async throws {
+        do {
             let sessions = try await seedNeedsYouRequests([
                 ("ops", "Build question", "clarify dose"), ("writer", "Release question", "clarify dose"),
             ])
-            let app = try await showNeedsYou(bots: bots)
-            let selected = bots ? app.cells.containing(.staticText, identifier: "Release question").firstMatch
-                : requestCard("Release question", in: app)
-            let other = bots ? app.cells.containing(.staticText, identifier: "Build question").firstMatch
-                : requestCard("Build question", in: app)
+            let app = try await showNeedsYou()
+            let selected = requestCard("Release question", in: app)
+            let other = requestCard("Build question", in: app)
             XCTAssertTrue(selected.buttons["needsYou.expand"].waitForExistence(timeout: 25))
             if selected.buttons["needsYou.expand"].value as? String == "Expanded" { selected.buttons["needsYou.expand"].tap() }
             XCTAssertFalse(selected.buttons["needsYou.choice"].exists)
@@ -448,46 +463,35 @@ final class NeoRequestCardUITests: XCTestCase {
         }
     }
 
+    /// On iPhone a typed answer goes through the Composer (Answer docks the question above it), for
+    /// the server-request and the native clarify alike, and the answered card leaves Needs You.
     @MainActor
-    func testNeedsYouClarifyCustomAnswerOpensOwningChat() async throws {
+    func testNeedsYouClarifyCustomAnswerGoesThroughTheComposer() async throws {
         for native in [false, true] {
             let message = native ? "native clarify" : "clarify dose"
-            _ = try await seedNeedsYouRequests([("writer", "Release question", message)], native: native)
-            let app = try await showNeedsYou(bots: true)
-            let card = app.cells.containing(.staticText, identifier: "Release question").firstMatch
-            XCTAssertTrue(card.buttons["needsYou.expand"].waitForExistence(timeout: 25))
-            card.buttons["needsYou.expand"].tap()
-            XCTAssertTrue(card.buttons["needsYou.typeAnswer"].waitForExistence(timeout: 25))
-            card.buttons["needsYou.typeAnswer"].tap()
-            XCTAssertTrue(card.waitForNonExistence(timeout: 15))
-            let request = app.descendants(matching: .any)["requestCard"].firstMatch
-            let nativeWeekly = app.buttons["Weekly"].firstMatch
-            let nativeMonthly = app.buttons["Monthly"].firstMatch
-            if native {
-                // A native ledger overlay mounts ClarifyCard directly, without RequestCard's identifier.
-                XCTAssertTrue(nativeWeekly.waitForExistence(timeout: 20))
-                XCTAssertTrue(nativeMonthly.exists)
-                XCTAssertTrue(app.staticTexts["Which report should I open?"].exists)
-            } else {
-                XCTAssertTrue(request.waitForExistence(timeout: 20))
-                XCTAssertTrue(element(app, "label CONTAINS 'Release question'").exists)
+            let sessions = try await seedNeedsYouRequests([("writer", "Release question", message)], native: native)
+            let app = try await showNeedsYou()
+            let card = requestCard("Release question", in: app)
+            expandRequest(card)
+            let answer = app.buttons["needsYou.answer"].firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 25))
+            if !answer.isHittable { app.swipeUp() }
+            answer.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["askStrip"].firstMatch.waitForExistence(timeout: 5))
+            let field = app.textFields["neoNav.searchOrAsk"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            field.typeText("With lunch")
+            app.buttons["neoNav.searchOrAsk.submit"].firstMatch.tap()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 30), "the answered card must leave Needs You")
+            var stillOpen = true
+            for _ in 0..<20 where stillOpen {
+                let ledger = try await federatedLedger()
+                stillOpen = ledger["open"]?.contains { ($0["session_id"] as? String) == sessions["writer"] } == true
+                if stillOpen { try await Task.sleep(for: .seconds(1)) }
             }
-            try type(app, "With lunch")
-            app.buttons["Send answer"].tap()
-            XCTAssertTrue(request.waitForNonExistence(timeout: 15), "No actionable session copy may remain after the ledger card is answered")
-            if native {
-                XCTAssertTrue(nativeWeekly.waitForNonExistence(timeout: 15))
-                XCTAssertFalse(nativeMonthly.exists)
-                XCTAssertTrue(element(app, "label CONTAINS 'You answered: With lunch'").waitForExistence(timeout: 15))
-                XCTAssertFalse(request.exists)
-                XCTAssertFalse(nativeWeekly.exists)
-                XCTAssertFalse(nativeMonthly.exists)
-            }
+            XCTAssertFalse(stillOpen, "the ledger must settle the answered request")
             app.terminate()
-            let refreshed = try await showNeedsYou(bots: true)
-            XCTAssertTrue(refreshed.descendants(matching: .any)["bots.filter.empty"].firstMatch.waitForExistence(timeout: 25))
-            XCTAssertFalse(refreshed.buttons["needsYou.typeAnswer"].exists)
-            refreshed.terminate()
         }
     }
 
@@ -587,7 +591,8 @@ final class NeoRequestCardUITests: XCTestCase {
     @MainActor
     private func requestCard(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "needsYou.pending")
-            .containing(NSPredicate(format: "identifier == 'needsYou.source' AND label CONTAINS %@", title)).firstMatch
+            // A waiting card names its chat in Home's header (`needsYou.request`), an earlier one in its source line.
+            .containing(NSPredicate(format: "(identifier == 'needsYou.request' OR identifier == 'needsYou.source') AND label CONTAINS %@", title)).firstMatch
     }
 
     @MainActor
@@ -598,28 +603,10 @@ final class NeoRequestCardUITests: XCTestCase {
     }
 
     @MainActor
-    private func showNeedsYou(_ arguments: [String] = [], bots: Bool = false) async throws -> XCUIApplication {
+    private func showNeedsYou(_ arguments: [String] = []) async throws -> XCUIApplication {
         let app = try await launch(["-HERMES_NAV_PINS", "chats", "-HERMES_NAV_HINT", "NO"] + arguments)
-        if !bots {
-            app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
-            XCTAssertTrue(app.staticTexts["needsYou.header"].waitForExistence(timeout: 20))
-            return app
-        }
-        let slot = app.buttons["neoNav.slot1"].firstMatch
-        XCTAssertTrue(slot.waitForExistence(timeout: 10))
-        slot.press(forDuration: 1.2)
-        let option = app.buttons["neoNav.option.bots"].firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 5), "slot 1's row did not open")
-        option.tap()
-        let title = app.buttons["sidebar.header"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 15), "the list did not turn to Bots")
-        if title.value as? String != "Needs You" {
-            title.tap()
-            let item = app.buttons["inbox.filter.needsYou"].firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout: 5))
-            item.tap()
-        }
-        XCTAssertEqual(title.value as? String, "Needs You", "Needs You is not on")
+        app.open(try XCTUnwrap(URL(string: "hermesneo://requests")))
+        XCTAssertTrue(app.descendants(matching: .any)["needsYou.header"].waitForExistence(timeout: 20))
         return app
     }
 
@@ -633,12 +620,14 @@ final class NeoRequestCardUITests: XCTestCase {
 
     @MainActor
     func testOpeningASettledClarificationLinkShowsAReceiptNotAnError() async throws {
-        let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE", "clarify pair", "-HERMES_SEND_HERE_AFTER", "4"])
-        XCTAssertTrue(element(app, "label BEGINSWITH 'Question 1 of 2'").waitForExistence(timeout: 60))
+        // "older": a server-request clarify, which the ledger lists as a row with a request id.
+        let app = try await launch(["-HERMES_OPEN", "bot:researcher", "-HERMES_SEND_HERE", "clarify pair older", "-HERMES_SEND_HERE_AFTER", "4"])
+        XCTAssertTrue(element(app, "label == 'Hermes has a question' OR label BEGINSWITH 'Question 1 of 2'").waitForExistence(timeout: 60))
         let ledger = try await federatedLedger()
-        let row = try XCTUnwrap(ledger["open"]?.first {
-            ($0["profile_id"] as? String) == "researcher" && ($0["kind"] as? String) == "clarify"
-        })
+        // The newest open clarify is this chat's: in Neo the Bot link opens Bot Chat, which asks as
+        // the gateway's own profile.
+        let row = try XCTUnwrap(ledger["open"]?.filter { ($0["kind"] as? String) == "clarify" }
+            .max { ($0["created_at"] as? Double ?? 0) < ($1["created_at"] as? Double ?? 0) })
         let ledgerID = try XCTUnwrap(row["ledger_id"] as? String)
         let status = try await mock("answer-elsewhere", ["ledger_id": ledgerID])
         XCTAssertEqual(status, 200)

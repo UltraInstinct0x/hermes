@@ -1348,6 +1348,12 @@ struct DetailView: View {
     var showsBack = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #if HERMES_NEO && os(iOS)
+    // A destination pushed from inside this page (the project's Board) takes its environment from
+    // the NavigationStack, not from here, so the nav chrome the stack gave this page is handed on.
+    @Environment(\.neoNavChrome) private var neoNavChrome
+    @Environment(\.neoListScroll) private var neoListScroll
+    #endif
 
     /// iPhone, and an iPad window too narrow for the sidebar: a chat opened from a project's home
     /// pushes over it.
@@ -1479,6 +1485,10 @@ struct DetailView: View {
                     ProjectBoardDestination(workspace: workspace, sourceProjectID: id) { selection in
                         workspace.switchBoardInPlace(to: selection, from: id)
                     }
+                    #if os(iOS)
+                    .environment(\.neoNavChrome, neoNavChrome)
+                    .environment(\.neoListScroll, neoListScroll)
+                    #endif
                     #else
                     BoardScreen(workspace: workspace, projectID: id)
                     #endif

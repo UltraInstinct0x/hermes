@@ -107,6 +107,7 @@ struct LibraryScreen: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.screen")
         .refreshable { await library.refreshFromPull() }
         .onAppear { library.start() }

@@ -199,6 +199,7 @@ struct NeedsYouHub: View {
         .background(Theme.canvas)
         .navigationTitle("Needs You")
         .neoPlaceScroll("needsYou")
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("needsYou.hubContent")
         .refreshable {
             await app.refreshLedger()
