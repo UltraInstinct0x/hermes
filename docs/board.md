@@ -60,7 +60,7 @@ Paths are under `/api/plugins/kanban/`. Every card call takes `?board=<slug>`: t
 | Approve a review | `PATCH /tasks/{id} {status: "done"}` | Refused while required PR checks fail (§3) |
 | Reopen with a note | `POST /tasks/{id}/comments`, then `PATCH {status: "ready"}` | The gateway has no request-changes call for people; the comment carries the note |
 | Answer a blocked card | `POST /tasks/{id}/comments {body, author: "dashboard"}`, then `PATCH {status: "ready"}` | The question is the latest `blocked` (or `block_loop_detected`) event's `reason`, else `latest_summary` |
-| Stop a run | `POST /tasks/{id}/reclaim {reason}` | The app sends "Stopped from the Hermes app". The card goes back to Ready |
+| Stop a run | `POST /tasks/{id}/reclaim {reason}`, then `PATCH {status: "blocked"}` | The app sends "Stopped from the Hermes app". Reclaim alone returns an assigned card to Ready, where the dispatcher claims it again within a minute; the block keeps it stopped until someone moves it to Ready. No `block_reason`: with one, Hermes records another run and the latest run is no longer the manual reclaim the harness reads as a Stop |
 | Reassign | `POST /tasks/{id}/reassign {profile, reclaim_first}` | `reclaim_first` when the card is running. `""` gives it to nobody |
 | Several at once (Mac) | `POST /tasks/bulk {ids, status?, assignee? + reclaim_first, archive?}` | Each card succeeds or fails on its own (`results[]`) |
 | Archive / delete | `PATCH {status: "archived"}` / `DELETE /tasks/{id}` | Delete confirms |

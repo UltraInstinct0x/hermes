@@ -717,8 +717,23 @@ public struct BoardCardDetail: Hashable, Sendable {
         events.last { $0.kind == "pr_acceptance" }.flatMap(BoardChecks.init(event:))
     }
 
-    /// What a blocked card asks: the latest block's reason, else the latest summary.
+    /// A person stopped the card and it waits in Blocked: Stop parks it there with no reason, right
+    /// after the manual reclaim (`BoardAPI.stopBoardCard`).
+    public var stoppedByPerson: Bool {
+        guard card.column == "blocked",
+              let block = events.last(where: { $0.kind == "blocked" || $0.kind == "block_loop_detected" }),
+              (block.payload?["reason"]?.stringValue ?? "").isEmpty,
+              let reclaim = events.last(where: { $0.kind == "reclaimed" }), reclaim.id < block.id
+        else { return false }
+        return reclaim.payload?["manual"]?.boolValue == true
+    }
+
+    /// What a blocked card asks: the latest block's reason, else the latest summary. A stopped card
+    /// asks whether to go on.
     public var question: String? {
+        if stoppedByPerson {
+            return String(localized: "Stopped. Move it to Ready, or answer here, to go on.")
+        }
         if let event = events.last(where: { $0.kind == "blocked" || $0.kind == "block_loop_detected" }),
            let reason = event.payload?["reason"]?.stringValue, !reason.isEmpty {
             return reason
