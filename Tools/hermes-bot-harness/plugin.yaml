@@ -1,5 +1,5 @@
 name: hermes-bot-harness
-version: "0.7.0"
+version: "0.8.0"
 description: >-
   Profile-scoped observations for admitted chat, tool outcomes and committed
   compaction, plus the S35 execution rules (unanswered clarify, completion
@@ -17,7 +17,9 @@ description: >-
   cards when native auto_decompose is off. Passive
   experience capture (experience.enabled, off by default) records content-free
   refs, keyed fingerprints and provenance for authorized Board tasks in its own
-  profile-scoped store; it never changes how turns or tasks run.
+  profile-scoped store; it never changes how turns or tasks run. Vault projection
+  (projection.py) renders one marker-bounded Board checklist section from Board
+  events; dry-run by default, writer behind a flag that is off.
 provides_hooks:
   - pre_llm_call
   - pre_api_request

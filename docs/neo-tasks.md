@@ -356,3 +356,102 @@ backups as Automations beside Research Buddy's, Ada's and Ops's routines; pickin
 filter shows only its own, Automations only the gateway's two; a switch flips at once; Past runs → a run
 opens its chat with the reply. `POST /api/mock/ledger-source {"profile_id": "ops", "unserved":
 true}` and Check again: Ops leaves the filter and the note names it.
+
+## 11. Board projection into the Vault
+
+A chosen Vault checklist section mirrors the Board: task ID, state and an evidence link, rendered
+from Board `task_events` through a cursor. Kanban stays the only work record; the Vault page is a
+projection and is never read back as state. The module is `Tools/hermes-bot-harness/projection.py`
+(stdlib only, also a CLI), with fixtures in `tests/test_projection.py`; the plan is
+[neo-autonomy.md](neo-autonomy.md) §5 PR 5.
+
+### Markers and one file
+
+The configuration names one Board, one file inside the Vault root, one section name and the writer
+flag:
+
+```yaml
+projection:
+  board: neo
+  vault_root: ~/vault-write
+  file: "(015) Agents/BOARD.md"
+  section: neo-board
+  writer: false
+```
+
+The target file must already contain both marker lines, each exactly once and in order:
+
+```markdown
+<!-- hermes-bot-harness:projection:start section="neo-board" -->
+<!-- hermes-bot-harness:projection:end section="neo-board" -->
+```
+
+Everything outside the two marker lines is never touched. A missing, duplicated or reversed marker
+refuses the run before any write.
+
+### The checklist
+
+Fixed order by task ID, one line per non-archived card:
+
+```markdown
+- [x] t_abc123 · done · [evidence](board://neo/task/t_abc123?run=7&event=42)
+- [ ] t_def456 · ready · [evidence](board://neo/task/t_def456?event=44)
+```
+
+- `[x]` is used only for `done`; every other state uses `[ ]` and writes the state word from
+  `tasks.status`.
+- The evidence link carries the stable IDs: the task ID in the path, then `run` and `event` when they
+  exist (the latest run for the task and the latest event at or below the cursor).
+- Titles, bodies, results and raw experience records are never copied into the page; the projection
+  only links to task, run and event IDs.
+- Archived cards leave the checklist. State is read from the Board database only, never from the
+  Vault section.
+
+### Cursor
+
+The projection reads `task_events` rows with `id` above the stored cursor (`ORDER BY id`) and renders
+the checklist for every event at or below the new cursor. The cursor is harness bookkeeping in
+`<hermes root>/plugin-data/hermes-bot-harness/projection/<board>.<section>.json`, not a Vault page
+and not a Board record. It advances only after a successful writer apply; losing it re-renders the
+same bytes and does not write again.
+
+### Dry-run and writer mode
+
+Dry-run is the default: it prints a unified diff of the target file and writes nothing (no file, no
+state, no cursor). Writer mode sits behind a flag that is off, `projection.writer: true` (or
+`--writer` on the CLI), and the writer step refuses when the flag is off.
+
+```sh
+python3 Tools/hermes-bot-harness/projection.py --db <board kanban.db> --board neo \
+  --vault-root <vault root> --file "(015) Agents/BOARD.md" --section neo-board
+# add --writer to write, --dry-run to force a dry run, --json for the structured result
+```
+
+### Write safety and the remaining race window
+
+The Vault API can overwrite a file and gives no compare-and-swap guarantee; `hermes-mcp` is not
+changed in this plan. The writer therefore:
+
+1. hashes (`sha256`) the bytes between the markers when the diff is built;
+2. immediately before writing, re-reads the file, finds the markers again and hashes the section
+   again; a different hash aborts with `stale_revision` and the human edit stays;
+3. splices the new section into the freshly read prefix and suffix, so an edit outside the markers
+   is preserved byte for byte;
+4. skips the write when the composed bytes equal the file (the same event twice gives identical
+   bytes and no second write), otherwise replaces the file atomically (temp file and rename, file
+   mode kept);
+5. refuses a path outside the Vault root (relative `..`, an absolute path or a symlink out), a
+   missing Vault root, a missing Board and a closed service.
+
+The hash check is not a lock. Between the writer's last read and hash and its atomic rename,
+another writer (a person in Obsidian, LiveSync from the Mac, another device) can change the file;
+the rename then overwrites that change. The window is short (one read, one hash, one temp write)
+but real, and an edit made after the rename wins until the next projection run. The harness lock
+only serializes projection writers on this host.
+
+### Rollback
+
+With `projection.writer: false` (the default) or the `projection` block removed, the projection
+only ever dry-runs: it writes nothing to the Vault or its cursor state, nothing in Kanban calls it,
+and Kanban works unchanged. A written section is plain Markdown and can be edited or removed by
+hand between the markers; turning the writer off stops further updates.
