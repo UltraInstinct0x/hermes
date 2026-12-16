@@ -311,6 +311,20 @@ class Observer:
                 )
 
 
+
+def _registry_tool(handler):
+    """The core registry calls ``handler(args, **kwargs)`` and accepts only a string result; the
+    Recovery handlers take keyword arguments and return a dict (2026-12-16: every call came back as
+    tool_result_contract). Unpack the arguments and return the dict as JSON."""
+    import json
+
+    def tool(args, **_kwargs):
+        if not isinstance(args, dict):
+            return json.dumps({"ok": False, "code": "bad_parameters", "error": "arguments must be an object"})
+        return json.dumps(handler(**args), default=str)
+
+    return tool
+
 def register(ctx):
     from hermes_constants import get_default_hermes_root, get_hermes_home
     from .email_source import EmailSource
@@ -424,7 +438,7 @@ def register(ctx):
             ("recovery_attempt", attempt_schema, recovery_handlers["recovery_attempt"]),
             ("recovery_verify", verify_schema, recovery_handlers["recovery_verify"]),
         ):
-            ctx.register_tool(_name, "recovery-supervisor", _schema, _handler,
+            ctx.register_tool(_name, "recovery-supervisor", _schema, _registry_tool(_handler),
                               description=_schema["description"])
     from .work_routing import WorkRouter, make_handlers, policy_from_settings, record_completion
     from .work_routing import _CONTINUE_SCHEMA, _PROMOTE_SCHEMA

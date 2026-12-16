@@ -695,6 +695,14 @@ def test_recovery_flag_on_registers_hooks_tools_and_records_evidence_and_shadow(
             "completion_evidence:no_evidence", "shadow", 0, "shadow_observed")
         assert row["rule_revision"] == importlib.import_module("harness_rec_test.recovery").HARNESS_VERSION
         assert ledger.attempts_for_recovery("default", "rec_p") == []
+        # The core registry calls handler(args, **kwargs) and accepts only a string (2026-12-16:
+        # dict results came back as tool_result_contract on every call).
+        for name, args in (("recovery_attempt", {"probe": "p", "intervention": "i", "turn_id": "turn-1"}),
+                           ("recovery_verify", {"passed": "yes", "evidence": "e"}),
+                           ("recovery_verify", "not an object")):
+            result = env.tools[name](args, task_id="rec_p", session_id="sess-p")
+            assert isinstance(result, str)
+            assert "ok" in json.loads(result)
     finally:
         env.unload[0]()
         writer.thread.join(timeout=2)
