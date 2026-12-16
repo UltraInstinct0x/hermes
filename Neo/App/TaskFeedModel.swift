@@ -41,6 +41,8 @@ final class TaskFeedModel {
 
     @ObservationIgnored private weak var workspace: BotWorkspace?
     @ObservationIgnored private var loop: Task<Void, Never>?
+    /// Screens showing the feed now (`start` / `stop`).
+    @ObservationIgnored private var viewers = 0
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var needsRefresh = false
     @ObservationIgnored private var unreadableReplies: Set<String> = []
@@ -68,6 +70,10 @@ final class TaskFeedModel {
     /// The screen appeared: read now, then every 30 s while it's there, and keep the activity lines
     /// polled so live rows move even when the chat list isn't on screen (`LiveActivity`).
     func start() {
+        // Each screen showing the feed starts and stops it. When a slot comes to front its stack is
+        // built again, so the new screen appears before the old one disappears: counting them keeps
+        // that late stop from ending the loop under the screen on show.
+        viewers += 1
         guard loop == nil else { return }
         workspace?.activity.listAppeared()
         loop = Task { [weak self] in
@@ -79,7 +85,8 @@ final class TaskFeedModel {
     }
 
     func stop() {
-        guard let loop else { return }
+        viewers = max(0, viewers - 1)
+        guard viewers == 0, let loop else { return }
         loop.cancel()
         self.loop = nil
         workspace?.activity.listDisappeared()
@@ -87,6 +94,7 @@ final class TaskFeedModel {
 
     /// The gateway is going away.
     func tearDown() {
+        viewers = 1
         stop()
         reading?.cancel()
         reading = nil
@@ -194,8 +202,12 @@ final class TaskFeedModel {
             hasLoaded = true
             return
         }
-        // Still connecting: the screen keeps its skeleton and reads again once Bot Mode answers.
-        guard roster.isConnected else { return }
+        // Still connecting: the screen keeps its skeleton and this read waits for Bot Mode to answer.
+        // (Returning here left the skeleton until the next 30 s tick when the screen wasn't on
+        // show at the moment the roster connected.)
+        if !roster.isConnected {
+            guard await roster.untilConnected() else { return }
+        }
         // Needs You's requests, for the rows' "Asked you" lines.
         async let ledger: Void = Self.refreshLedger(workspace.app)
         let client = roster.backendClient

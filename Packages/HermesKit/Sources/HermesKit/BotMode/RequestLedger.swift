@@ -117,14 +117,20 @@ public struct LedgerRow: Decodable, Sendable, Identifiable, Equatable {
         return nil
     }
 
-    public func frameClarificationChoice(in snapshot: JSONValue, questionID: String, shown: String, answer: String) -> JSONValue? {
+    /// The answer to send for a server-request clarify: one of its choices, or, when the person typed it
+    /// (`acceptsTypedAnswer`, the Composer), any non-empty text, as the chat's Composer sends it.
+    public func frameClarificationChoice(in snapshot: JSONValue, questionID: String, shown: String, answer: String,
+                                         acceptsTypedAnswer: Bool = false) -> JSONValue? {
         guard kind == "clarify", let sessionID, !sessionID.isEmpty,
               ["session_id", "stored_session_id", "resumed"].contains(where: { snapshot[$0]?.stringValue == sessionID }),
               let frame = openRequest(in: snapshot),
               let request = HermesRequest.parse(frame), case .clarify(let questions) = request.kind,
               questions.count == 1, let question = questions.first, question.id == questionID,
               question.question == shown, !question.multiSelect,
-              frame.params["answers"]?[questionID] == nil, question.choices.contains(answer) else { return nil }
+              frame.params["answers"]?[questionID] == nil,
+              question.choices.contains(answer)
+                || (acceptsTypedAnswer && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        else { return nil }
         return .object(["answers": .object([questionID: .string(answer)])])
     }
 

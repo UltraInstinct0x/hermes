@@ -138,6 +138,7 @@ struct TaskFeedScreen: View {
         .background(Theme.canvas)
         .navigationTitle("Tasks")
         .neoPlaceScroll("tasks.\(workspace.id)")
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tasks.feedContent")
         .refreshable { await model.refresh() }
     }
